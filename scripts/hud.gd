@@ -1,7 +1,9 @@
 extends CanvasLayer
 
 @export var player_path: NodePath
+@export var car_path: NodePath
 @onready var player: PlayerController = get_node_or_null(player_path)
+@onready var car: Node3D = get_node_or_null(car_path)
 
 @onready var hp_bar: ProgressBar = $TopLeft/VBox/HPBar
 @onready var ecg_lbl: Label = $TopLeft/VBox/ECGLabel
@@ -10,6 +12,8 @@ extends CanvasLayer
 @onready var reticle: Control = $Reticle
 @onready var joy_bg: Control = $JoyZone/JoyBG
 @onready var joy_knob: Control = $JoyZone/JoyBG/JoyKnob
+@onready var btn_car: Button = get_node_or_null("BottomRight/BtnCar")
+@onready var btn_siren: Button = get_node_or_null("BottomRight/BtnSiren")
 
 var _joy_touch_idx := -1
 var _look_touch_idx := -1
@@ -19,6 +23,8 @@ const JOY_RADIUS := 54.0
 func _ready() -> void:
 	if joy_bg:
 		_joy_center = joy_bg.global_position + joy_bg.size * 0.5
+	if car == null:
+		car = get_tree().current_scene.find_child("PoliceCar", true, false)
 
 func _input(event: InputEvent) -> void:
 	if player == null or GameManager.is_paused:
@@ -69,7 +75,18 @@ func _process(_delta: float) -> void:
 
 	ammo_lbl.text = "%d / ∞" % GameManager.ammo
 	if reticle and player:
-		reticle.visible = player.is_aiming
+		reticle.visible = player.is_aiming and not player.in_car
+
+	if btn_car and player and car:
+		if player.in_car:
+			btn_car.visible = true
+			btn_car.text = "EXIT"
+		else:
+			var near := player.global_position.distance_to(car.global_position) <= 5.2
+			btn_car.visible = near
+			btn_car.text = "CAR"
+	if btn_siren and player:
+		btn_siren.visible = player.in_car
 
 	if GameManager.current_chapter == 0:
 		if not GameManager.has_uniform:
@@ -103,6 +120,14 @@ func _on_crouch_pressed() -> void:
 
 func _on_turn_pressed() -> void:
 	if player: player.yaw += PI
+
+func _on_car_pressed() -> void:
+	if player and car and car.has_method("toggle_enter_exit"):
+		car.toggle_enter_exit(player)
+
+func _on_siren_pressed() -> void:
+	if car and car.has_method("toggle_siren"):
+		car.toggle_siren()
 
 func _on_pause_pressed() -> void:
 	GameManager.is_paused = not GameManager.is_paused

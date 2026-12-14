@@ -7,6 +7,7 @@ extends CanvasLayer
 @onready var joy_knob: Control = $JoyZone/JoyBG/JoyKnob
 @onready var btn_sprint: Button = $BtnSprint
 
+var btn_menu: Button = null
 var _joy_touch_idx := -1
 var _look_touch_idx := -1
 var _joy_center := Vector2.ZERO
@@ -19,9 +20,38 @@ func _ready() -> void:
 		btn_sprint.focus_mode = Control.FOCUS_NONE
 	if joy_bg:
 		_joy_center = joy_bg.global_position + joy_bg.size * 0.5
+	_add_menu_button()
+
+func _add_menu_button() -> void:
+	btn_menu = Button.new()
+	btn_menu.text = "МЕНЮ"
+	btn_menu.focus_mode = Control.FOCUS_NONE
+	btn_menu.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	btn_menu.offset_left = -126
+	btn_menu.offset_top = 24
+	btn_menu.offset_right = -28
+	btn_menu.offset_bottom = 64
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.05, 0.06, 0.09, 0.78)
+	sb.border_width_top = 3
+	sb.border_color = Color(0.294, 0.639, 0.890, 1.0)
+	btn_menu.add_theme_stylebox_override("normal", sb)
+	var sb_p := sb.duplicate()
+	sb_p.bg_color = Color(0.96, 0.97, 1.0, 1.0)
+	btn_menu.add_theme_stylebox_override("hover", sb_p)
+	btn_menu.add_theme_stylebox_override("pressed", sb_p)
+	btn_menu.add_theme_color_override("font_color", Color(0.95, 0.96, 0.98, 1.0))
+	btn_menu.add_theme_color_override("font_hover_color", Color(0.05, 0.06, 0.08, 1.0))
+	btn_menu.add_theme_color_override("font_pressed_color", Color(0.05, 0.06, 0.08, 1.0))
+	btn_menu.pressed.connect(func():
+		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
+	)
+	add_child(btn_menu)
 
 func _is_over_button(pos: Vector2) -> bool:
 	if btn_sprint and btn_sprint.visible and btn_sprint.get_global_rect().has_point(pos):
+		return true
+	if btn_menu and btn_menu.visible and btn_menu.get_global_rect().has_point(pos):
 		return true
 	return false
 

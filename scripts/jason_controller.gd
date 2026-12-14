@@ -90,8 +90,9 @@ func _align_feet() -> void:
 	_aligned = true
 
 func add_look_delta(dx: float, dy: float) -> void:
-	target_yaw -= dx * 0.0046
-	target_pitch = clamp(target_pitch - dy * 0.0042, -0.55, 0.45)
+	var sens := GameSettings.cam_sensitivity if Engine.has_singleton("GameSettings") or get_node_or_null("/root/GameSettings") != null else 1.0
+	target_yaw -= dx * 0.0046 * sens
+	target_pitch = clamp(target_pitch - dy * 0.0042 * sens, -0.55, 0.45)
 
 func _physics_process(delta: float) -> void:
 	if not _aligned:

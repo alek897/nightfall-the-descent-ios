@@ -1,0 +1,94 @@
+extends CanvasLayer
+
+@export var player_path: NodePath
+@onready var player: JasonController = get_node_or_null(player_path)
+
+@onready var joy_bg: Control = $JoyZone/JoyBG
+@onready var joy_knob: Control = $JoyZone/JoyBG/JoyKnob
+@onready var btn_sprint: Button = $BtnSprint
+
+var _joy_touch_idx := -1
+var _look_touch_idx := -1
+var _joy_center := Vector2.ZERO
+var _mouse_mode := 0
+var _saw_screen_touch := false
+const JOY_RADIUS := 56.0
+
+func _ready() -> void:
+	if btn_sprint:
+		btn_sprint.focus_mode = Control.FOCUS_NONE
+	if joy_bg:
+		_joy_center = joy_bg.global_position + joy_bg.size * 0.5
+
+func _is_over_button(pos: Vector2) -> bool:
+	if btn_sprint and btn_sprint.visible and btn_sprint.get_global_rect().has_point(pos):
+		return true
+	return false
+
+func _input(event: InputEvent) -> void:
+	if player == null:
+		return
+	var vp_w := get_viewport().get_visible_rect().size.x
+	var half_w := vp_w * 0.42
+
+	if event is InputEventScreenTouch:
+		_saw_screen_touch = true
+		if event.pressed:
+			if _is_over_button(event.position):
+				return
+			if event.position.x < half_w and _joy_touch_idx == -1:
+				_joy_touch_idx = event.index
+				_joy_center = event.position
+				_update_joy(event.position)
+			elif event.position.x >= half_w and _look_touch_idx == -1:
+				_look_touch_idx = event.index
+		else:
+			if event.index == _joy_touch_idx:
+				_joy_touch_idx = -1
+				_reset_joy()
+			elif event.index == _look_touch_idx:
+				_look_touch_idx = -1
+	elif event is InputEventScreenDrag:
+		if event.index == _joy_touch_idx:
+			_update_joy(event.position)
+		elif event.index == _look_touch_idx:
+			player.add_look_delta(event.relative.x, event.relative.y)
+	elif not _saw_screen_touch:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				if _is_over_button(event.position):
+					return
+				if event.position.x < half_w:
+					_mouse_mode = 1
+					_joy_center = event.position
+					_update_joy(event.position)
+				else:
+					_mouse_mode = 2
+			else:
+				if _mouse_mode == 1:
+					_reset_joy()
+				_mouse_mode = 0
+		elif event is InputEventMouseMotion:
+			if _mouse_mode == 1:
+				_update_joy(event.position)
+			elif _mouse_mode == 2:
+				player.add_look_delta(event.relative.x, event.relative.y)
+
+func _reset_joy() -> void:
+	player.move_input = Vector2.ZERO
+	if joy_knob and joy_bg:
+		joy_knob.position = (joy_bg.size - joy_knob.size) * 0.5
+
+func _update_joy(pos: Vector2) -> void:
+	var delta := pos - _joy_center
+	var dist := delta.length()
+	if dist > JOY_RADIUS:
+		delta = delta.normalized() * JOY_RADIUS
+	if joy_knob and joy_bg:
+		joy_knob.position = (joy_bg.size - joy_knob.size) * 0.5 + delta
+	player.move_input = Vector2(delta.x / JOY_RADIUS, delta.y / JOY_RADIUS)
+
+func _on_sprint_pressed() -> void:
+	if player:
+		player.is_sprinting = not player.is_sprinting
+		btn_sprint.text = "SPRINT: ON" if player.is_sprinting else "SPRINT"

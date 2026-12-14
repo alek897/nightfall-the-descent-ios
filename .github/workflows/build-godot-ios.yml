@@ -1,0 +1,87 @@
+name: Build Godot iOS IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Godot 4.3-stable & iOS Templates
+        uses: lihop/setup-godot@v3
+        with:
+          version: 4.3-stable
+          export-templates: true
+
+      - name: Import Godot assets (headless)
+        run: |
+          set -euo pipefail
+          godot --headless --import || true
+
+      - name: Export iOS Xcode project
+        run: |
+          set -euo pipefail
+          mkdir -p build/ios
+          godot --headless --export-release "iOS" build/ios/Nightfall.xcodeproj
+          test -d build/ios/Nightfall.xcodeproj
+
+      - name: Lock Info.plist to Landscape Only
+        run: |
+          set -euo pipefail
+          PLIST="build/ios/Nightfall/Nightfall-Info.plist"
+          if [ ! -f "$PLIST" ]; then
+            PLIST=$(find build/ios -name "*-Info.plist" | head -n 1)
+          fi
+          /usr/libexec/PlistBuddy -c "Delete :UISupportedInterfaceOrientations" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations array" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations:0 string UIInterfaceOrientationLandscapeLeft" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations:1 string UIInterfaceOrientationLandscapeRight" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Delete :UIRequiresFullScreen" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :UIRequiresFullScreen bool true" "$PLIST"
+
+      - name: Prepare certificate and provisioning profile
+        env:
+          P12_BASE64: ${{ secrets.IOS_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
+          PROFILE_BASE64: ${{ secrets.IOS_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          CERT="$RUNNER_TEMP/certificate.p12"
+          PEM="$RUNNER_TEMP/certificate.pem"
+          COMPAT="$RUNNER_TEMP/certificate-compatible.p12"
+          PROFILE="$RUNNER_TEMP/profile.mobileprovision"
+          PROFILE_PLIST="$RUNNER_TEMP/profile.plist"
+          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+
+          printf '%s' "$P12_BASE64" \vert{} base64 --decode > "$CERT"
+          printf '%s' "$PROFILE_BASE64" \vert{} base64 --decode > "$PROFILE"
+          security cms -D -i "$PROFILE" > "$PROFILE_PLIST"
+
+          TEAM_ID=$(/usr/libexec/PlistBuddy -c "Print :TeamIdentifier:0" "$PROFILE_PLIST")
+          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c "Print :UUID" "$PROFILE_PLIST")
+          echo "TEAM_ID=$TEAM_ID" >> "$GITHUB_ENV"
+          echo "PROFILE_UUID=$PROFILE_UUID" >> "$GITHUB_ENV"
+
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp "$PROFILE" "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID.mobileprovision"
+
+          openssl pkcs12 -in "$CERT" -passin env:P12_PASSWORD -nodes -out "$PEM"
+          openssl pkcs12 -export -in "$PEM" -out "$COMPAT" -passout env:P12_PASSWORD -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" "$HOME/Library/Keychains/login.keychain-db"
+          security default-keychain -d user -s "$KEYCHAIN"
+          security import "$COMPAT" -k "$KEYCHAIN" -P "$P12_PASSWORD" -f pkcs12 -A
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+
+          IDENTITY_OUTPUT=$(security find-identity -v -p codesigning "$KEYCHAIN")
+          SIGNING_IDENTITY_HASH=$(echo "$IDENTITY_OUTPUT" | awk '/^[[:space:]]*[0-9]+\)/ { if ($2 ~ /^[0-9A-Fa-f]+$/ && length($2) == 40) { print $2; exit } }')
+          echo "SIGNING_IDENTITY_HASH=$SIGNING_IDENTITY_HASH" >> "$GITHUB_ENV"

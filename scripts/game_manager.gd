@@ -13,6 +13,8 @@ var flares: int = 2
 var fuses_collected: int = 0
 var fuses_needed: int = 4
 var is_paused: bool = false
+var cam_sensitivity: float = 1.0
+var audio_enabled: bool = true
 
 var _sfx_cache: Dictionary = {}
 
@@ -36,6 +38,8 @@ func reset_run(chapter_idx: int) -> void:
 		has_gear = true
 
 func play_sfx(wav_name: String, vol_db: float = -4.0, pitch: float = 1.0) -> void:
+	if not audio_enabled:
+		return
 	var path := "res://assets/audio/" + wav_name
 	if not _sfx_cache.has(path):
 		if ResourceLoader.exists(path):
@@ -51,8 +55,16 @@ func play_sfx(wav_name: String, vol_db: float = -4.0, pitch: float = 1.0) -> voi
 	p.play()
 	p.finished.connect(p.queue_free)
 
-func add_static_collisions_recursive(root: Node) -> void:
+func add_static_collisions_recursive(root: Node, skip_sky: bool = true) -> void:
 	for child in root.get_children():
+		var cname := child.name.to_lower()
+		if skip_sky and ("sky_dome" in cname or "sky_background" in cname):
+			if "sky_dome" in cname:
+				child.visible = false
+				continue
 		if child is MeshInstance3D and child.mesh != null:
+			if skip_sky and child.mesh.resource_name.to_lower().contains("sky_dome"):
+				child.visible = false
+				continue
 			child.create_trimesh_collision()
-		add_static_collisions_recursive(child)
+		add_static_collisions_recursive(child, skip_sky)

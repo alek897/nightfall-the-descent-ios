@@ -21,43 +21,66 @@ var _joy_center := Vector2.ZERO
 const JOY_RADIUS := 54.0
 
 func _ready() -> void:
+	_clear_button_focus(self)
 	if joy_bg:
 		_joy_center = joy_bg.global_position + joy_bg.size * 0.5
 	if car == null:
 		car = get_tree().current_scene.find_child("PoliceCar", true, false)
 
+func _clear_button_focus(root: Node) -> void:
+	for c in root.get_children():
+		if c is Button:
+			c.focus_mode = Control.FOCUS_NONE
+		_clear_button_focus(c)
+
+func _to_canvas(screen_pos: Vector2) -> Vector2:
+	return get_viewport().get_screen_transform().affine_inverse() * screen_pos
+
+func _is_over_button(canvas_pos: Vector2) -> bool:
+	for c in find_children("", "Button", true, false):
+		if c is Button and c.visible:
+			if c.get_global_rect().has_point(canvas_pos):
+				return true
+	return false
+
 func _input(event: InputEvent) -> void:
 	if player == null or GameManager.is_paused:
 		return
-	var half_w := get_viewport().get_visible_rect().size.x * 0.44
+	var vp_w := get_viewport().get_visible_rect().size.x
+	var half_w := vp_w * 0.42
 	if event is InputEventScreenTouch:
+		var pos := _to_canvas(event.position)
 		if event.pressed:
-			if event.position.x < half_w and _joy_touch_idx == -1:
+			if _is_over_button(pos):
+				return
+			if pos.x < half_w and _joy_touch_idx == -1:
 				_joy_touch_idx = event.index
-				_joy_center = joy_bg.global_position + joy_bg.size * 0.5
-				_update_joy(event.position)
-			elif event.position.x >= half_w and _look_touch_idx == -1:
+				_joy_center = pos
+				_update_joy(pos)
+			elif pos.x >= half_w and _look_touch_idx == -1:
 				_look_touch_idx = event.index
 		else:
 			if event.index == _joy_touch_idx:
 				_joy_touch_idx = -1
 				player.move_input = Vector2.ZERO
-				if joy_knob:
+				if joy_knob and joy_bg:
 					joy_knob.position = (joy_bg.size - joy_knob.size) * 0.5
 			elif event.index == _look_touch_idx:
 				_look_touch_idx = -1
 	elif event is InputEventScreenDrag:
+		var pos := _to_canvas(event.position)
 		if event.index == _joy_touch_idx:
-			_update_joy(event.position)
+			_update_joy(pos)
 		elif event.index == _look_touch_idx:
-			player.add_look_delta(event.relative.x, event.relative.y)
+			var sc := get_viewport().get_screen_transform().affine_inverse().get_scale()
+			player.add_look_delta(event.relative.x * sc.x, event.relative.y * sc.y)
 
 func _update_joy(pos: Vector2) -> void:
 	var delta := pos - _joy_center
 	var dist := delta.length()
 	if dist > JOY_RADIUS:
 		delta = delta.normalized() * JOY_RADIUS
-	if joy_knob:
+	if joy_knob and joy_bg:
 		joy_knob.position = (joy_bg.size - joy_knob.size) * 0.5 + delta
 	player.move_input = Vector2(delta.x / JOY_RADIUS, delta.y / JOY_RADIUS)
 

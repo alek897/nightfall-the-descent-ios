@@ -60,7 +60,7 @@ func _setup_siren_lights() -> void:
 	siren_blue_light.position = Vector3(0.38, 1.55, 0.05)
 	add_child(siren_blue_light)
 
-func _wrap_front_wheel_group(names: Array[String]) -> Node3D:
+func _wrap_front_wheel_group(names: Array) -> Node3D:
 	var found: Array[Node3D] = []
 	for nm in names:
 		var n := car_model.find_child(nm, true, false)

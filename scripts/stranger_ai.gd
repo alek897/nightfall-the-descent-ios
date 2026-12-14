@@ -10,6 +10,7 @@ var model_root: Node3D = null
 var _aligned := false
 
 func _ready() -> void:
+	collision_layer = 2
 	visual_pivot = Node3D.new()
 	add_child(visual_pivot)
 

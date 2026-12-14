@@ -58,11 +58,21 @@ var _mag_in_done := false
 var _slide_done := false
 
 func _ready() -> void:
+	collision_layer = 2
+	if spring_arm:
+		spring_arm.collision_mask = 1
+		spring_arm.add_excluded_object(get_rid())
 	_load_police_rig()
 	_setup_shell_pool()
 	flashlight.visible = false
 	if start_in_underwear:
 		wake_timer = 1.6
+
+func _bind_meshes_to_skeleton(root: Node, sk: Skeleton3D) -> void:
+	for c in root.get_children():
+		if c is MeshInstance3D:
+			c.skeleton = c.get_path_to(sk)
+		_bind_meshes_to_skeleton(c, sk)
 
 func rebuild_uniform_rig() -> void:
 	if model_pivot:
@@ -80,6 +90,7 @@ func _load_police_rig() -> void:
 		skel = m.find_child("Skeleton3D", true, false)
 
 	if skel:
+		_bind_meshes_to_skeleton(model_pivot, skel)
 		var bnames := [
 			"Hips", "Spine", "Chest", "Neck", "Head",
 			"LeftShoulder", "LeftUpperArm", "LeftForearm", "LeftHand",

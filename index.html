@@ -5034,7 +5034,6 @@
           scene.add(sm);
           shellPool.push({ mesh: sm, active: false, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0, rz: 0, life: 0, floorY: 0 });
         }
-        game.shellPool = shellPool;
 
         // Throwable 3D flare projectile
         const flareMesh = new THREE.Mesh(
@@ -5166,6 +5165,7 @@
         const baseFlares = 2 + save.upgrades.flares + (isCoop && selectedRole === 'engineer' ? 1 : 0);
 
         game = {
+          shellPool,
           chapter: ch,
           roomState,
           grid: [['0']],

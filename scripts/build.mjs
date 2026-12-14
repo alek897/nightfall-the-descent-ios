@@ -3,5 +3,5 @@ import path from 'node:path';
 
 const distDir = path.resolve('dist');
 fs.mkdirSync(distDir, { recursive: true });
-fs.copyFileSync(path.resolve('src/index.html'), path.join(distDir, 'index.html'));
-console.log('Built dist/index.html successfully.');
+fs.copyFileSync(path.resolve('index.html'), path.join(distDir, 'index.html'));
+console.log('Build successful.');

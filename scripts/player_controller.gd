@@ -1,9 +1,9 @@
 extends CharacterBody3D
 class_name PlayerController
 
-const WALK_SPEED := 3.5
-const SPRINT_SPEED := 5.8
-const CROUCH_SPEED := 1.85
+const WALK_SPEED := 3.6
+const SPRINT_SPEED := 6.0
+const CROUCH_SPEED := 1.9
 const GRAVITY := 18.0
 
 @export var is_indoor: bool = false
@@ -16,9 +16,23 @@ const GRAVITY := 18.0
 @onready var flashlight: SpotLight3D = $ModelPivot/FlashlightSpot
 @onready var muzzle_light: OmniLight3D = $ModelPivot/MuzzleLight
 
-var skel: Skeleton3D = null
-var bone_idx: Dictionary = {}
-var _base_pose_pos: Dictionary = {}
+# Articulated 3D Skeleton Joints (100% native Godot nodes for guaranteed rendering & smooth 60 FPS)
+var hips: Node3D
+var spine: Node3D
+var chest: Node3D
+var head: Node3D
+var left_upper_arm: Node3D
+var left_forearm: Node3D
+var left_hand: Node3D
+var right_upper_arm: Node3D
+var right_forearm: Node3D
+var right_hand: Node3D
+var left_thigh: Node3D
+var left_shin: Node3D
+var left_foot: Node3D
+var right_thigh: Node3D
+var right_shin: Node3D
+var right_foot: Node3D
 
 var glock_node: Node3D = null
 var glock_slide: Node3D = null
@@ -62,102 +76,305 @@ func _ready() -> void:
 	if spring_arm:
 		spring_arm.collision_mask = 1
 		spring_arm.add_excluded_object(get_rid())
-	_load_police_rig()
+	_build_police_character()
 	_setup_shell_pool()
 	flashlight.visible = false
 	if start_in_underwear:
 		wake_timer = 1.6
 
-func _bind_meshes_to_skeleton(root: Node, sk: Skeleton3D) -> void:
-	for c in root.get_children():
-		if c is MeshInstance3D:
-			c.skeleton = c.get_path_to(sk)
-		_bind_meshes_to_skeleton(c, sk)
-
 func rebuild_uniform_rig() -> void:
-	if model_pivot:
-		model_pivot.visible = true
+	_build_police_character()
 
-func _load_police_rig() -> void:
+func _mat(col: Color, metal: float = 0.08, rough: float = 0.72) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.metallic = metal
+	m.roughness = rough
+	return m
+
+func _cap(r: float, h: float, col: Color, metal: float = 0.08, rough: float = 0.72) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CapsuleMesh.new()
+	cm.radius = r
+	cm.height = h
+	cm.radial_segments = 12
+	cm.rings = 4
+	mi.mesh = cm
+	mi.material_override = _mat(col, metal, rough)
+	return mi
+
+func _cyl(rt: float, rb: float, h: float, col: Color, metal: float = 0.1, rough: float = 0.65) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = rt
+	cm.bottom_radius = rb
+	cm.height = h
+	cm.radial_segments = 14
+	mi.mesh = cm
+	mi.material_override = _mat(col, metal, rough)
+	return mi
+
+func _sph(r: float, col: Color, sx: float = 1.0, sy: float = 1.0, sz: float = 1.0, metal: float = 0.05, rough: float = 0.6) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = r
+	sm.height = r * 2.0
+	sm.radial_segments = 14
+	sm.rings = 8
+	mi.mesh = sm
+	mi.scale = Vector3(sx, sy, sz)
+	mi.material_override = _mat(col, metal, rough)
+	return mi
+
+func _box(sz: Vector3, col: Color, metal: float = 0.15, rough: float = 0.5) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = sz
+	mi.mesh = bm
+	mi.material_override = _mat(col, metal, rough)
+	return mi
+
+func _build_police_character() -> void:
 	for c in model_pivot.get_children():
 		if c != flashlight and c != muzzle_light:
 			c.queue_free()
 
-	var p_scene: PackedScene = load("res://assets/models/police.glb")
-	if p_scene:
-		var m := p_scene.instantiate()
-		model_pivot.add_child(m)
-		skel = m.find_child("Skeleton3D", true, false)
+	var navy := Color(0.08, 0.12, 0.21)
+	var vest_col := Color(0.06, 0.07, 0.09)
+	var pants_col := Color(0.07, 0.09, 0.15)
+	var skin_col := Color(0.84, 0.66, 0.54)
+	var glove_col := Color(0.09, 0.09, 0.11)
+	var boot_col := Color(0.05, 0.05, 0.06)
+	var gold_col := Color(0.88, 0.72, 0.22)
+	var leather_col := Color(0.07, 0.06, 0.05)
 
-	if skel:
-		_bind_meshes_to_skeleton(model_pivot, skel)
-		var bnames := [
-			"Hips", "Spine", "Chest", "Neck", "Head",
-			"LeftShoulder", "LeftUpperArm", "LeftForearm", "LeftHand",
-			"RightShoulder", "RightUpperArm", "RightForearm", "RightHand",
-			"LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
-			"RightUpperLeg", "RightLowerLeg", "RightFoot"
-		]
-		for bn in bnames:
-			var idx := skel.find_bone(bn)
-			bone_idx[bn] = idx
-			if idx != -1:
-				_base_pose_pos[bn] = skel.get_bone_pose_position(idx)
+	# HIPS
+	hips = Node3D.new()
+	hips.position = Vector3(0, 0.92, 0)
+	model_pivot.add_child(hips)
 
-		# Right Hand BoneAttachment3D -> Glock-17
-		var rh_attach := BoneAttachment3D.new()
-		rh_attach.bone_name = "RightHand"
-		skel.add_child(rh_attach)
+	var pelvis := _cyl(0.145, 0.135, 0.18, pants_col)
+	pelvis.scale = Vector3(1.12, 1.0, 0.78)
+	hips.add_child(pelvis)
 
-		var g_scene: PackedScene = load("res://assets/models/glock_17.glb")
-		if g_scene:
-			glock_node = g_scene.instantiate()
-			glock_node.scale = Vector3.ONE * 0.022
-			glock_node.position = Vector3(0.0, -0.04, -0.05)
-			glock_node.rotation_degrees = Vector3(-90, 180, 0)
-			rh_attach.add_child(glock_node)
-			glock_slide = glock_node.find_child("Slide", true, false)
-			glock_mag = glock_node.find_child("Magazine", true, false)
-			if glock_slide:
-				glock_slide_base = glock_slide.position
-			if glock_mag:
-				glock_mag_base = glock_mag.position
+	# Duty Belt + Buckle + Pouches
+	var belt := _cyl(0.155, 0.155, 0.055, leather_col, 0.25, 0.38)
+	belt.scale = Vector3(1.14, 1.0, 0.82)
+	belt.position = Vector3(0, 0.06, 0)
+	hips.add_child(belt)
 
-		# Left Hand BoneAttachment3D -> Tactical Flashlight + Spare Mag
-		var lh_attach := BoneAttachment3D.new()
-		lh_attach.bone_name = "LeftHand"
-		skel.add_child(lh_attach)
+	var buckle := _box(Vector3(0.055, 0.048, 0.02), gold_col, 0.85, 0.22)
+	buckle.position = Vector3(0, 0.06, -0.13)
+	hips.add_child(buckle)
 
-		flash_body = MeshInstance3D.new()
-		var fbm := BoxMesh.new()
-		fbm.size = Vector3(0.035, 0.035, 0.18)
-		var fmat := StandardMaterial3D.new()
-		fmat.albedo_color = Color(0.12, 0.13, 0.15)
-		fmat.metallic = 0.75
-		fmat.roughness = 0.3
-		flash_body.mesh = fbm
-		flash_body.material_override = fmat
-		flash_body.position = Vector3(0.0, -0.04, -0.06)
-		lh_attach.add_child(flash_body)
+	var radio_pouch := _box(Vector3(0.05, 0.10, 0.05), vest_col, 0.2, 0.6)
+	radio_pouch.position = Vector3(-0.17, 0.04, 0.01)
+	hips.add_child(radio_pouch)
 
-		left_mag = MeshInstance3D.new()
-		var mbm := BoxMesh.new()
-		mbm.size = Vector3(0.024, 0.10, 0.036)
-		left_mag.mesh = mbm
-		left_mag.material_override = fmat
-		left_mag.position = Vector3(0.0, -0.04, -0.03)
-		left_mag.visible = false
-		lh_attach.add_child(left_mag)
+	# SPINE & CHEST
+	spine = Node3D.new()
+	spine.position = Vector3(0, 0.09, 0)
+	hips.add_child(spine)
+
+	var abdomen := _cyl(0.15, 0.14, 0.22, navy)
+	abdomen.scale = Vector3(1.08, 1.0, 0.76)
+	abdomen.position = Vector3(0, 0.11, 0)
+	spine.add_child(abdomen)
+
+	chest = Node3D.new()
+	chest.position = Vector3(0, 0.22, 0)
+	spine.add_child(chest)
+
+	var torso := _cyl(0.175, 0.15, 0.28, navy)
+	torso.scale = Vector3(1.16, 1.0, 0.78)
+	torso.position = Vector3(0, 0.14, 0)
+	chest.add_child(torso)
+
+	# Tactical Police Vest
+	var vest := _cyl(0.185, 0.165, 0.30, vest_col, 0.12, 0.65)
+	vest.scale = Vector3(1.12, 1.0, 0.84)
+	vest.position = Vector3(0, 0.10, 0)
+	chest.add_child(vest)
+
+	var badge := _cyl(0.032, 0.032, 0.012, gold_col, 0.9, 0.2)
+	badge.rotation_degrees.x = 90
+	badge.position = Vector3(-0.085, 0.18, -0.155)
+	chest.add_child(badge)
+
+	var patch_back := _box(Vector3(0.18, 0.065, 0.015), Color(0.88, 0.88, 0.92), 0.1, 0.8)
+	patch_back.position = Vector3(0, 0.18, 0.145)
+	chest.add_child(patch_back)
+
+	# Shoulders
+	var sh_l := _sph(0.068, navy)
+	sh_l.position = Vector3(-0.20, 0.24, 0)
+	chest.add_child(sh_l)
+	var sh_r := _sph(0.068, navy)
+	sh_r.position = Vector3(0.20, 0.24, 0)
+	chest.add_child(sh_r)
+
+	# NECK & HEAD
+	head = Node3D.new()
+	head.position = Vector3(0, 0.30, 0)
+	chest.add_child(head)
+
+	var neck := _cyl(0.055, 0.062, 0.10, skin_col, 0.02, 0.75)
+	neck.position = Vector3(0, 0.04, 0)
+	head.add_child(neck)
+
+	var skull := _sph(0.105, skin_col, 0.92, 1.12, 1.0, 0.02, 0.72)
+	skull.position = Vector3(0, 0.16, -0.01)
+	head.add_child(skull)
+
+	# Tactical Sunglasses
+	var glasses := _box(Vector3(0.14, 0.035, 0.05), Color(0.04, 0.04, 0.06), 0.7, 0.15)
+	glasses.position = Vector3(0, 0.175, -0.095)
+	head.add_child(glasses)
+
+	# Police Peaked Cap
+	var cap_crown := _cyl(0.115, 0.105, 0.085, navy, 0.1, 0.65)
+	cap_crown.scale = Vector3(0.96, 1.0, 1.08)
+	cap_crown.position = Vector3(0, 0.255, 0.0)
+	head.add_child(cap_crown)
+
+	var cap_visor := _cyl(0.11, 0.11, 0.015, Color(0.04, 0.04, 0.05), 0.3, 0.3)
+	cap_visor.scale = Vector3(0.95, 1.0, 0.85)
+	cap_visor.position = Vector3(0, 0.218, -0.085)
+	cap_visor.rotation_degrees.x = 12
+	head.add_child(cap_visor)
+
+	var cap_badge := _cyl(0.02, 0.02, 0.01, gold_col, 0.9, 0.2)
+	cap_badge.rotation_degrees.x = 90
+	cap_badge.position = Vector3(0, 0.26, -0.118)
+	head.add_child(cap_badge)
+
+	# LEFT ARM
+	left_upper_arm = Node3D.new()
+	left_upper_arm.position = Vector3(-0.22, 0.23, 0)
+	chest.add_child(left_upper_arm)
+	var lua_mesh := _cap(0.052, 0.28, navy)
+	lua_mesh.position = Vector3(0, -0.13, 0)
+	left_upper_arm.add_child(lua_mesh)
+
+	left_forearm = Node3D.new()
+	left_forearm.position = Vector3(0, -0.26, 0)
+	left_upper_arm.add_child(left_forearm)
+	var lfa_mesh := _cap(0.044, 0.25, skin_col, 0.02, 0.72)
+	lfa_mesh.position = Vector3(0, -0.12, 0)
+	left_forearm.add_child(lfa_mesh)
+
+	left_hand = Node3D.new()
+	left_hand.position = Vector3(0, -0.25, 0)
+	left_forearm.add_child(left_hand)
+	var l_glove := _sph(0.042, glove_col, 0.9, 1.25, 0.85, 0.1, 0.6)
+	l_glove.position = Vector3(0, -0.03, 0)
+	left_hand.add_child(l_glove)
+
+	flash_body = _cyl(0.018, 0.016, 0.18, Color(0.12, 0.13, 0.15), 0.8, 0.25)
+	flash_body.rotation_degrees.x = 90
+	flash_body.position = Vector3(0, -0.04, -0.06)
+	left_hand.add_child(flash_body)
+
+	left_mag = _box(Vector3(0.024, 0.10, 0.036), Color(0.12, 0.13, 0.15), 0.7, 0.3)
+	left_mag.position = Vector3(0, -0.04, -0.03)
+	left_mag.visible = false
+	left_hand.add_child(left_mag)
+
+	# RIGHT ARM
+	right_upper_arm = Node3D.new()
+	right_upper_arm.position = Vector3(0.22, 0.23, 0)
+	chest.add_child(right_upper_arm)
+	var rua_mesh := _cap(0.052, 0.28, navy)
+	rua_mesh.position = Vector3(0, -0.13, 0)
+	right_upper_arm.add_child(rua_mesh)
+
+	right_forearm = Node3D.new()
+	right_forearm.position = Vector3(0, -0.26, 0)
+	right_upper_arm.add_child(right_forearm)
+	var rfa_mesh := _cap(0.044, 0.25, skin_col, 0.02, 0.72)
+	rfa_mesh.position = Vector3(0, -0.12, 0)
+	right_forearm.add_child(rfa_mesh)
+
+	right_hand = Node3D.new()
+	right_hand.position = Vector3(0, -0.25, 0)
+	right_forearm.add_child(right_hand)
+	var r_glove := _sph(0.042, glove_col, 0.9, 1.25, 0.85, 0.1, 0.6)
+	r_glove.position = Vector3(0, -0.03, 0)
+	right_hand.add_child(r_glove)
+
+	var g_scene: PackedScene = load("res://assets/models/glock_17.glb")
+	if g_scene:
+		glock_node = g_scene.instantiate()
+		glock_node.scale = Vector3.ONE * 0.022
+		glock_node.position = Vector3(0.0, -0.04, -0.06)
+		glock_node.rotation_degrees = Vector3(-90, 180, 0)
+		right_hand.add_child(glock_node)
+		glock_slide = glock_node.find_child("Slide", true, false)
+		glock_mag = glock_node.find_child("Magazine", true, false)
+		if glock_slide: glock_slide_base = glock_slide.position
+		if glock_mag: glock_mag_base = glock_mag.position
+
+	# LEFT LEG
+	left_thigh = Node3D.new()
+	left_thigh.position = Vector3(-0.10, -0.05, 0)
+	hips.add_child(left_thigh)
+	var lt_mesh := _cap(0.072, 0.44, pants_col)
+	lt_mesh.position = Vector3(0, -0.21, 0)
+	left_thigh.add_child(lt_mesh)
+
+	left_shin = Node3D.new()
+	left_shin.position = Vector3(0, -0.43, 0)
+	left_thigh.add_child(left_shin)
+	var l_knee := _sph(0.06, vest_col, 1.0, 1.0, 1.1)
+	l_knee.position = Vector3(0, 0, -0.02)
+	left_shin.add_child(l_knee)
+	var ls_mesh := _cap(0.058, 0.42, pants_col)
+	ls_mesh.position = Vector3(0, -0.20, 0)
+	left_shin.add_child(ls_mesh)
+
+	left_foot = Node3D.new()
+	left_foot.position = Vector3(0, -0.42, 0)
+	left_shin.add_child(left_foot)
+	var l_boot := _cap(0.056, 0.22, boot_col, 0.2, 0.4)
+	l_boot.rotation_degrees.x = 90
+	l_boot.position = Vector3(0, -0.02, -0.05)
+	left_foot.add_child(l_boot)
+
+	# RIGHT LEG
+	right_thigh = Node3D.new()
+	right_thigh.position = Vector3(0.10, -0.05, 0)
+	hips.add_child(right_thigh)
+	var rt_mesh := _cap(0.072, 0.44, pants_col)
+	rt_mesh.position = Vector3(0, -0.21, 0)
+	right_thigh.add_child(rt_mesh)
+	var holster := _box(Vector3(0.05, 0.14, 0.08), leather_col, 0.2, 0.4)
+	holster.position = Vector3(0.075, -0.14, 0)
+	right_thigh.add_child(holster)
+
+	right_shin = Node3D.new()
+	right_shin.position = Vector3(0, -0.43, 0)
+	right_thigh.add_child(right_shin)
+	var r_knee := _sph(0.06, vest_col, 1.0, 1.0, 1.1)
+	r_knee.position = Vector3(0, 0, -0.02)
+	right_shin.add_child(r_knee)
+	var rs_mesh := _cap(0.058, 0.42, pants_col)
+	rs_mesh.position = Vector3(0, -0.20, 0)
+	right_shin.add_child(rs_mesh)
+
+	right_foot = Node3D.new()
+	right_foot.position = Vector3(0, -0.42, 0)
+	right_shin.add_child(right_foot)
+	var r_boot := _cap(0.056, 0.22, boot_col, 0.2, 0.4)
+	r_boot.rotation_degrees.x = 90
+	r_boot.position = Vector3(0, -0.02, -0.05)
+	right_foot.add_child(r_boot)
 
 func _setup_shell_pool() -> void:
 	var smesh := CylinderMesh.new()
 	smesh.top_radius = 0.0055
 	smesh.bottom_radius = 0.0055
 	smesh.height = 0.022
-	var smat := StandardMaterial3D.new()
-	smat.albedo_color = Color(0.85, 0.68, 0.25)
-	smat.metallic = 0.9
-	smat.roughness = 0.22
+	var smat := _mat(Color(0.85, 0.68, 0.25), 0.9, 0.22)
 	for i in 12:
 		var mi := MeshInstance3D.new()
 		mi.mesh = smesh
@@ -183,7 +400,7 @@ func _eject_shell() -> void:
 			break
 
 func add_look_delta(dx: float, dy: float) -> void:
-	var sens := 0.0042 * GameManager.cam_sensitivity
+	var sens := 0.0045 * GameManager.cam_sensitivity
 	yaw -= dx * sens
 	pitch = clamp(pitch - dy * sens, -0.58, 0.58)
 
@@ -250,14 +467,11 @@ func _physics_process(delta: float) -> void:
 
 	if in_car:
 		if car_ref and is_instance_valid(car_ref):
-			# Seat player in driver's seat of Dodge Charger
 			var seat_pos: Vector3 = car_ref.global_position + car_ref.global_transform.basis.x * -0.36 + Vector3(0, 0.25, 0) - car_ref.global_transform.basis.z * 0.05
 			global_position = seat_pos
 			model_pivot.global_rotation = Vector3(0, car_ref.global_rotation.y, 0)
-			if glock_node:
-				glock_node.visible = false
 		_update_camera(delta)
-		_animate_skeleton(delta, false)
+		_animate_character(delta, false)
 		return
 
 	if not is_on_floor():
@@ -266,7 +480,7 @@ func _physics_process(delta: float) -> void:
 		velocity.y = 0.0
 
 	var input_vec := move_input
-	if input_vec.length() < 0.12:
+	if input_vec.length() < 0.10:
 		input_vec = Vector2(
 			Input.get_action_strength("ui_right") - Input.get_action_strength("ui_left"),
 			Input.get_action_strength("ui_down") - Input.get_action_strength("ui_up")
@@ -299,7 +513,7 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 	_update_camera(delta)
-	_animate_skeleton(delta, moving)
+	_animate_character(delta, moving)
 
 func _update_camera(delta: float) -> void:
 	if in_car:
@@ -319,19 +533,8 @@ func _update_camera(delta: float) -> void:
 	camera.position.x = lerp(0.45, 0.56, aim_anim)
 	camera.fov = lerp(60.0, 48.0, aim_anim)
 
-func _set_bone_rot(bname: String, euler: Vector3, weight: float = 1.0) -> void:
-	var idx: int = bone_idx.get(bname, -1)
-	if idx == -1 or skel == null:
-		return
-	var target_q := Quaternion.from_euler(euler)
-	if weight >= 0.99:
-		skel.set_bone_pose_rotation(idx, target_q)
-	else:
-		var cur := skel.get_bone_pose_rotation(idx)
-		skel.set_bone_pose_rotation(idx, cur.slerp(target_q, weight))
-
-func _animate_skeleton(delta: float, moving: bool) -> void:
-	if skel == null:
+func _animate_character(delta: float, moving: bool) -> void:
+	if hips == null:
 		return
 
 	if glock_node:
@@ -340,30 +543,21 @@ func _animate_skeleton(delta: float, moving: bool) -> void:
 		flash_body.visible = GameManager.has_gear and not in_car
 
 	if in_car:
-		var hips_i: int = bone_idx.get("Hips", -1)
-		if hips_i != -1:
-			var bp: Vector3 = _base_pose_pos.get("Hips", Vector3(0, 0.88, 0))
-			skel.set_bone_pose_position(hips_i, bp + Vector3(0, -0.28, 0))
-		_set_bone_rot("Spine", Vector3(0.08, 0, 0))
-		_set_bone_rot("Chest", Vector3(0.05, 0, 0))
-		_set_bone_rot("Head", Vector3(0.0, 0, 0))
-		_set_bone_rot("LeftUpperLeg", Vector3(-1.35, 0.08, 0))
-		_set_bone_rot("LeftLowerLeg", Vector3(1.25, 0, 0))
-		_set_bone_rot("RightUpperLeg", Vector3(-1.35, -0.08, 0))
-		_set_bone_rot("RightLowerLeg", Vector3(1.25, 0, 0))
+		hips.position.y = lerp(hips.position.y, 0.55, delta * 12.0)
+		spine.rotation = Vector3(0.08, 0, 0)
+		chest.rotation = Vector3(0.04, 0, 0)
+		head.rotation = Vector3(0, 0, 0)
+		left_thigh.rotation = Vector3(1.32, 0.08, 0)
+		left_shin.rotation = Vector3(-1.25, 0, 0)
+		right_thigh.rotation = Vector3(1.32, -0.08, 0)
+		right_shin.rotation = Vector3(-1.25, 0, 0)
 		var st: float = car_ref.steer if (car_ref and "steer" in car_ref) else 0.0
-		_set_bone_rot("LeftUpperArm", Vector3(-0.95, 0.15, 0.12 - st * 0.25))
-		_set_bone_rot("LeftForearm", Vector3(-0.55, 0, 0))
-		_set_bone_rot("RightUpperArm", Vector3(-0.95, -0.15, -0.12 - st * 0.25))
-		_set_bone_rot("RightForearm", Vector3(-0.55, 0, 0))
+		left_upper_arm.rotation = Vector3(0.95, 0.15, 0.10 - st * 0.25)
+		left_forearm.rotation = Vector3(0.55, 0, 0)
+		right_upper_arm.rotation = Vector3(0.95, -0.15, -0.10 - st * 0.25)
+		right_forearm.rotation = Vector3(0.55, 0, 0)
 		return
 
-	if wake_timer > 0.0:
-		wake_timer = max(0.0, wake_timer - delta)
-	if dress_timer > 0.0:
-		dress_timer = max(0.0, dress_timer - delta)
-	if pickup_timer > 0.0:
-		pickup_timer = max(0.0, pickup_timer - delta)
 	if recoil_anim > 0.0:
 		recoil_anim = max(0.0, recoil_anim - delta * 6.5)
 
@@ -396,7 +590,7 @@ func _animate_skeleton(delta: float, moving: bool) -> void:
 
 	var t := Time.get_ticks_msec() * 0.001
 	var freq := 10.5 if is_sprinting else (6.5 if is_crouching else 8.2)
-	var amp := 0.58 if is_sprinting else (0.36 if is_crouching else 0.48)
+	var amp := 0.62 if is_sprinting else (0.38 if is_crouching else 0.48)
 
 	if moving:
 		walk_phase += delta * freq
@@ -410,54 +604,50 @@ func _animate_skeleton(delta: float, moving: bool) -> void:
 	var sw := sin(walk_phase) * amp if moving else 0.0
 	var bob := abs(sin(walk_phase)) * (0.045 if is_sprinting else 0.025) if moving else sin(t * 2.0) * 0.008
 
-	var hips_idx: int = bone_idx.get("Hips", -1)
-	if hips_idx != -1:
-		var base_h: Vector3 = _base_pose_pos.get("Hips", Vector3(0, 0.88, 0))
-		var crouch_drop := -0.26 if is_crouching else 0.0
-		skel.set_bone_pose_position(hips_idx, base_h + Vector3(0, crouch_drop + bob, 0))
+	var target_hip_y := (0.64 if is_crouching else 0.92) + bob
+	hips.position.y = lerp(hips.position.y, target_hip_y, delta * 12.0)
+	hips.rotation.y = lerp(hips.rotation.y, sw * 0.12 if moving else 0.0, delta * 12.0)
 
-	_set_bone_rot("Hips", Vector3(0, sw * 0.12 if moving else 0.0, 0))
-	_set_bone_rot("Spine", Vector3((0.26 if is_crouching else (0.12 if is_sprinting else 0.04)) + recoil_anim * 0.08, -sw * 0.08 if moving else 0.0, 0))
-	_set_bone_rot("Chest", Vector3(0.03 * sin(t * 2.1), -sw * 0.08 if moving else 0.0, 0))
-	_set_bone_rot("Head", Vector3(pitch * 0.35, 0, 0))
+	spine.rotation.x = lerp(spine.rotation.x, (0.28 if is_crouching else (0.12 if is_sprinting else 0.03)) + recoil_anim * 0.08, delta * 12.0)
+	chest.rotation.y = lerp(chest.rotation.y, -sw * 0.10 if moving else 0.0, delta * 12.0)
+	chest.rotation.x = lerp(chest.rotation.x, 0.02 * sin(t * 2.0), delta * 10.0)
+	head.rotation.x = lerp(head.rotation.x, pitch * 0.35, delta * 12.0)
 
-	# Legs
-	var crouch_hip := -0.68 if is_crouching else 0.0
-	var crouch_knee := 0.95 if is_crouching else 0.0
-	_set_bone_rot("LeftUpperLeg", Vector3(crouch_hip + sw, 0, 0))
-	_set_bone_rot("RightUpperLeg", Vector3(crouch_hip - sw, 0, 0))
-	_set_bone_rot("LeftLowerLeg", Vector3(crouch_knee + max(0.0, -sw) * 0.95, 0, 0))
-	_set_bone_rot("RightLowerLeg", Vector3(crouch_knee + max(0.0, sw) * 0.95, 0, 0))
+	var crouch_hip := 0.72 if is_crouching else 0.0
+	var crouch_knee := -1.05 if is_crouching else 0.0
+	left_thigh.rotation.x = lerp(left_thigh.rotation.x, crouch_hip + sw, delta * 14.0)
+	right_thigh.rotation.x = lerp(right_thigh.rotation.x, crouch_hip - sw, delta * 14.0)
+	left_shin.rotation.x = lerp(left_shin.rotation.x, crouch_knee - max(0.0, sw) * 0.85, delta * 14.0)
+	right_shin.rotation.x = lerp(right_shin.rotation.x, crouch_knee - max(0.0, -sw) * 0.85, delta * 14.0)
 
-	# Arms: RE2R Harries stance when aiming/light, or natural swing when walking
 	if reloading:
 		var p := 1.0 - (reload_timer / 1.65)
-		_set_bone_rot("RightUpperArm", Vector3(-1.15, -0.15, -0.1))
-		_set_bone_rot("RightForearm", Vector3(-0.65, 0, 0))
+		right_upper_arm.rotation = right_upper_arm.rotation.lerp(Vector3(1.15, -0.15, -0.1), delta * 14.0)
+		right_forearm.rotation = right_forearm.rotation.lerp(Vector3(0.65, 0, 0), delta * 14.0)
 		if p < 0.45:
-			_set_bone_rot("LeftUpperArm", Vector3(-0.35, 0.25, 0.1))
-			_set_bone_rot("LeftForearm", Vector3(-0.55, 0, 0))
+			left_upper_arm.rotation = left_upper_arm.rotation.lerp(Vector3(0.35, 0.25, 0.1), delta * 14.0)
+			left_forearm.rotation = left_forearm.rotation.lerp(Vector3(0.55, 0, 0), delta * 14.0)
 		elif p < 0.78:
-			_set_bone_rot("LeftUpperArm", Vector3(-1.12, 0.32, 0.08))
-			_set_bone_rot("LeftForearm", Vector3(-0.72, 0, 0))
+			left_upper_arm.rotation = left_upper_arm.rotation.lerp(Vector3(1.12, 0.32, 0.08), delta * 14.0)
+			left_forearm.rotation = left_forearm.rotation.lerp(Vector3(0.72, 0, 0), delta * 14.0)
 		else:
-			_set_bone_rot("LeftUpperArm", Vector3(-1.25, 0.25, 0.05))
-			_set_bone_rot("LeftForearm", Vector3(-0.85, 0, 0))
+			left_upper_arm.rotation = left_upper_arm.rotation.lerp(Vector3(1.25, 0.25, 0.05), delta * 14.0)
+			left_forearm.rotation = left_forearm.rotation.lerp(Vector3(0.85, 0, 0), delta * 14.0)
 	elif is_aiming and GameManager.has_gear:
-		_set_bone_rot("RightUpperArm", Vector3(-1.38 + pitch * 0.65 + recoil_anim * 0.22, -0.06, -0.05))
-		_set_bone_rot("RightForearm", Vector3(-0.18, 0, 0))
-		_set_bone_rot("LeftUpperArm", Vector3(-1.26 + pitch * 0.65, 0.36, 0.14))
-		_set_bone_rot("LeftForearm", Vector3(-0.42, 0, 0))
+		right_upper_arm.rotation = right_upper_arm.rotation.lerp(Vector3(1.42 + pitch * 0.65 + recoil_anim * 0.22, -0.06, -0.05), delta * 16.0)
+		right_forearm.rotation = right_forearm.rotation.lerp(Vector3(0.18, 0, 0), delta * 16.0)
+		left_upper_arm.rotation = left_upper_arm.rotation.lerp(Vector3(1.28 + pitch * 0.65, 0.36, 0.14), delta * 16.0)
+		left_forearm.rotation = left_forearm.rotation.lerp(Vector3(0.42, 0, 0), delta * 16.0)
 	elif light_on and GameManager.has_gear:
-		_set_bone_rot("LeftUpperArm", Vector3(-1.15 + pitch * 0.4, 0.18, 0.08))
-		_set_bone_rot("LeftForearm", Vector3(-0.35, 0, 0))
-		_set_bone_rot("RightUpperArm", Vector3(-0.22 - sw * 0.45, 0, -0.08))
-		_set_bone_rot("RightForearm", Vector3(-0.35, 0, 0))
+		left_upper_arm.rotation = left_upper_arm.rotation.lerp(Vector3(1.15 + pitch * 0.4, 0.18, 0.08), delta * 12.0)
+		left_forearm.rotation = left_forearm.rotation.lerp(Vector3(0.35, 0, 0), delta * 12.0)
+		right_upper_arm.rotation = right_upper_arm.rotation.lerp(Vector3(0.22 - sw * 0.45, 0, -0.08), delta * 12.0)
+		right_forearm.rotation = right_forearm.rotation.lerp(Vector3(0.35, 0, 0), delta * 12.0)
 	else:
-		_set_bone_rot("LeftUpperArm", Vector3(sw * 0.65, 0, 0.08))
-		_set_bone_rot("LeftForearm", Vector3(-0.22, 0, 0))
-		_set_bone_rot("RightUpperArm", Vector3(-sw * 0.65, 0, -0.08))
-		_set_bone_rot("RightForearm", Vector3(-0.22, 0, 0))
+		left_upper_arm.rotation = left_upper_arm.rotation.lerp(Vector3(-sw * 0.65, 0, 0.10), delta * 12.0)
+		left_forearm.rotation = left_forearm.rotation.lerp(Vector3(0.24, 0, 0), delta * 12.0)
+		right_upper_arm.rotation = right_upper_arm.rotation.lerp(Vector3(sw * 0.65, 0, -0.10), delta * 12.0)
+		right_forearm.rotation = right_forearm.rotation.lerp(Vector3(0.24, 0, 0), delta * 12.0)
 
 	if flashlight.visible:
 		flashlight.rotation.x = pitch * 0.7

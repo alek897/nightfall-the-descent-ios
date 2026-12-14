@@ -33,13 +33,10 @@ func _clear_button_focus(root: Node) -> void:
 			c.focus_mode = Control.FOCUS_NONE
 		_clear_button_focus(c)
 
-func _to_canvas(screen_pos: Vector2) -> Vector2:
-	return get_viewport().get_screen_transform().affine_inverse() * screen_pos
-
-func _is_over_button(canvas_pos: Vector2) -> bool:
+func _is_over_button(pos: Vector2) -> bool:
 	for c in find_children("", "Button", true, false):
 		if c is Button and c.visible:
-			if c.get_global_rect().has_point(canvas_pos):
+			if c.get_global_rect().has_point(pos):
 				return true
 	return false
 
@@ -48,8 +45,9 @@ func _input(event: InputEvent) -> void:
 		return
 	var vp_w := get_viewport().get_visible_rect().size.x
 	var half_w := vp_w * 0.42
+
 	if event is InputEventScreenTouch:
-		var pos := _to_canvas(event.position)
+		var pos := event.position
 		if event.pressed:
 			if _is_over_button(pos):
 				return
@@ -68,12 +66,10 @@ func _input(event: InputEvent) -> void:
 			elif event.index == _look_touch_idx:
 				_look_touch_idx = -1
 	elif event is InputEventScreenDrag:
-		var pos := _to_canvas(event.position)
 		if event.index == _joy_touch_idx:
-			_update_joy(pos)
+			_update_joy(event.position)
 		elif event.index == _look_touch_idx:
-			var sc := get_viewport().get_screen_transform().affine_inverse().get_scale()
-			player.add_look_delta(event.relative.x * sc.x, event.relative.y * sc.y)
+			player.add_look_delta(event.relative.x, event.relative.y)
 
 func _update_joy(pos: Vector2) -> void:
 	var delta := pos - _joy_center

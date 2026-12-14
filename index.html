@@ -4062,7 +4062,7 @@
     let done = false;
     const finish = val => { if (done) return; done = true; clearTimeout(t); onReady(val); };
     const t = setTimeout(() => finish(null), 6000);
-    if (typeof THREE.GLTFLoader === 'undefined' || !GLOCK_GZ_B64 || GLOCK_GZ_B64.length < 50) {
+    if (typeof THREE.GLTFLoader === 'undefined' || typeof GLOCK_GZ_B64 === 'undefined' || !GLOCK_GZ_B64 || GLOCK_GZ_B64.length < 50) {
       finish(null); return;
     }
     b64GzToArrayBuffer(GLOCK_GZ_B64).then(buf => {
@@ -4077,7 +4077,7 @@
     let done = false;
     const finish = val => { if (done) return; done = true; clearTimeout(t); onReady(val); };
     const t = setTimeout(() => finish(null), 6000);
-    if (typeof THREE.GLTFLoader === 'undefined' || !POLICE_GZ_B64 || POLICE_GZ_B64.length < 50) {
+    if (typeof THREE.GLTFLoader === 'undefined' || typeof POLICE_GZ_B64 === 'undefined' || !POLICE_GZ_B64 || POLICE_GZ_B64.length < 50) {
       finish(null); return;
     }
     b64GzToArrayBuffer(POLICE_GZ_B64).then(buf => {
@@ -4380,7 +4380,7 @@
     let done = false;
     const finish = val => { if (done) return; done = true; clearTimeout(t); onReady(val); };
     const t = setTimeout(() => finish(null), 9000);
-    if (typeof THREE.GLTFLoader === 'undefined' || !POLICE_CAR_GZ_B64 || POLICE_CAR_GZ_B64.length < 50) {
+    if (typeof THREE.GLTFLoader === 'undefined' || typeof POLICE_CAR_GZ_B64 === 'undefined' || !POLICE_CAR_GZ_B64 || POLICE_CAR_GZ_B64.length < 50) {
       finish(null); return;
     }
     b64GzToArrayBuffer(POLICE_CAR_GZ_B64).then(buf => {
@@ -4745,7 +4745,7 @@
       onReady(val);
     };
     const timer = setTimeout(() => finish(null), 14000);
-    if (typeof THREE.GLTFLoader === 'undefined' || !VILLAGE_ROOM_GZ_B64 || VILLAGE_ROOM_GZ_B64.length < 50) {
+    if (typeof THREE.GLTFLoader === 'undefined' || typeof VILLAGE_ROOM_GZ_B64 === 'undefined' || !VILLAGE_ROOM_GZ_B64 || VILLAGE_ROOM_GZ_B64.length < 50) {
       finish(null); return;
     }
     b64GzToArrayBuffer(VILLAGE_ROOM_GZ_B64).then(buf => {
@@ -4769,7 +4769,7 @@
       onReady(val);
     };
     const timer = setTimeout(() => finish(null), 14000);
-    if (typeof THREE.GLTFLoader === 'undefined' || !FOREST_GZ_B64 || FOREST_GZ_B64.length < 50) {
+    if (typeof THREE.GLTFLoader === 'undefined' || typeof FOREST_GZ_B64 === 'undefined' || !FOREST_GZ_B64 || FOREST_GZ_B64.length < 50) {
       finish(null); return;
     }
     b64GzToArrayBuffer(FOREST_GZ_B64).then(buf => {
@@ -4793,7 +4793,7 @@
       onReady(val);
     };
     const timer = setTimeout(() => finish(null), 7000);
-    if (typeof THREE.GLTFLoader === 'undefined' || !STRANGER_GZ_B64 || STRANGER_GZ_B64.length < 50) {
+    if (typeof THREE.GLTFLoader === 'undefined' || typeof STRANGER_GZ_B64 === 'undefined' || !STRANGER_GZ_B64 || STRANGER_GZ_B64.length < 50) {
       finish(null); return;
     }
     b64GzToArrayBuffer(STRANGER_GZ_B64).then(buf => {

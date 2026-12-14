@@ -18,11 +18,11 @@ size = Vector3(2.0, 1.4, 4.8)
 [sub_resource type="Environment" id="Env_forest"]
 background_mode = 1
 background_color = Color(0.02, 0.03, 0.04, 1)
-ambient_light_color = Color(0.28, 0.34, 0.42, 1)
-ambient_light_energy = 0.45
+ambient_light_color = Color(0.32, 0.38, 0.46, 1)
+ambient_light_energy = 0.55
 fog_enabled = true
 fog_light_color = Color(0.04, 0.06, 0.08, 1)
-fog_density = 0.045
+fog_density = 0.038
 
 [node name="ForestLevel" type="Node3D"]
 script = ExtResource("1_forest")
@@ -33,7 +33,7 @@ environment = SubResource("Env_forest")
 [node name="MoonLight" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.86, -0.35, 0.35, 0, 0.70, 0.70, -0.5, -0.6, 0.6, 0, 20, 0)
 light_color = Color(0.7, 0.82, 0.96, 1)
-light_energy = 0.65
+light_energy = 0.75
 
 [node name="ForestMeshHolder" type="Node3D" parent="."]
 
@@ -59,10 +59,10 @@ light_color = Color(1, 0.72, 0.3, 1)
 light_energy = 0.0
 
 [node name="CamPivot" type="Node3D" parent="Player"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.48, 0)
 
 [node name="SpringArm3D" type="SpringArm3D" parent="Player/CamPivot"]
-spring_length = 2.6
+spring_length = 2.2
 
 [node name="Camera3D" type="Camera3D" parent="Player/CamPivot/SpringArm3D"]
 current = true
@@ -105,56 +105,161 @@ script = ExtResource("5_hud")
 player_path = NodePath("../Player")
 
 [node name="TopLeft" type="PanelContainer" parent="HUD"]
-offset_left = 20.0
+offset_left = 24.0
 offset_top = 18.0
-offset_right = 340.0
-offset_bottom = 90.0
+offset_right = 360.0
+offset_bottom = 104.0
 
 [node name="VBox" type="VBoxContainer" parent="HUD/TopLeft"]
 layout_mode = 2
 
 [node name="ObjLabel" type="Label" parent="HUD/TopLeft/VBox"]
 layout_mode = 2
-text = "Предохранители: 0 / 4"
+text = "Цель"
+
+[node name="ECGLabel" type="Label" parent="HUD/TopLeft/VBox"]
+layout_mode = 2
+text = "STATUS: FINE"
 
 [node name="HPBar" type="ProgressBar" parent="HUD/TopLeft/VBox"]
 layout_mode = 2
 value = 100.0
 
-[node name="BottomBar" type="HBoxContainer" parent="HUD"]
-anchors_preset = 12
+[node name="BtnPause" type="Button" parent="HUD"]
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -76.0
+offset_top = 18.0
+offset_right = -24.0
+offset_bottom = 66.0
+text = "||"
+
+[node name="Reticle" type="Label" parent="HUD"]
+visible = false
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -12.0
+offset_top = -14.0
+offset_right = 12.0
+offset_bottom = 14.0
+theme_override_font_sizes/font_size = 24
+text = "+"
+horizontal_alignment = 1
+
+[node name="JoyZone" type="Control" parent="HUD"]
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 28.0
+offset_top = -180.0
+offset_right = 210.0
+offset_bottom = -20.0
+mouse_filter = 2
+
+[node name="JoyBG" type="ColorRect" parent="HUD/JoyZone"]
+layout_mode = 0
+offset_left = 16.0
+offset_top = 12.0
+offset_right = 144.0
+offset_bottom = 140.0
+mouse_filter = 2
+color = Color(1, 1, 1, 0.12)
+
+[node name="JoyKnob" type="ColorRect" parent="HUD/JoyZone/JoyBG"]
+layout_mode = 0
+offset_left = 38.0
+offset_top = 38.0
+offset_right = 90.0
+offset_bottom = 90.0
+mouse_filter = 2
+color = Color(0.85, 0.25, 0.25, 0.72)
+
+[node name="LeftActions" type="VBoxContainer" parent="HUD"]
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 205.0
+offset_top = -184.0
+offset_right = 295.0
+offset_bottom = -20.0
+theme_override_constants/separation = 8
+
+[node name="BtnSprint" type="Button" parent="HUD/LeftActions"]
+custom_minimum_size = Vector2(88, 44)
+layout_mode = 2
+text = "SPRINT"
+
+[node name="BtnCrouch" type="Button" parent="HUD/LeftActions"]
+custom_minimum_size = Vector2(88, 44)
+layout_mode = 2
+text = "CROUCH"
+
+[node name="BtnTurn" type="Button" parent="HUD/LeftActions"]
+custom_minimum_size = Vector2(88, 44)
+layout_mode = 2
+text = "180°"
+
+[node name="BottomRight" type="Control" parent="HUD"]
+anchors_preset = 3
+anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_top = -76.0
-alignment = 1
-theme_override_constants/separation = 12
+offset_left = -360.0
+offset_top = -200.0
+offset_right = -20.0
+offset_bottom = -16.0
+mouse_filter = 2
 
-[node name="AmmoLabel" type="Label" parent="HUD/BottomBar"]
-layout_mode = 2
+[node name="AmmoLabel" type="Label" parent="HUD/BottomRight"]
+layout_mode = 0
+offset_left = 10.0
+offset_top = 135.0
+offset_right = 100.0
+offset_bottom = 165.0
 text = "12 / ∞"
 
-[node name="BtnAim" type="Button" parent="HUD/BottomBar"]
-custom_minimum_size = Vector2(90, 48)
-layout_mode = 2
-text = "AIM"
-
-[node name="BtnFire" type="Button" parent="HUD/BottomBar"]
-custom_minimum_size = Vector2(90, 48)
-layout_mode = 2
+[node name="BtnFire" type="Button" parent="HUD/BottomRight"]
+layout_mode = 0
+offset_left = 185.0
+offset_top = 75.0
+offset_right = 275.0
+offset_bottom = 165.0
 text = "FIRE"
 
-[node name="BtnReload" type="Button" parent="HUD/BottomBar"]
-custom_minimum_size = Vector2(100, 48)
-layout_mode = 2
+[node name="BtnAim" type="Button" parent="HUD/BottomRight"]
+layout_mode = 0
+offset_left = 250.0
+offset_top = 8.0
+offset_right = 330.0
+offset_bottom = 66.0
+text = "AIM"
+
+[node name="BtnReload" type="Button" parent="HUD/BottomRight"]
+layout_mode = 0
+offset_left = 105.0
+offset_top = 82.0
+offset_right = 175.0
+offset_bottom = 142.0
 text = "RELOAD"
 
-[node name="BtnLight" type="Button" parent="HUD/BottomBar"]
-custom_minimum_size = Vector2(90, 48)
-layout_mode = 2
+[node name="BtnLight" type="Button" parent="HUD/BottomRight"]
+layout_mode = 0
+offset_left = 105.0
+offset_top = 12.0
+offset_right = 175.0
+offset_bottom = 66.0
 text = "LIGHT"
 
-[connection signal="pressed" from="HUD/BottomBar/BtnAim" to="HUD" method="_on_aim_pressed"]
-[connection signal="pressed" from="HUD/BottomBar/BtnFire" to="HUD" method="_on_fire_pressed"]
-[connection signal="pressed" from="HUD/BottomBar/BtnReload" to="HUD" method="_on_reload_pressed"]
-[connection signal="pressed" from="HUD/BottomBar/BtnLight" to="HUD" method="_on_light_pressed"]
+[connection signal="pressed" from="HUD/BtnPause" to="HUD" method="_on_pause_pressed"]
+[connection signal="pressed" from="HUD/LeftActions/BtnSprint" to="HUD" method="_on_sprint_pressed"]
+[connection signal="pressed" from="HUD/LeftActions/BtnCrouch" to="HUD" method="_on_crouch_pressed"]
+[connection signal="pressed" from="HUD/LeftActions/BtnTurn" to="HUD" method="_on_turn_pressed"]
+[connection signal="pressed" from="HUD/BottomRight/BtnFire" to="HUD" method="_on_fire_pressed"]
+[connection signal="pressed" from="HUD/BottomRight/BtnAim" to="HUD" method="_on_aim_pressed"]
+[connection signal="pressed" from="HUD/BottomRight/BtnReload" to="HUD" method="_on_reload_pressed"]
+[connection signal="pressed" from="HUD/BottomRight/BtnLight" to="HUD" method="_on_light_pressed"]

@@ -1,4 +1,4 @@
-[gd_scene load_steps=11 format=3]
+[gd_scene load_steps=14 format=3]
 
 [ext_resource type="Script" path="res://scripts/forest_level.gd" id="1_forest"]
 [ext_resource type="Script" path="res://scripts/player_controller.gd" id="2_player"]
@@ -7,22 +7,26 @@
 [ext_resource type="Script" path="res://scripts/hud.gd" id="5_hud"]
 [ext_resource type="AudioStream" path="res://assets/audio/engine_v8.wav" id="6_eng"]
 [ext_resource type="AudioStream" path="res://assets/audio/siren_wail.wav" id="7_siren"]
+[ext_resource type="AudioStream" path="res://assets/audio/ambient_wind.wav" id="8_wind"]
+[ext_resource type="AudioStream" path="res://assets/audio/ambient_forest_night.wav" id="9_night"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_p"]
 radius = 0.28
 height = 1.65
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_car"]
-size = Vector3(2.0, 1.4, 4.8)
+size = Vector3(2.0, 1.4, 4.9)
+
+[sub_resource type="WorldBoundaryShape3D" id="WorldBoundaryShape3D_floor"]
 
 [sub_resource type="Environment" id="Env_forest"]
 background_mode = 1
 background_color = Color(0.02, 0.03, 0.04, 1)
 ambient_light_color = Color(0.32, 0.38, 0.46, 1)
-ambient_light_energy = 0.55
+ambient_light_energy = 0.58
 fog_enabled = true
 fog_light_color = Color(0.04, 0.06, 0.08, 1)
-fog_density = 0.038
+fog_density = 0.032
 
 [node name="ForestLevel" type="Node3D"]
 script = ExtResource("1_forest")
@@ -33,12 +37,28 @@ environment = SubResource("Env_forest")
 [node name="MoonLight" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.86, -0.35, 0.35, 0, 0.70, 0.70, -0.5, -0.6, 0.6, 0, 20, 0)
 light_color = Color(0.7, 0.82, 0.96, 1)
-light_energy = 0.75
+light_energy = 0.82
+
+[node name="SafetyFloor" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.15, 0)
+
+[node name="FloorCol" type="CollisionShape3D" parent="SafetyFloor"]
+shape = SubResource("WorldBoundaryShape3D_floor")
+
+[node name="AmbientWind" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("8_wind")
+volume_db = -8.0
+autoplay = true
+
+[node name="AmbientForest" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("9_night")
+volume_db = -6.0
+autoplay = true
 
 [node name="ForestMeshHolder" type="Node3D" parent="."]
 
 [node name="Player" type="CharacterBody3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 4)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 4)
 script = ExtResource("2_player")
 
 [node name="Col" type="CollisionShape3D" parent="Player"]
@@ -62,13 +82,13 @@ light_energy = 0.0
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.48, 0)
 
 [node name="SpringArm3D" type="SpringArm3D" parent="Player/CamPivot"]
-spring_length = 2.2
+spring_length = 2.25
 
 [node name="Camera3D" type="Camera3D" parent="Player/CamPivot/SpringArm3D"]
 current = true
 
 [node name="PoliceCar" type="CharacterBody3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.5, 0.3, 4.0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.8, 0.05, 4.0)
 script = ExtResource("3_car")
 
 [node name="Col" type="CollisionShape3D" parent="PoliceCar"]
@@ -82,17 +102,17 @@ stream = ExtResource("6_eng")
 stream = ExtResource("7_siren")
 
 [node name="HeadLightL" type="SpotLight3D" parent="PoliceCar"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.7, 0.7, -2.4)
-light_energy = 4.0
-spot_range = 36.0
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.7, 0.7, -2.5)
+light_energy = 4.2
+spot_range = 38.0
 
 [node name="HeadLightR" type="SpotLight3D" parent="PoliceCar"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.7, 0.7, -2.4)
-light_energy = 4.0
-spot_range = 36.0
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.7, 0.7, -2.5)
+light_energy = 4.2
+spot_range = 38.0
 
 [node name="Stranger" type="CharacterBody3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8, 0.5, -14)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, -14.0)
 script = ExtResource("4_stranger")
 player_path = NodePath("../Player")
 
@@ -103,6 +123,7 @@ shape = SubResource("CapsuleShape3D_p")
 [node name="HUD" type="CanvasLayer" parent="."]
 script = ExtResource("5_hud")
 player_path = NodePath("../Player")
+car_path = NodePath("../PoliceCar")
 
 [node name="TopLeft" type="PanelContainer" parent="HUD"]
 offset_left = 24.0
@@ -210,7 +231,7 @@ anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
 offset_left = -360.0
-offset_top = -200.0
+offset_top = -220.0
 offset_right = -20.0
 offset_bottom = -16.0
 mouse_filter = 2
@@ -218,25 +239,43 @@ mouse_filter = 2
 [node name="AmmoLabel" type="Label" parent="HUD/BottomRight"]
 layout_mode = 0
 offset_left = 10.0
-offset_top = 135.0
+offset_top = 155.0
 offset_right = 100.0
-offset_bottom = 165.0
+offset_bottom = 185.0
 text = "12 / ∞"
+
+[node name="BtnCar" type="Button" parent="HUD/BottomRight"]
+visible = false
+layout_mode = 0
+offset_left = 18.0
+offset_top = 12.0
+offset_right = 94.0
+offset_bottom = 66.0
+text = "CAR"
+
+[node name="BtnSiren" type="Button" parent="HUD/BottomRight"]
+visible = false
+layout_mode = 0
+offset_left = 18.0
+offset_top = 82.0
+offset_right = 94.0
+offset_bottom = 142.0
+text = "SIREN"
 
 [node name="BtnFire" type="Button" parent="HUD/BottomRight"]
 layout_mode = 0
 offset_left = 185.0
-offset_top = 75.0
+offset_top = 95.0
 offset_right = 275.0
-offset_bottom = 165.0
+offset_bottom = 185.0
 text = "FIRE"
 
 [node name="BtnAim" type="Button" parent="HUD/BottomRight"]
 layout_mode = 0
 offset_left = 250.0
-offset_top = 8.0
+offset_top = 12.0
 offset_right = 330.0
-offset_bottom = 66.0
+offset_bottom = 72.0
 text = "AIM"
 
 [node name="BtnReload" type="Button" parent="HUD/BottomRight"]
@@ -259,6 +298,8 @@ text = "LIGHT"
 [connection signal="pressed" from="HUD/LeftActions/BtnSprint" to="HUD" method="_on_sprint_pressed"]
 [connection signal="pressed" from="HUD/LeftActions/BtnCrouch" to="HUD" method="_on_crouch_pressed"]
 [connection signal="pressed" from="HUD/LeftActions/BtnTurn" to="HUD" method="_on_turn_pressed"]
+[connection signal="pressed" from="HUD/BottomRight/BtnCar" to="HUD" method="_on_car_pressed"]
+[connection signal="pressed" from="HUD/BottomRight/BtnSiren" to="HUD" method="_on_siren_pressed"]
 [connection signal="pressed" from="HUD/BottomRight/BtnFire" to="HUD" method="_on_fire_pressed"]
 [connection signal="pressed" from="HUD/BottomRight/BtnAim" to="HUD" method="_on_aim_pressed"]
 [connection signal="pressed" from="HUD/BottomRight/BtnReload" to="HUD" method="_on_reload_pressed"]

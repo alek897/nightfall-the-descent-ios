@@ -3,7 +3,7 @@ config_version=5
 
 [application]
 
-config/name="GTA VI: Living Room"
+config/name="New York Crimes"
 run/main_scene="res://scenes/KingStarSplash.tscn"
 config/features=PackedStringArray("4.3", "Mobile")
 config/icon="res://assets/textures/app_icon.png"

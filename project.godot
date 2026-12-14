@@ -3,14 +3,18 @@ config_version=5
 
 [application]
 
-config/name="Nightfall: The Descent"
-run/main_scene="res://scenes/IntroScene.tscn"
+config/name="GTA VI: Living Room"
+run/main_scene="res://scenes/KingStarSplash.tscn"
 config/features=PackedStringArray("4.3", "Mobile")
 config/icon="res://assets/textures/app_icon.png"
+boot_splash/bg_color=Color(0, 0, 0, 1)
+boot_splash/show_image=false
+boot_splash/fullsize=false
+boot_splash/use_filter=false
 
 [autoload]
 
-GameManager="*res://scripts/game_manager.gd"
+GameSettings="*res://scripts/game_settings.gd"
 
 [display]
 

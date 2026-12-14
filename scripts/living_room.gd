@@ -26,6 +26,7 @@ func _ready() -> void:
 	_setup_fireplace_fx()
 	_setup_room_audio()
 	_spawn_cash_pickups()
+	_setup_polygon_door()
 
 func _add_interior_collisions(root: Node) -> void:
 	for c in root.get_children():
@@ -211,3 +212,22 @@ func _process(delta: float) -> void:
 					_cash_audio.play()
 				n.queue_free()
 				_pickups.remove_at(i)
+
+func _setup_polygon_door() -> void:
+	var door_pos := Vector3(2.25, -0.12, 3.45)
+	var ring := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.62
+	cyl.bottom_radius = 0.62
+	cyl.height = 0.04
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.294, 0.639, 0.890, 0.85)
+	mat.emission_enabled = true
+	mat.emission = Color(0.294, 0.639, 0.890, 1.0)
+	mat.emission_energy_multiplier = 2.0
+	cyl.material = mat
+	ring.mesh = cyl
+	ring.position = door_pos + Vector3(0, 0.03, 0)
+	add_child(ring)
+	if jason:
+		jason.set_door_portal(door_pos, "НА ПОЛИГОН", "res://scenes/TestPolygon.tscn")

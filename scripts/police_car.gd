@@ -1,216 +1,122 @@
-extends CharacterBody3D
+extends Node3D
+class_name PoliceCar
 
-@onready var engine_player: AudioStreamPlayer3D = $EngineAudio
-@onready var siren_player: AudioStreamPlayer3D = $SirenAudio
-@onready var head_l: SpotLight3D = $HeadLightL
-@onready var head_r: SpotLight3D = $HeadLightR
+signal arrived_and_deployed(car: PoliceCar, cops: Array[PoliceOfficer])
 
-var occupied := false
-var speed := 0.0
-var steer := 0.0
-var siren_on := false
-var siren_flash_timer := 0.0
-var door_state := "closed" # closed, entering_open, entering_close, exiting_open, exiting_close
-var door_angle := 0.0
-var move_input := Vector2.ZERO
-var player_ref: PlayerController = null
+var target_pos := Vector3.ZERO
+var target_player: JasonController = null
+var _arrived := false
+var _deployed := false
+var _speed := 12.5
+var _siren_t := 0.0
 
-var car_model: Node3D = null
-var door_lf: Node3D = null
-var steer_wheel: Node3D = null
-var fl_steer_pivot: Node3D = null
-var fr_steer_pivot: Node3D = null
-var spin_wheels: Array[Node3D] = []
-
-var siren_red_light: OmniLight3D = null
-var siren_blue_light: OmniLight3D = null
+var red_light: OmniLight3D = null
+var blue_light: OmniLight3D = null
+var red_beacon: MeshInstance3D = null
+var blue_beacon: MeshInstance3D = null
+var siren_audio: AudioStreamPlayer3D = null
 
 func _ready() -> void:
-	collision_layer = 2
-	var car_scene: PackedScene = load("res://assets/models/dodge_charger_srt_police.glb")
+	add_to_group("police_cars")
+	var car_scene: PackedScene = load("res://assets/models/police_car.glb")
 	if car_scene:
-		car_model = car_scene.instantiate()
-		car_model.scale = Vector3.ONE * 1.72
-		car_model.position = Vector3(0, -0.28, 0)
-		car_model.rotation_degrees = Vector3(0, 180, 0)
-		add_child(car_model)
-		_bind_car_parts()
+		var m := car_scene.instantiate()
+		m.scale = Vector3.ONE * 1.62
+		m.position.y = -0.261
+		add_child(m)
 
-	_setup_siren_lights()
-	if engine_player:
-		engine_player.finished.connect(func():
-			if occupied: engine_player.play()
-		)
-	if siren_player:
-		siren_player.finished.connect(func():
-			if siren_on: siren_player.play()
-		)
+	# Solid car collider
+	var sb := StaticBody3D.new()
+	sb.collision_layer = 1
+	var cs := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(1.90, 1.45, 4.65)
+	cs.shape = box
+	cs.position = Vector3(0, 0.72, 0)
+	sb.add_child(cs)
+	add_child(sb)
 
-func _setup_siren_lights() -> void:
-	siren_red_light = OmniLight3D.new()
-	siren_red_light.light_color = Color(1.0, 0.12, 0.12)
-	siren_red_light.light_energy = 0.0
-	siren_red_light.omni_range = 14.0
-	siren_red_light.position = Vector3(-0.38, 1.55, 0.05)
-	add_child(siren_red_light)
+	_setup_lightbar_and_siren()
 
-	siren_blue_light = OmniLight3D.new()
-	siren_blue_light.light_color = Color(0.15, 0.42, 1.0)
-	siren_blue_light.light_energy = 0.0
-	siren_blue_light.omni_range = 14.0
-	siren_blue_light.position = Vector3(0.38, 1.55, 0.05)
-	add_child(siren_blue_light)
+func _setup_lightbar_and_siren() -> void:
+	red_light = OmniLight3D.new()
+	red_light.position = Vector3(-0.38, 1.72, 0.05)
+	red_light.light_color = Color(1.0, 0.12, 0.12)
+	red_light.light_energy = 3.5
+	red_light.omni_range = 8.5
+	add_child(red_light)
 
-func _wrap_front_wheel_group(names: Array) -> Node3D:
-	var found: Array[Node3D] = []
-	for nm in names:
-		var n := car_model.find_child(nm, true, false)
-		if n is Node3D:
-			found.append(n)
-	if found.is_empty():
-		return null
-	var parent_n := found[0].get_parent()
-	var pivot := Node3D.new()
-	pivot.position = found[0].position
-	parent_n.add_child(pivot)
-	for n in found:
-		var old_pos := n.position
-		n.reparent(pivot, false)
-		n.position = old_pos - pivot.position
-		spin_wheels.append(n)
-	return pivot
+	blue_light = OmniLight3D.new()
+	blue_light.position = Vector3(0.38, 1.72, 0.05)
+	blue_light.light_color = Color(0.15, 0.45, 1.0)
+	blue_light.light_energy = 3.5
+	blue_light.omni_range = 8.5
+	add_child(blue_light)
 
-func _bind_car_parts() -> void:
-	door_lf = car_model.find_child("CAR_DOOR_LF", true, false)
-	steer_wheel = car_model.find_child("STEER_HR", true, false)
+	red_beacon = _make_beacon(Vector3(-0.32, 1.56, 0.05), Color(1.0, 0.15, 0.15))
+	blue_beacon = _make_beacon(Vector3(0.32, 1.56, 0.05), Color(0.20, 0.50, 1.0))
 
-	fl_steer_pivot = _wrap_front_wheel_group(["WHEEL_FL", "RIM_FL", "WHEEL_PART_FL", "DISK_FL"])
-	fr_steer_pivot = _wrap_front_wheel_group(["wheel_lf_SUB3.003", "RIM_FR", "WHEEL_PART_FR", "wheel_lf_SUB0.003"])
+	siren_audio = AudioStreamPlayer3D.new()
+	siren_audio.stream = load("res://assets/audio/police_siren.wav")
+	siren_audio.volume_db = -4.0
+	siren_audio.max_distance = 45.0
+	siren_audio.autoplay = true
+	siren_audio.finished.connect(func():
+		if is_inside_tree(): siren_audio.play()
+	)
+	add_child(siren_audio)
 
-	for nm in ["WHEEL_FR", "RIM_RL", "WHEEL_PART_RL", "DISK_RL", "wheel_lf_SUB3.004", "RIM_RR", "WHEEL_PART_RR", "wheel_lf_SUB0.004"]:
-		var n := car_model.find_child(nm, true, false)
-		if n is Node3D:
-			spin_wheels.append(n)
+func _make_beacon(pos: Vector3, col: Color) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.45, 0.10, 0.22)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = col
+	bm.material = mat
+	mi.mesh = bm
+	mi.position = pos
+	add_child(mi)
+	return mi
 
-func toggle_enter_exit(p: PlayerController) -> void:
-	if door_state != "closed":
+func _process(delta: float) -> void:
+	_siren_t += delta * 9.0
+	var red_on := sin(_siren_t) > 0.0
+	if red_light: red_light.light_energy = 4.2 if red_on else 0.1
+	if blue_light: blue_light.light_energy = 0.1 if red_on else 4.2
+	if red_beacon: red_beacon.visible = red_on
+	if blue_beacon: blue_beacon.visible = not red_on
+
+	if _arrived:
 		return
-	player_ref = p
-	if not occupied:
-		if global_position.distance_to(p.global_position) > 5.2:
-			return
-		door_state = "entering_open"
-		GameManager.play_sfx("car_door.wav", -3.0)
-	else:
-		door_state = "exiting_open"
-		GameManager.play_sfx("car_door.wav", -3.0)
 
-func toggle_siren() -> void:
-	siren_on = not siren_on
-	if siren_on:
-		if siren_player and not siren_player.playing:
-			siren_player.play()
-	else:
-		if siren_player:
-			siren_player.stop()
-		if siren_red_light: siren_red_light.light_energy = 0.0
-		if siren_blue_light: siren_blue_light.light_energy = 0.0
+	var to_t := target_pos - global_position
+	to_t.y = 0.0
+	var dist := to_t.length()
+	if dist < 1.2:
+		_arrived = true
+		_deploy_cops()
+		return
 
-func _physics_process(delta: float) -> void:
-	if not is_on_floor():
-		velocity.y -= 18.0 * delta
-	else:
-		velocity.y = 0.0
+	var dir := to_t.normalized()
+	var desired_ang := atan2(dir.x, dir.z)
+	rotation.y = lerp_angle(rotation.y, desired_ang, delta * 5.0)
+	var cur_spd := lerpf(3.0, _speed, clampf(dist / 8.0, 0.0, 1.0))
+	global_position += dir * cur_spd * delta
 
-	if door_state == "entering_open":
-		door_angle = min(1.15, door_angle + delta * 2.5)
-		if door_angle >= 1.15:
-			occupied = true
-			if player_ref:
-				player_ref.in_car = true
-				player_ref.car_ref = self
-				player_ref.visible = true
-			if engine_player:
-				engine_player.play()
-			if not siren_on:
-				toggle_siren()
-			door_state = "entering_close"
-			GameManager.play_sfx("car_door.wav", -3.0)
-	elif door_state == "entering_close":
-		door_angle = max(0.0, door_angle - delta * 2.6)
-		if door_angle <= 0.0:
-			door_state = "closed"
-	elif door_state == "exiting_open":
-		speed *= max(0.0, 1.0 - delta * 5.0)
-		door_angle = min(1.15, door_angle + delta * 2.5)
-		if door_angle >= 1.15:
-			occupied = false
-			if engine_player:
-				engine_player.stop()
-			if player_ref:
-				player_ref.in_car = false
-				player_ref.car_ref = null
-				player_ref.visible = true
-				player_ref.global_position = global_position - global_transform.basis.x * 1.95 + Vector3(0, 0.15, 0)
-			door_state = "exiting_close"
-			GameManager.play_sfx("car_door.wav", -3.0)
-	elif door_state == "exiting_close":
-		door_angle = max(0.0, door_angle - delta * 2.6)
-		if door_angle <= 0.0:
-			door_state = "closed"
-
-	if door_lf:
-		door_lf.rotation.y = -door_angle
-
-	if siren_on:
-		siren_flash_timer += delta * 9.0
-		var red_phase := fmod(siren_flash_timer, 2.0) < 1.0
-		if siren_red_light:
-			siren_red_light.light_energy = 7.5 if red_phase else 0.0
-		if siren_blue_light:
-			siren_blue_light.light_energy = 0.0 if red_phase else 7.5
-
-	if occupied and door_state != "exiting_open":
-		if player_ref:
-			move_input = player_ref.move_input
-		var throttle := -move_input.y
-		var steer_in := -move_input.x
-		if abs(throttle) < 0.08:
-			throttle = Input.get_action_strength("ui_up") - Input.get_action_strength("ui_down")
-		if abs(steer_in) < 0.08:
-			steer_in = Input.get_action_strength("ui_left") - Input.get_action_strength("ui_right")
-
-		if throttle > 0.08:
-			speed = min(19.0, speed + throttle * 12.5 * delta)
-		elif throttle < -0.08:
-			speed = max(-8.0, speed + throttle * 12.0 * delta)
-		else:
-			speed *= max(0.0, 1.0 - delta * 2.2)
-
-		steer = lerp(steer, steer_in * 0.52, delta * 8.5)
-		rotate_y(steer * clamp(speed / 3.8, -1.0, 1.0) * 1.65 * delta)
-		var horiz := -global_transform.basis.z * speed
-		velocity.x = horiz.x
-		velocity.z = horiz.z
-		move_and_slide()
-		if engine_player:
-			engine_player.pitch_scale = 0.85 + (abs(speed) / 19.0) * 1.2
-	else:
-		speed *= max(0.0, 1.0 - delta * 4.0)
-		velocity.x = 0.0
-		velocity.z = 0.0
-		steer = lerp(steer, 0.0, delta * 6.0)
-		move_and_slide()
-
-	# Animate front wheel steering, steering wheel, and all 4 wheel rotations
-	if fl_steer_pivot:
-		fl_steer_pivot.rotation.y = steer
-	if fr_steer_pivot:
-		fr_steer_pivot.rotation.y = steer
-	if steer_wheel:
-		steer_wheel.rotation.z = -steer * 2.4
-
-	var wheel_rot := (speed * delta) / 0.36
-	if abs(wheel_rot) > 0.0001:
-		for w in spin_wheels:
-			w.rotate_x(wheel_rot)
+func _deploy_cops() -> void:
+	if _deployed:
+		return
+	_deployed = true
+	var spawned: Array[PoliceOfficer] = []
+	var right_vec := global_transform.basis.x.normalized()
+	var offsets := [right_vec * 1.65, -right_vec * 1.65]
+	for i in range(2):
+		var cop := PoliceOfficer.new()
+		cop.is_female = (i == 1)
+		cop.target_player = target_player
+		get_parent().add_child(cop)
+		cop.global_position = global_position + offsets[i]
+		cop.global_position.y = 0.0
+		spawned.append(cop)
+	emit_signal("arrived_and_deployed", self, spawned)

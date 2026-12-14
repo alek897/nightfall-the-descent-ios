@@ -3,6 +3,9 @@ class_name JasonController
 
 signal combat_hit()
 signal ammo_updated(mag: int, reserve: int, weapon_id: int)
+signal weapon_fired()
+signal health_changed(hp: float, max_hp: float)
+signal player_wasted()
 
 const WALK_SPEED := 1.50
 const CROUCH_SPEED := 1.05
@@ -41,6 +44,7 @@ var sfx_shot: AudioStreamPlayer = null
 var sfx_reload: AudioStreamPlayer = null
 var sfx_whoosh: AudioStreamPlayer = null
 var sfx_hit: AudioStreamPlayer = null
+var sfx_pain: AudioStreamPlayer = null
 
 var move_input := Vector2.ZERO
 var yaw := 0.0
@@ -61,6 +65,14 @@ var _was_on_floor := true
 var _jump_queued := false
 
 # GTA 5 Combat State
+var hp := 100.0
+var max_hp := 100.0
+var _wasted := false
+var _has_door := false
+var _door_pos := Vector3.ZERO
+var _door_label := ""
+var _door_scene := ""
+
 var weapon_id := 0 # 0 = Unarmed, 1 = SG 553
 var ammo_mag := 30
 var ammo_reserve := 150
@@ -93,6 +105,7 @@ func _setup_combat_audio() -> void:
 	sfx_reload = _make_sfx("res://assets/audio/rifle_reload.wav", -3.0)
 	sfx_whoosh = _make_sfx("res://assets/audio/punch_whoosh.wav", -4.0)
 	sfx_hit = _make_sfx("res://assets/audio/punch_hit.wav", -2.0)
+	sfx_pain = _make_sfx("res://assets/audio/pain_grunt.wav", -2.0)
 
 func _make_sfx(path: String, vol: float) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
@@ -265,16 +278,24 @@ func _trigger_punch() -> void:
 		sfx_whoosh.pitch_scale = randf_range(0.92, 1.12)
 		sfx_whoosh.play()
 
-	# Raycast melee impact in front of Jason
+	# Raycast melee impact in front of Jason (hits world, peds=4, cops=8)
 	var space := get_world_3d().direct_space_state
-	var origin := global_position + Vector3(0, 1.25, 0)
-	var query := PhysicsRayQueryParameters3D.create(origin, origin + fwd * 1.45)
+	var origin := global_position + Vector3(0, 1.15, 0)
+	var query := PhysicsRayQueryParameters3D.create(origin, origin + fwd * 1.75, 1 | 4 | 8)
 	query.exclude = [get_rid()]
 	var hit := space.intersect_ray(query)
 	if not hit.is_empty():
 		if sfx_hit:
 			sfx_hit.play()
-		_spawn_impact(hit["position"], Color(1.0, 0.85, 0.55))
+		var col_obj = hit.get("collider")
+		var is_npc := col_obj != null and col_obj.has_method("take_damage")
+		if is_npc:
+			var dmg := 60.0 if _punch_combo == 2 else 35.0
+			col_obj.take_damage(dmg, hit["position"], true)
+			_spawn_impact(hit["position"], Color(0.95, 0.14, 0.14))
+			emit_signal("weapon_fired")
+		else:
+			_spawn_impact(hit["position"], Color(1.0, 0.85, 0.55))
 		emit_signal("combat_hit")
 
 func _fire_rifle() -> void:
@@ -301,18 +322,29 @@ func _fire_rifle() -> void:
 	target_pitch = clamp(target_pitch + 0.016, -0.55, 0.45)
 	target_yaw += randf_range(-0.007, 0.007)
 
-	# Raycast from camera crosshair
+	emit_signal("weapon_fired")
+	# Raycast from camera center crosshair (ignores Jason, hits world, peds=4, cops=8)
 	if camera:
 		var vp_center := get_viewport().get_visible_rect().size * 0.5
-		var ray_from := camera.project_ray_origin(vp_center)
+		var ray_from := camera.project_ray_origin(vp_center) + camera.project_ray_normal(vp_center) * 0.65
 		var ray_dir := camera.project_ray_normal(vp_center)
 		var space := get_world_3d().direct_space_state
-		var query := PhysicsRayQueryParameters3D.create(ray_from, ray_from + ray_dir * 45.0)
+		var query := PhysicsRayQueryParameters3D.create(ray_from, ray_from + ray_dir * 65.0, 1 | 4 | 8)
 		query.exclude = [get_rid()]
 		var hit := space.intersect_ray(query)
+		var end_pt := ray_from + ray_dir * 42.0
 		if not hit.is_empty():
-			_spawn_impact(hit["position"], Color(1.0, 0.72, 0.25))
+			end_pt = hit["position"]
+			var col_obj = hit.get("collider")
+			if col_obj != null and col_obj.has_method("take_damage"):
+				var is_head := end_pt.y > (col_obj.global_position.y + 1.42)
+				col_obj.take_damage(65.0 if is_head else 28.0, end_pt, true)
+				_spawn_impact(end_pt, Color(0.95, 0.14, 0.14))
+			else:
+				_spawn_impact(end_pt, Color(1.0, 0.72, 0.25))
 			emit_signal("combat_hit")
+		var muz_pos := muzzle_mesh.global_position if muzzle_mesh else (global_position + Vector3(0, 1.4, 0))
+		_spawn_tracer(muz_pos, end_pt)
 
 func _spawn_impact(pos: Vector3, col: Color) -> void:
 	var m := MeshInstance3D.new()
@@ -331,6 +363,66 @@ func _spawn_impact(pos: Vector3, col: Color) -> void:
 	tw.tween_callback(func():
 		if is_instance_valid(m): m.queue_free()
 	)
+
+func _spawn_tracer(p0: Vector3, p1: Vector3) -> void:
+	var dist := p0.distance_to(p1)
+	if dist < 0.3:
+		return
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.022, 0.022, dist)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(1.0, 0.90, 0.45, 0.85)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bm.material = mat
+	mi.mesh = bm
+	get_tree().current_scene.add_child(mi)
+	mi.global_position = (p0 + p1) * 0.5
+	mi.look_at(p1, Vector3.UP)
+	var tw := mi.create_tween()
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.08)
+	tw.tween_callback(func():
+		if is_instance_valid(mi): mi.queue_free()
+	)
+
+func take_damage(amount: float) -> void:
+	if _wasted:
+		return
+	hp = maxf(0.0, hp - amount)
+	if sfx_pain and not sfx_pain.playing:
+		sfx_pain.play()
+	emit_signal("health_changed", hp, max_hp)
+	if hp <= 0.0:
+		_wasted = true
+		is_firing = false
+		is_aiming = false
+		emit_signal("player_wasted")
+
+func respawn_player(pos: Vector3) -> void:
+	_wasted = false
+	hp = max_hp
+	global_position = pos
+	velocity = Vector3.ZERO
+	emit_signal("health_changed", hp, max_hp)
+
+func set_door_portal(pos: Vector3, lbl: String, scene_path: String) -> void:
+	_has_door = true
+	_door_pos = pos
+	_door_label = lbl
+	_door_scene = scene_path
+
+func get_door_prompt() -> String:
+	if not _has_door or is_sitting:
+		return ""
+	if Vector2(global_position.x, global_position.z).distance_to(Vector2(_door_pos.x, _door_pos.z)) < 1.85:
+		return _door_label
+	return ""
+
+func enter_door() -> void:
+	if get_door_prompt() != "" and _door_scene != "":
+		Engine.time_scale = 1.0
+		get_tree().change_scene_to_file(_door_scene)
 
 func toggle_crouch() -> void:
 	if is_sitting:
@@ -520,10 +612,11 @@ func _update_gta_camera(delta: float) -> void:
 	pitch = lerp(pitch, target_pitch, delta * 15.0)
 	cam_pivot.rotation = Vector3(pitch, yaw, 0.0)
 
-	var target_y := 0.96 if is_sitting else (1.04 if is_crouching else (1.48 if is_aiming else 1.42))
-	var desired_len := 1.48 if is_aiming else (2.15 if is_sitting else (2.45 if cur_speed < 0.2 else (2.65 if cur_speed < 2.2 else 2.95)))
-	var desired_x := 0.54 if is_aiming else 0.34
-	var desired_fov := 46.0 if is_aiming else 58.0
+	var aim_cam := is_aiming or is_firing
+	var target_y := 0.96 if is_sitting else (1.16 if is_crouching else (1.64 if aim_cam else 1.56))
+	var desired_len := 1.82 if aim_cam else (2.20 if is_sitting else (2.75 if cur_speed < 0.2 else (2.95 if cur_speed < 2.2 else 3.25)))
+	var desired_x := 0.72 if aim_cam else 0.50
+	var desired_fov := 44.0 if aim_cam else 58.0
 
 	if _intro_timer > 0.0:
 		cam_pivot.position.y = lerp(cam_pivot.position.y, target_y, delta * 3.2)

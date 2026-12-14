@@ -17,6 +17,7 @@ var btn_attack: Button = null
 var btn_aim: Button = null
 var btn_reload: Button = null
 var btn_wheel: Button = null
+var btn_door: Button = null
 
 var weapon_wheel: GTAWeaponWheel = null
 var minimap: GTAMinimap = null
@@ -24,8 +25,13 @@ var cash_lbl: Label = null
 var cash_delta_lbl: Label = null
 var clock_lbl: Label = null
 var weapon_lbl: Label = null
+var stars_lbl: Label = null
 var crosshair: Control = null
 var sleep_fade: ColorRect = null
+var wasted_overlay: ColorRect = null
+var wasted_lbl: Label = null
+var _wanted := 0
+var _evading := false
 
 var _joy_touch_idx := -1
 var _look_touch_idx := -1
@@ -51,12 +57,20 @@ func _ready() -> void:
 	_add_top_right_hud()
 	_add_weapon_wheel()
 	_add_sleep_overlay()
-	_show_area_banner("NEW YORK CRIMES", "АПАРТАМЕНТЫ • NYC")
+	var scene := get_tree().current_scene
+	if scene and scene.name == "TestPolygon":
+		_show_area_banner("NEW YORK CRIMES", "ТЕСТОВЫЙ ПОЛИГОН • NYC")
+	else:
+		_show_area_banner("NEW YORK CRIMES", "АПАРТАМЕНТЫ • NYC")
+
+	if scene and scene.has_signal("wanted_changed"):
+		scene.wanted_changed.connect(_on_wanted_changed)
 
 	GameSettings.money_changed.connect(_on_money_changed)
 	if player:
 		player.combat_hit.connect(func(): _hit_flash = 0.16)
 		player.ammo_updated.connect(_on_ammo_updated)
+		player.player_wasted.connect(_on_player_wasted)
 
 func _make_gta_btn_style(bg: Color, border: Color, radius: int = 28) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
@@ -116,18 +130,16 @@ func _add_crosshair() -> void:
 	crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	crosshair.draw.connect(func():
 		var c := Vector2(20, 20)
-		var show_cross := player and (player.is_aiming or player.is_firing or _hit_flash > 0.0)
-		if show_cross:
-			var col := Color(1.0, 0.25, 0.25) if _hit_flash > 0.0 else Color(0.98, 0.98, 1.0, 0.92)
-			crosshair.draw_circle(c, 2.5, col)
-			if player and player.weapon_id == 1:
-				var sp := 8.0 + player._recoil_kick * 6.0
-				crosshair.draw_line(c + Vector2(-sp - 5, 0), c + Vector2(-sp, 0), col, 1.6)
-				crosshair.draw_line(c + Vector2(sp, 0), c + Vector2(sp + 5, 0), col, 1.6)
-				crosshair.draw_line(c + Vector2(0, -sp - 5), c + Vector2(0, -sp), col, 1.6)
-				crosshair.draw_line(c + Vector2(0, sp), c + Vector2(0, sp + 5), col, 1.6)
-		elif player and player.weapon_id == 1:
-			crosshair.draw_circle(c, 2.0, Color(1, 1, 1, 0.45))
+		var col := Color(1.0, 0.25, 0.25) if _hit_flash > 0.0 else Color(0.98, 0.98, 1.0, 0.95)
+		crosshair.draw_circle(c, 3.6, Color(0.0, 0.0, 0.0, 0.65))
+		crosshair.draw_circle(c, 2.2, col)
+		var show_ticks := player and player.weapon_id == 1 and (player.is_aiming or player.is_firing or _hit_flash > 0.0)
+		if show_ticks:
+			var sp := 7.0 + player._recoil_kick * 6.0
+			crosshair.draw_line(c + Vector2(-sp - 5, 0), c + Vector2(-sp, 0), col, 1.6)
+			crosshair.draw_line(c + Vector2(sp, 0), c + Vector2(sp + 5, 0), col, 1.6)
+			crosshair.draw_line(c + Vector2(0, -sp - 5), c + Vector2(0, -sp), col, 1.6)
+			crosshair.draw_line(c + Vector2(0, sp), c + Vector2(0, sp + 5), col, 1.6)
 	)
 	add_child(crosshair)
 
@@ -270,6 +282,23 @@ func _add_gta_action_buttons() -> void:
 	btn_sleep.pressed.connect(_on_sleep_pressed)
 	add_child(btn_sleep)
 
+	# Context Door Portal Button
+	btn_door = Button.new()
+	btn_door.text = "НА ПОЛИГОН"
+	btn_door.visible = false
+	btn_door.focus_mode = Control.FOCUS_NONE
+	btn_door.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	btn_door.offset_left = -390.0
+	btn_door.offset_top = -152.0
+	btn_door.offset_right = -290.0
+	btn_door.offset_bottom = -98.0
+	btn_door.add_theme_font_size_override("font_size", 11)
+	_apply_btn_active(btn_door, true, GTA_BLUE)
+	btn_door.pressed.connect(func():
+		if player and not _sleeping: player.enter_door()
+	)
+	add_child(btn_door)
+
 func _reset_touch_state() -> void:
 	_joy_touch_idx = -1
 	_look_touch_idx = -1
@@ -337,6 +366,17 @@ func _add_top_right_hud() -> void:
 	weapon_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
 	vbox.add_child(weapon_lbl)
 
+	stars_lbl = Label.new()
+	stars_lbl.text = ""
+	stars_lbl.visible = false
+	stars_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	stars_lbl.add_theme_font_size_override("font_size", 18)
+	stars_lbl.add_theme_color_override("font_color", Color(1.0, 0.98, 0.92, 1.0))
+	stars_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.90))
+	stars_lbl.add_theme_constant_override("shadow_offset_x", 2)
+	stars_lbl.add_theme_constant_override("shadow_offset_y", 2)
+	vbox.add_child(stars_lbl)
+
 	cash_delta_lbl = Label.new()
 	cash_delta_lbl.text = ""
 	cash_delta_lbl.modulate.a = 0.0
@@ -378,6 +418,30 @@ func _add_sleep_overlay() -> void:
 	sleep_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sleep_fade.z_index = 40
 	add_child(sleep_fade)
+
+	wasted_overlay = ColorRect.new()
+	wasted_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	wasted_overlay.color = Color(0.55, 0.06, 0.08, 0.0)
+	wasted_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wasted_overlay.z_index = 45
+	add_child(wasted_overlay)
+
+	wasted_lbl = Label.new()
+	wasted_lbl.text = "ПОТРАЧЕНО"
+	wasted_lbl.visible = false
+	wasted_lbl.set_anchors_preset(Control.PRESET_CENTER)
+	wasted_lbl.offset_left = -220
+	wasted_lbl.offset_right = 220
+	wasted_lbl.offset_top = -40
+	wasted_lbl.offset_bottom = 40
+	wasted_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	wasted_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	wasted_lbl.add_theme_font_size_override("font_size", 46)
+	wasted_lbl.add_theme_color_override("font_color", Color(0.95, 0.20, 0.20, 1.0))
+	wasted_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.95))
+	wasted_lbl.add_theme_constant_override("shadow_offset_x", 3)
+	wasted_lbl.add_theme_constant_override("shadow_offset_y", 3)
+	wasted_overlay.add_child(wasted_lbl)
 
 func _format_money(val: int) -> String:
 	var s := str(abs(val))
@@ -477,9 +541,58 @@ func _process(delta: float) -> void:
 				btn_sit.text = "ВСТАТЬ" if player.is_sitting else "СЕСТЬ"
 		if btn_sleep:
 			btn_sleep.visible = player.can_sleep_here() and not _sleeping
+		if btn_door:
+			var dp := player.get_door_prompt()
+			btn_door.visible = (dp != "") and not _sleeping
+			if dp != "":
+				btn_door.text = dp
+	if stars_lbl and _wanted > 0:
+		if _evading:
+			stars_lbl.modulate.a = 0.25 if int(Time.get_ticks_msec() / 240) % 2 == 0 else 1.0
+		else:
+			stars_lbl.modulate.a = 1.0
+
+func _on_wanted_changed(stars: int, evading: bool) -> void:
+	_wanted = stars
+	_evading = evading
+	if stars_lbl:
+		stars_lbl.visible = (stars > 0)
+		if stars > 0:
+			var s := ""
+			for i in range(5):
+				s += "★" if i < stars else "☆"
+			stars_lbl.text = s
+
+func _on_player_wasted() -> void:
+	if _sleeping:
+		return
+	_sleeping = true
+	_reset_touch_state()
+	Engine.time_scale = 0.28
+	var snd := AudioStreamPlayer.new()
+	snd.stream = load("res://assets/audio/wasted.wav")
+	add_child(snd)
+	snd.play()
+	if wasted_lbl: wasted_lbl.visible = true
+	var tw := create_tween()
+	tw.set_ignore_time_scale(true)
+	tw.tween_property(wasted_overlay, "color:a", 0.55, 0.45)
+	tw.tween_interval(1.6)
+	tw.tween_property(sleep_fade, "color:a", 1.0, 0.5)
+	tw.tween_callback(func():
+		Engine.time_scale = 1.0
+		wasted_overlay.color.a = 0.0
+		if wasted_lbl: wasted_lbl.visible = false
+		if is_instance_valid(snd): snd.queue_free()
+	)
+	tw.tween_property(sleep_fade, "color:a", 0.0, 0.5)
+	tw.tween_callback(func():
+		_sleeping = false
+		_show_area_banner("ГОСПИТАЛЬ • NYC", "МЕДПОМОЩЬ ОПЛАЧЕНА (-$250)")
+	)
 
 func _is_over_button(pos: Vector2) -> bool:
-	for b in [btn_sprint, btn_menu, btn_crouch, btn_jump, btn_sit, btn_sleep, btn_attack, btn_aim, btn_reload, btn_wheel]:
+	for b in [btn_sprint, btn_menu, btn_crouch, btn_jump, btn_sit, btn_sleep, btn_door, btn_attack, btn_aim, btn_reload, btn_wheel]:
 		if b and b.visible and b.get_global_rect().has_point(pos):
 			return true
 	return false

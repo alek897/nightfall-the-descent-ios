@@ -40,7 +40,7 @@ light_color = Color(0.7, 0.82, 0.96, 1)
 light_energy = 0.82
 
 [node name="SafetyFloor" type="StaticBody3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.15, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.60, 0)
 
 [node name="FloorCol" type="CollisionShape3D" parent="SafetyFloor"]
 shape = SubResource("WorldBoundaryShape3D_floor")
@@ -112,7 +112,7 @@ light_energy = 4.2
 spot_range = 38.0
 
 [node name="Stranger" type="CharacterBody3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, -14.0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, -22.0)
 script = ExtResource("4_stranger")
 player_path = NodePath("../Player")
 

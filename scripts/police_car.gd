@@ -26,6 +26,7 @@ var siren_red_light: OmniLight3D = null
 var siren_blue_light: OmniLight3D = null
 
 func _ready() -> void:
+	collision_layer = 2
 	var car_scene: PackedScene = load("res://assets/models/dodge_charger_srt_police.glb")
 	if car_scene:
 		car_model = car_scene.instantiate()

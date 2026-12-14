@@ -1,0 +1,67 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/intro_scene.gd" id="1_intro"]
+[ext_resource type="Texture2D" path="res://assets/textures/kingstar_logo.jpg" id="2_logo"]
+
+[node name="IntroScene" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_intro")
+
+[node name="BG" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.02, 0.02, 0.03, 1)
+
+[node name="LogoCenter" type="VBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -160.0
+offset_top = -140.0
+offset_right = 160.0
+offset_bottom = 140.0
+alignment = 1
+
+[node name="KingStarLogo" type="TextureRect" parent="LogoCenter"]
+custom_minimum_size = Vector2(220, 220)
+layout_mode = 2
+texture = ExtResource("2_logo")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="StudioLabel" type="Label" parent="LogoCenter"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 28
+text = "KINGSTAR GAMES"
+horizontal_alignment = 1
+
+[node name="LoadingPanel" type="CenterContainer" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="VBox" type="VBoxContainer" parent="LoadingPanel"]
+custom_minimum_size = Vector2(420, 80)
+layout_mode = 2
+
+[node name="LoadingText" type="Label" parent="LoadingPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "LOADING NIGHTFALL..."
+horizontal_alignment = 1
+
+[node name="ProgressBar" type="ProgressBar" parent="LoadingPanel/VBox"]
+custom_minimum_size = Vector2(420, 18)
+layout_mode = 2

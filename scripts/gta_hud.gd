@@ -12,14 +12,29 @@ var btn_menu: Button = null
 var btn_crouch: Button = null
 var btn_jump: Button = null
 var btn_sit: Button = null
+var btn_sleep: Button = null
+var btn_attack: Button = null
+var btn_aim: Button = null
+var btn_reload: Button = null
+var btn_wheel: Button = null
+
+var weapon_wheel: GTAWeaponWheel = null
 var minimap: GTAMinimap = null
-var banner_panel: PanelContainer = null
+var cash_lbl: Label = null
+var cash_delta_lbl: Label = null
+var clock_lbl: Label = null
+var weapon_lbl: Label = null
+var crosshair: Control = null
+var sleep_fade: ColorRect = null
 
 var _joy_touch_idx := -1
 var _look_touch_idx := -1
 var _joy_center := Vector2.ZERO
 var _mouse_mode := 0
 var _saw_screen_touch := false
+var _sleeping := false
+var _hit_flash := 0.0
+
 const JOY_RADIUS := 56.0
 const GTA_BLUE := Color(0.294, 0.639, 0.890, 1.0)
 
@@ -31,9 +46,17 @@ func _ready() -> void:
 		_joy_center = joy_bg.global_position + joy_bg.size * 0.5
 	_style_sprint_btn()
 	_add_minimap()
+	_add_crosshair()
 	_add_gta_action_buttons()
 	_add_top_right_hud()
-	_show_area_banner()
+	_add_weapon_wheel()
+	_add_sleep_overlay()
+	_show_area_banner("NEW YORK CRIMES", "АПАРТАМЕНТЫ • NYC")
+
+	GameSettings.money_changed.connect(_on_money_changed)
+	if player:
+		player.combat_hit.connect(func(): _hit_flash = 0.16)
+		player.ammo_updated.connect(_on_ammo_updated)
 
 func _make_gta_btn_style(bg: Color, border: Color, radius: int = 28) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
@@ -54,11 +77,11 @@ func _style_sprint_btn() -> void:
 		return
 	btn_sprint.focus_mode = Control.FOCUS_NONE
 	btn_sprint.text = "БЕГ"
-	btn_sprint.offset_left = -104.0
-	btn_sprint.offset_top = -98.0
-	btn_sprint.offset_right = -28.0
-	btn_sprint.offset_bottom = -26.0
-	btn_sprint.add_theme_font_size_override("font_size", 13)
+	btn_sprint.offset_left = -280.0
+	btn_sprint.offset_top = -90.0
+	btn_sprint.offset_right = -212.0
+	btn_sprint.offset_bottom = -24.0
+	btn_sprint.add_theme_font_size_override("font_size", 12)
 	_apply_btn_active(btn_sprint, false)
 
 func _apply_btn_active(btn: Button, active: bool, accent: Color = GTA_BLUE) -> void:
@@ -83,91 +106,235 @@ func _add_minimap() -> void:
 	minimap.offset_bottom = -22.0
 	add_child(minimap)
 
+func _add_crosshair() -> void:
+	crosshair = Control.new()
+	crosshair.set_anchors_preset(Control.PRESET_CENTER)
+	crosshair.offset_left = -20
+	crosshair.offset_top = -20
+	crosshair.offset_right = 20
+	crosshair.offset_bottom = 20
+	crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	crosshair.draw.connect(func():
+		var c := Vector2(20, 20)
+		var show_cross := player and (player.is_aiming or player.is_firing or _hit_flash > 0.0)
+		if show_cross:
+			var col := Color(1.0, 0.25, 0.25) if _hit_flash > 0.0 else Color(0.98, 0.98, 1.0, 0.92)
+			crosshair.draw_circle(c, 2.5, col)
+			if player and player.weapon_id == 1:
+				var sp := 8.0 + player._recoil_kick * 6.0
+				crosshair.draw_line(c + Vector2(-sp - 5, 0), c + Vector2(-sp, 0), col, 1.6)
+				crosshair.draw_line(c + Vector2(sp, 0), c + Vector2(sp + 5, 0), col, 1.6)
+				crosshair.draw_line(c + Vector2(0, -sp - 5), c + Vector2(0, -sp), col, 1.6)
+				crosshair.draw_line(c + Vector2(0, sp), c + Vector2(0, sp + 5), col, 1.6)
+		elif player and player.weapon_id == 1:
+			crosshair.draw_circle(c, 2.0, Color(1, 1, 1, 0.45))
+	)
+	add_child(crosshair)
+
 func _add_gta_action_buttons() -> void:
-	# Jump button (above Sprint)
+	# Primary Combat Button (Fire / Punch) - Large bottom-right
+	btn_attack = Button.new()
+	btn_attack.text = "УДАР"
+	btn_attack.focus_mode = Control.FOCUS_NONE
+	btn_attack.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	btn_attack.offset_left = -112.0
+	btn_attack.offset_top = -112.0
+	btn_attack.offset_right = -24.0
+	btn_attack.offset_bottom = -24.0
+	btn_attack.add_theme_font_size_override("font_size", 14)
+	_apply_btn_active(btn_attack, false, Color(0.95, 0.30, 0.25))
+	btn_attack.button_down.connect(func():
+		if player and not _sleeping: player.start_attack()
+	)
+	btn_attack.button_up.connect(func():
+		if player: player.stop_attack()
+	)
+	add_child(btn_attack)
+
+	# Aim Button (above Fire)
+	btn_aim = Button.new()
+	btn_aim.text = "ПРИЦЕЛ"
+	btn_aim.focus_mode = Control.FOCUS_NONE
+	btn_aim.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	btn_aim.offset_left = -104.0
+	btn_aim.offset_top = -194.0
+	btn_aim.offset_right = -26.0
+	btn_aim.offset_bottom = -124.0
+	btn_aim.add_theme_font_size_override("font_size", 12)
+	_apply_btn_active(btn_aim, false)
+	btn_aim.pressed.connect(func():
+		if player and not _sleeping:
+			player.toggle_aim()
+			_apply_btn_active(btn_aim, player.is_aiming, GTA_BLUE)
+			_apply_btn_active(btn_sprint, player.is_sprinting, Color(0.95, 0.78, 0.22))
+	)
+	add_child(btn_aim)
+
+	# Jump Button (left of Aim)
 	btn_jump = Button.new()
 	btn_jump.text = "ПРЫЖОК"
 	btn_jump.focus_mode = Control.FOCUS_NONE
 	btn_jump.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	btn_jump.offset_left = -104.0
-	btn_jump.offset_top = -182.0
-	btn_jump.offset_right = -28.0
+	btn_jump.offset_left = -194.0
+	btn_jump.offset_top = -178.0
+	btn_jump.offset_right = -124.0
 	btn_jump.offset_bottom = -112.0
-	btn_jump.add_theme_font_size_override("font_size", 12)
+	btn_jump.add_theme_font_size_override("font_size", 11)
 	_apply_btn_active(btn_jump, false)
-	btn_jump.pressed.connect(func():
-		if player: player.jump()
+	btn_jump.button_down.connect(func():
+		if player and not _sleeping: player.jump()
 	)
 	add_child(btn_jump)
 
-	# Crouch / Stealth button (left of Sprint)
+	# Crouch / Stealth Button (left of Attack)
 	btn_crouch = Button.new()
 	btn_crouch.text = "ПРИСЕД"
 	btn_crouch.focus_mode = Control.FOCUS_NONE
 	btn_crouch.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	btn_crouch.offset_left = -194.0
-	btn_crouch.offset_top = -98.0
-	btn_crouch.offset_right = -118.0
-	btn_crouch.offset_bottom = -26.0
-	btn_crouch.add_theme_font_size_override("font_size", 12)
+	btn_crouch.offset_top = -90.0
+	btn_crouch.offset_right = -124.0
+	btn_crouch.offset_bottom = -24.0
+	btn_crouch.add_theme_font_size_override("font_size", 11)
 	_apply_btn_active(btn_crouch, false)
 	btn_crouch.pressed.connect(func():
-		if player:
+		if player and not _sleeping:
 			player.toggle_crouch()
 			_apply_btn_active(btn_crouch, player.is_crouching, GTA_BLUE)
-			_apply_btn_active(btn_sprint, player.is_sprinting, Color(0.95, 0.78, 0.22, 1.0))
+			_apply_btn_active(btn_sprint, player.is_sprinting, Color(0.95, 0.78, 0.22))
 	)
 	add_child(btn_crouch)
 
-	# Context Sit / Stand button (GTA 6 style)
+	# Reload Button (left of Aim/Jump, visible when rifle equipped)
+	btn_reload = Button.new()
+	btn_reload.text = "ЗАРЯД"
+	btn_reload.visible = false
+	btn_reload.focus_mode = Control.FOCUS_NONE
+	btn_reload.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	btn_reload.offset_left = -280.0
+	btn_reload.offset_top = -170.0
+	btn_reload.offset_right = -212.0
+	btn_reload.offset_bottom = -112.0
+	btn_reload.add_theme_font_size_override("font_size", 11)
+	_apply_btn_active(btn_reload, false)
+	btn_reload.pressed.connect(func():
+		if player and not _sleeping: player.reload_weapon()
+	)
+	add_child(btn_reload)
+
+	# Weapon Wheel Button (top-right under HUD or thumb-accessible)
+	btn_wheel = Button.new()
+	btn_wheel.text = "ОРУЖИЕ"
+	btn_wheel.focus_mode = Control.FOCUS_NONE
+	btn_wheel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	btn_wheel.offset_left = -104.0
+	btn_wheel.offset_top = -268.0
+	btn_wheel.offset_right = -26.0
+	btn_wheel.offset_bottom = -208.0
+	btn_wheel.add_theme_font_size_override("font_size", 11)
+	_apply_btn_active(btn_wheel, false, GTA_BLUE)
+	btn_wheel.pressed.connect(_open_weapon_wheel)
+	add_child(btn_wheel)
+
+	# Context Sit / Stand Button
 	btn_sit = Button.new()
 	btn_sit.text = "СЕСТЬ"
 	btn_sit.visible = false
 	btn_sit.focus_mode = Control.FOCUS_NONE
 	btn_sit.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	btn_sit.offset_left = -226.0
-	btn_sit.offset_top = -172.0
-	btn_sit.offset_right = -118.0
-	btn_sit.offset_bottom = -118.0
-	btn_sit.add_theme_font_size_override("font_size", 13)
+	btn_sit.offset_left = -360.0
+	btn_sit.offset_top = -90.0
+	btn_sit.offset_right = -290.0
+	btn_sit.offset_bottom = -36.0
+	btn_sit.add_theme_font_size_override("font_size", 11)
 	_apply_btn_active(btn_sit, true, GTA_BLUE)
 	btn_sit.pressed.connect(func():
-		if player:
+		if player and not _sleeping:
 			player.toggle_sit()
 			_apply_btn_active(btn_crouch, player.is_crouching, GTA_BLUE)
 	)
 	add_child(btn_sit)
 
+	# Context Sleep Button
+	btn_sleep = Button.new()
+	btn_sleep.text = "СПАТЬ"
+	btn_sleep.visible = false
+	btn_sleep.focus_mode = Control.FOCUS_NONE
+	btn_sleep.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	btn_sleep.offset_left = -360.0
+	btn_sleep.offset_top = -152.0
+	btn_sleep.offset_right = -290.0
+	btn_sleep.offset_bottom = -98.0
+	btn_sleep.add_theme_font_size_override("font_size", 11)
+	_apply_btn_active(btn_sleep, false, Color(0.65, 0.45, 0.95))
+	btn_sleep.pressed.connect(_on_sleep_pressed)
+	add_child(btn_sleep)
+
+func _add_weapon_wheel() -> void:
+	weapon_wheel = GTAWeaponWheel.new()
+	weapon_wheel.weapon_selected.connect(func(wid: int):
+		if player:
+			player.equip_weapon(wid)
+			_apply_btn_active(btn_aim, player.is_aiming, GTA_BLUE)
+	)
+	add_child(weapon_wheel)
+
+func _open_weapon_wheel() -> void:
+	if player and weapon_wheel and not _sleeping:
+		weapon_wheel.open_wheel(player.weapon_id, player.ammo_mag, player.ammo_reserve)
+
+func _on_ammo_updated(mag: int, res: int, wid: int) -> void:
+	if btn_attack:
+		btn_attack.text = "ОГОНЬ" if wid == 1 else "УДАР"
+	if btn_reload:
+		btn_reload.visible = (wid == 1)
+	if weapon_lbl:
+		weapon_lbl.text = "SG 553  %d / %d" % [mag, res] if wid == 1 else "КУЛАКИ"
+
 func _add_top_right_hud() -> void:
-	# GTA V Cash & Clock display next to Menu button
 	var vbox := VBoxContainer.new()
 	vbox.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	vbox.offset_left = -290.0
-	vbox.offset_top = 22.0
+	vbox.offset_left = -310.0
+	vbox.offset_top = 20.0
 	vbox.offset_right = -138.0
-	vbox.offset_bottom = 72.0
+	vbox.offset_bottom = 115.0
 	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(vbox)
 
-	var cash := Label.new()
-	cash.text = "$ 2,450"
-	cash.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	cash.add_theme_font_size_override("font_size", 20)
-	cash.add_theme_color_override("font_color", Color(0.38, 0.80, 0.42, 1.0))
-	cash.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
-	cash.add_theme_constant_override("shadow_offset_x", 2)
-	cash.add_theme_constant_override("shadow_offset_y", 2)
-	vbox.add_child(cash)
+	cash_lbl = Label.new()
+	cash_lbl.text = _format_money(GameSettings.money)
+	cash_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	cash_lbl.add_theme_font_size_override("font_size", 20)
+	cash_lbl.add_theme_color_override("font_color", Color(0.38, 0.84, 0.44, 1.0))
+	cash_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	cash_lbl.add_theme_constant_override("shadow_offset_x", 2)
+	cash_lbl.add_theme_constant_override("shadow_offset_y", 2)
+	vbox.add_child(cash_lbl)
 
-	var clock := Label.new()
-	clock.text = "23:42  •  NYC"
-	clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	clock.add_theme_font_size_override("font_size", 12)
-	clock.add_theme_color_override("font_color", Color(0.88, 0.90, 0.95, 0.92))
-	clock.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
-	vbox.add_child(clock)
+	clock_lbl = Label.new()
+	clock_lbl.text = GameSettings.get_time_string() + "  •  NYC"
+	clock_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	clock_lbl.add_theme_font_size_override("font_size", 12)
+	clock_lbl.add_theme_color_override("font_color", Color(0.90, 0.92, 0.96, 0.95))
+	clock_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	vbox.add_child(clock_lbl)
 
-	# Menu button
+	weapon_lbl = Label.new()
+	weapon_lbl.text = "КУЛАКИ"
+	weapon_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	weapon_lbl.add_theme_font_size_override("font_size", 12)
+	weapon_lbl.add_theme_color_override("font_color", GTA_BLUE)
+	weapon_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	vbox.add_child(weapon_lbl)
+
+	cash_delta_lbl = Label.new()
+	cash_delta_lbl.text = ""
+	cash_delta_lbl.modulate.a = 0.0
+	cash_delta_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	cash_delta_lbl.add_theme_font_size_override("font_size", 14)
+	cash_delta_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	vbox.add_child(cash_delta_lbl)
+
 	btn_menu = Button.new()
 	btn_menu.text = "МЕНЮ"
 	btn_menu.focus_mode = Control.FOCUS_NONE
@@ -189,69 +356,126 @@ func _add_top_right_hud() -> void:
 	btn_menu.add_theme_color_override("font_hover_color", Color(0.05, 0.06, 0.08, 1.0))
 	btn_menu.add_theme_color_override("font_pressed_color", Color(0.05, 0.06, 0.08, 1.0))
 	btn_menu.pressed.connect(func():
+		Engine.time_scale = 1.0
 		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
 	)
 	add_child(btn_menu)
 
-func _show_area_banner() -> void:
-	banner_panel = PanelContainer.new()
-	banner_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	banner_panel.offset_left = 26.0
-	banner_panel.offset_top = 24.0
-	banner_panel.offset_right = 340.0
-	banner_panel.offset_bottom = 74.0
-	banner_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+func _add_sleep_overlay() -> void:
+	sleep_fade = ColorRect.new()
+	sleep_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	sleep_fade.color = Color(0, 0, 0, 0)
+	sleep_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sleep_fade.z_index = 40
+	add_child(sleep_fade)
+
+func _format_money(val: int) -> String:
+	var s := str(abs(val))
+	var out := ""
+	var cnt := 0
+	for i in range(s.length() - 1, -1, -1):
+		if cnt > 0 and cnt % 3 == 0:
+			out = "," + out
+		out = s[i] + out
+		cnt += 1
+	return ("-$ " if val < 0 else "$ ") + out
+
+func _on_money_changed(new_amount: int, delta: int) -> void:
+	if cash_lbl:
+		cash_lbl.text = _format_money(new_amount)
+	if cash_delta_lbl:
+		cash_delta_lbl.text = ("+ " if delta >= 0 else "- ") + _format_money(abs(delta))
+		cash_delta_lbl.add_theme_color_override("font_color", Color(0.42, 0.95, 0.48) if delta >= 0 else Color(0.95, 0.35, 0.35))
+		cash_delta_lbl.modulate.a = 1.0
+		var tw := create_tween()
+		tw.tween_interval(1.2)
+		tw.tween_property(cash_delta_lbl, "modulate:a", 0.0, 0.6)
+
+func _on_sleep_pressed() -> void:
+	if _sleeping or player == null:
+		return
+	_sleeping = true
+	var tw := create_tween()
+	tw.tween_property(sleep_fade, "color:a", 1.0, 0.55)
+	tw.tween_callback(func():
+		GameSettings.advance_time(480.0)
+		player.stamina = 1.0
+		if not player.is_sitting:
+			player.toggle_sit()
+	)
+	tw.tween_interval(0.55)
+	tw.tween_property(sleep_fade, "color:a", 0.0, 0.65)
+	tw.tween_callback(func():
+		_sleeping = false
+		_show_area_banner("СОН ЗАВЕРШЁН (+8 ЧАСОВ)", "ИГРА СОХРАНЕНА  •  " + GameSettings.get_time_string())
+	)
+
+func _show_area_banner(top_txt: String, sub_txt: String) -> void:
+	var banner := PanelContainer.new()
+	banner.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	banner.offset_left = 26.0
+	banner.offset_top = 24.0
+	banner.offset_right = 360.0
+	banner.offset_bottom = 76.0
+	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.04, 0.05, 0.08, 0.84)
+	sb.bg_color = Color(0.04, 0.05, 0.08, 0.86)
 	sb.border_width_left = 4
 	sb.border_color = GTA_BLUE
 	sb.content_margin_left = 14
 	sb.content_margin_right = 14
 	sb.content_margin_top = 6
 	sb.content_margin_bottom = 6
-	banner_panel.add_theme_stylebox_override("panel", sb)
-	add_child(banner_panel)
+	banner.add_theme_stylebox_override("panel", sb)
+	add_child(banner)
 
 	var vb := VBoxContainer.new()
-	banner_panel.add_child(vb)
+	banner.add_child(vb)
 	var t1 := Label.new()
-	t1.text = "NEW YORK CRIMES"
+	t1.text = top_txt
 	t1.add_theme_font_size_override("font_size", 11)
 	t1.add_theme_color_override("font_color", GTA_BLUE)
 	vb.add_child(t1)
 	var t2 := Label.new()
-	t2.text = "АПАРТАМЕНТЫ • НОЧЬ"
-	t2.add_theme_font_size_override("font_size", 16)
+	t2.text = sub_txt
+	t2.add_theme_font_size_override("font_size", 15)
 	t2.add_theme_color_override("font_color", Color(0.96, 0.97, 1.0, 1.0))
 	vb.add_child(t2)
 
-	banner_panel.modulate.a = 0.0
+	banner.modulate.a = 0.0
 	var tw := create_tween()
-	tw.tween_property(banner_panel, "modulate:a", 1.0, 0.45)
-	tw.tween_interval(2.8)
-	tw.tween_property(banner_panel, "modulate:a", 0.0, 0.65)
+	tw.tween_property(banner, "modulate:a", 1.0, 0.4)
+	tw.tween_interval(2.6)
+	tw.tween_property(banner, "modulate:a", 0.0, 0.6)
 	tw.tween_callback(func():
-		if is_instance_valid(banner_panel):
-			banner_panel.queue_free()
+		if is_instance_valid(banner):
+			banner.queue_free()
 	)
 
-func _process(_delta: float) -> void:
-	if player and btn_sit:
-		var lbl := player.get_nearby_seat_name()
-		if lbl != "":
-			btn_sit.visible = true
-			btn_sit.text = lbl
-		else:
-			btn_sit.visible = false
+func _process(delta: float) -> void:
+	if _hit_flash > 0.0:
+		_hit_flash = maxf(0.0, _hit_flash - delta)
+	if crosshair:
+		crosshair.queue_redraw()
+	if clock_lbl:
+		clock_lbl.text = GameSettings.get_time_string() + "  •  NYC"
+	if player:
+		if btn_sit:
+			var lbl := player.get_nearby_seat_name()
+			btn_sit.visible = (lbl != "")
+			if lbl != "":
+				btn_sit.text = "ВСТАТЬ" if player.is_sitting else "СЕСТЬ"
+		if btn_sleep:
+			btn_sleep.visible = player.can_sleep_here() and not _sleeping
 
 func _is_over_button(pos: Vector2) -> bool:
-	for b in [btn_sprint, btn_menu, btn_crouch, btn_jump, btn_sit]:
+	for b in [btn_sprint, btn_menu, btn_crouch, btn_jump, btn_sit, btn_sleep, btn_attack, btn_aim, btn_reload, btn_wheel]:
 		if b and b.visible and b.get_global_rect().has_point(pos):
 			return true
 	return false
 
 func _input(event: InputEvent) -> void:
-	if player == null:
+	if player == null or _sleeping or (weapon_wheel and weapon_wheel.visible):
 		return
 	var vp_w := get_viewport().get_visible_rect().size.x
 	var half_w := vp_w * 0.42
@@ -314,7 +538,7 @@ func _update_joy(pos: Vector2) -> void:
 	player.move_input = Vector2(delta.x / JOY_RADIUS, delta.y / JOY_RADIUS)
 
 func _on_sprint_pressed() -> void:
-	if player:
+	if player and not _sleeping:
 		if player.is_crouching:
 			player.is_crouching = false
 			if btn_crouch:

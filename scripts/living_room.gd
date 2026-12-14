@@ -3,8 +3,19 @@ extends Node3D
 @onready var room_holder: Node3D = $RoomMeshHolder
 @onready var fireplace_light: OmniLight3D = $Lighting/FireplaceLight
 @onready var tv_light: SpotLight3D = $Lighting/TVBounceLight
+@onready var win_l: OmniLight3D = $Lighting/WindowMoonL
+@onready var win_r: OmniLight3D = $Lighting/WindowMoonR
+@onready var jason: JasonController = $Jason
 
 var _t := 0.0
+var _pickups: Array[Dictionary] = []
+var _cash_audio: AudioStreamPlayer = null
+
+const PICKUP_DEFS := [
+	{"id": "cash_table", "pos": Vector3(-0.05, 0.65, -2.05), "amount": 500},
+	{"id": "cash_dj", "pos": Vector3(2.10, 0.92, -1.45), "amount": 750},
+	{"id": "cash_console", "pos": Vector3(-2.15, 0.78, 0.45), "amount": 350}
+]
 
 func _ready() -> void:
 	var r_scene: PackedScene = load("res://assets/models/living_room.glb")
@@ -14,6 +25,7 @@ func _ready() -> void:
 		_add_interior_collisions(r)
 	_setup_fireplace_fx()
 	_setup_room_audio()
+	_spawn_cash_pickups()
 
 func _add_interior_collisions(root: Node) -> void:
 	for c in root.get_children():
@@ -44,7 +56,6 @@ func _setup_fireplace_fx() -> void:
 	fx_root.position = Vector3(0.0, 0.24, -4.60)
 	add_child(fx_root)
 
-	# 1. Animated Flames
 	var flames := CPUParticles3D.new()
 	flames.amount = 34
 	flames.lifetime = 0.72
@@ -81,7 +92,6 @@ func _setup_fireplace_fx() -> void:
 	flames.mesh.material = f_mat
 	fx_root.add_child(flames)
 
-	# 2. Rising Glowing Embers / Sparks
 	var sparks := CPUParticles3D.new()
 	sparks.amount = 18
 	sparks.lifetime = 1.25
@@ -107,11 +117,9 @@ func _setup_fireplace_fx() -> void:
 	fx_root.add_child(sparks)
 
 func _setup_room_audio() -> void:
-	# 1. Spatial 3D Fireplace Crackling
 	var fp_stream: AudioStream = load("res://assets/audio/fireplace_crackling.wav")
 	if fp_stream:
 		var fp_audio := AudioStreamPlayer3D.new()
-		fp_audio.name = "FireplaceAudio"
 		fp_audio.stream = fp_stream
 		fp_audio.position = Vector3(0.0, 0.42, -4.60)
 		fp_audio.unit_size = 2.4
@@ -123,11 +131,9 @@ func _setup_room_audio() -> void:
 		)
 		add_child(fp_audio)
 
-	# 2. Distant Night City Ambience
 	var city_stream: AudioStream = load("res://assets/audio/night_city_ambient.wav")
 	if city_stream:
 		var city_audio := AudioStreamPlayer.new()
-		city_audio.name = "NightCityAudio"
 		city_audio.stream = city_stream
 		city_audio.volume_db = -13.5
 		city_audio.autoplay = true
@@ -136,9 +142,72 @@ func _setup_room_audio() -> void:
 		)
 		add_child(city_audio)
 
+	_cash_audio = AudioStreamPlayer.new()
+	_cash_audio.stream = load("res://assets/audio/cash_pickup.wav")
+	_cash_audio.volume_db = -2.0
+	add_child(_cash_audio)
+
+func _spawn_cash_pickups() -> void:
+	for pd in PICKUP_DEFS:
+		var pid: String = pd["id"]
+		if pid in GameSettings.collected_pickups:
+			continue
+		var holder := Node3D.new()
+		holder.position = pd["pos"]
+		add_child(holder)
+
+		var mesh_inst := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(0.26, 0.08, 0.14)
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.22, 0.78, 0.34, 1.0)
+		mat.emission_enabled = true
+		mat.emission = Color(0.25, 0.90, 0.38, 1.0)
+		mat.emission_energy_multiplier = 1.4
+		box.material = mat
+		mesh_inst.mesh = box
+		holder.add_child(mesh_inst)
+
+		var glow := OmniLight3D.new()
+		glow.light_color = Color(0.30, 0.95, 0.42, 1.0)
+		glow.light_energy = 0.65
+		glow.omni_range = 1.6
+		holder.add_child(glow)
+
+		_pickups.append({"id": pid, "node": holder, "base_y": pd["pos"].y, "amount": pd["amount"]})
+
 func _process(delta: float) -> void:
 	_t += delta
 	if fireplace_light:
 		fireplace_light.light_energy = 2.55 + sin(_t * 11.3) * 0.28 + sin(_t * 23.7) * 0.16
 	if tv_light:
 		tv_light.light_energy = 1.25 + sin(_t * 3.8) * 0.18
+
+	# Dynamic day/night window light based on real GTA game time
+	var hr := GameSettings.game_minutes / 60.0
+	var is_day := hr >= 6.5 and hr < 19.5
+	var win_col := Color(1.0, 0.90, 0.72) if is_day else Color(0.55, 0.72, 1.0)
+	var win_e := 1.45 if is_day else 0.85
+	if win_l:
+		win_l.light_color = win_col
+		win_l.light_energy = win_e
+	if win_r:
+		win_r.light_color = win_col
+		win_r.light_energy = win_e
+
+	# Rotate & check GTA cash pickups
+	if jason:
+		var j_xz := Vector2(jason.global_position.x, jason.global_position.z)
+		for i in range(_pickups.size() - 1, -1, -1):
+			var pk: Dictionary = _pickups[i]
+			var n: Node3D = pk["node"]
+			n.rotation.y += delta * 2.2
+			n.position.y = pk["base_y"] + sin(_t * 3.0 + float(i)) * 0.05
+			var p_xz := Vector2(n.position.x, n.position.z)
+			if j_xz.distance_to(p_xz) < 1.15:
+				GameSettings.collected_pickups.append(pk["id"])
+				GameSettings.add_money(pk["amount"])
+				if _cash_audio:
+					_cash_audio.play()
+				n.queue_free()
+				_pickups.remove_at(i)

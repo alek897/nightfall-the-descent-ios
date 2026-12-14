@@ -1,7 +1,20 @@
+
 import fs from 'node:fs';
 import path from 'node:path';
 
-const distDir = path.resolve('dist');
+const rootDir = process.cwd();
+const sourceFile = path.join(rootDir, 'index.html');
+const distDir = path.join(rootDir, 'dist');
+
+if (!fs.existsSync(sourceFile)) {
+  throw new Error('Nightfall index.html not found in repository root.');
+}
+
 fs.mkdirSync(distDir, { recursive: true });
-fs.copyFileSync(path.resolve('index.html'), path.join(distDir, 'index.html'));
-console.log('Build successful.');
+
+fs.copyFileSync(
+  sourceFile,
+  path.join(distDir, 'index.html')
+);
+
+console.log('Nightfall: The Descent build completed successfully.');

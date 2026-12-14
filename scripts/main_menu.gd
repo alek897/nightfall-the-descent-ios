@@ -483,5 +483,5 @@ func _launch_game() -> void:
 		tw.tween_property(bg_art, "scale", Vector2(1.18, 1.18), 0.72).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.tween_property(fade_overlay, "color:a", 1.0, 0.65).set_delay(0.15)
 	tw.chain().tween_callback(func():
-		get_tree().change_scene_to_file("res://scenes/LivingRoom.tscn")
+		get_tree().change_scene_to_file("res://scenes/LoadingScreen.tscn")
 	)

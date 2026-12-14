@@ -8,93 +8,111 @@ var selected_id := 0
 var current_weapon_id := 0
 var ammo_mag := 30
 var ammo_res := 150
-var _hover_id := -1
+var _hover_id := 0
 
 const GTA_BLUE := Color(0.294, 0.639, 0.890, 1.0)
-const WHEEL_R := 142.0
-const INNER_R := 52.0
+const WHEEL_R := 148.0
+const INNER_R := 54.0
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
 	visible = false
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	_sync_size()
+
+func _sync_size() -> void:
+	var vp := get_viewport_rect().size
+	if vp.x > 0 and vp.y > 0:
+		position = Vector2.ZERO
+		size = vp
 
 func open_wheel(cur_id: int, mag: int, res: int) -> void:
+	_sync_size()
 	current_weapon_id = cur_id
 	selected_id = cur_id
 	_hover_id = cur_id
 	ammo_mag = mag
 	ammo_res = res
 	visible = true
-	Engine.time_scale = 0.25 # Signature GTA 5 slow-mo weapon wheel!
+	Engine.time_scale = 0.25
 	queue_redraw()
 
 func close_wheel(confirm: bool = true) -> void:
+	Engine.time_scale = 1.0
 	if not visible:
 		return
 	visible = false
-	Engine.time_scale = 1.0
 	if confirm and _hover_id != -1:
 		emit_signal("weapon_selected", _hover_id)
 	emit_signal("wheel_closed")
 
+func _exit_tree() -> void:
+	Engine.time_scale = 1.0
+
 func _gui_input(event: InputEvent) -> void:
 	if not visible:
 		return
+	_sync_size()
 	var center := size * 0.5
 	if event is InputEventScreenTouch:
+		var d := event.position - center
 		if event.pressed:
-			_update_hover(event.position - center)
+			if d.length() > WHEEL_R + 48.0:
+				close_wheel(false)
+			else:
+				_update_hover(d)
 		else:
-			if (event.position - center).length() <= WHEEL_R + 40.0 and _hover_id != -1:
+			if d.length() <= WHEEL_R + 48.0:
+				_update_hover(d)
 				close_wheel(true)
 			else:
 				close_wheel(false)
+		accept_event()
 	elif event is InputEventScreenDrag:
 		_update_hover(event.position - center)
+		accept_event()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		var d := event.position - center
 		if event.pressed:
-			_update_hover(event.position - center)
+			if d.length() > WHEEL_R + 48.0:
+				close_wheel(false)
+			else:
+				_update_hover(d)
 		else:
-			if _hover_id != -1:
+			if d.length() <= WHEEL_R + 48.0:
+				_update_hover(d)
 				close_wheel(true)
 			else:
 				close_wheel(false)
+		accept_event()
 	elif event is InputEventMouseMotion:
 		_update_hover(event.position - center)
 
 func _update_hover(delta: Vector2) -> void:
-	if delta.length() < INNER_R * 0.65:
+	if delta.length() < INNER_R * 0.45:
 		return
-	# Left half = 0 (Fists), Right half = 1 (SG 553)
 	_hover_id = 0 if delta.x < 0.0 else 1
 	queue_redraw()
 
 func _draw() -> void:
-	# Subtle dark backdrop
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.0, 0.0, 0.0, 0.45), true)
+	_sync_size()
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.0, 0.0, 0.0, 0.48), true)
 	var c := size * 0.5
 
-	# Draw 2 large GTA V radial sectors (Left = Unarmed, Right = SG 553)
 	_draw_sector(c, PI * 0.5, PI * 1.5, _hover_id == 0)
 	_draw_sector(c, -PI * 0.5, PI * 0.5, _hover_id == 1)
 
-	# Outer & inner GTA V rings
-	draw_arc(c, WHEEL_R, 0.0, TAU, 64, Color(1.0, 1.0, 1.0, 0.25), 2.0)
+	draw_arc(c, WHEEL_R, 0.0, TAU, 64, Color(1.0, 1.0, 1.0, 0.28), 2.0)
 	draw_circle(c, INNER_R, Color(0.04, 0.05, 0.08, 0.94))
 	draw_arc(c, INNER_R, 0.0, TAU, 48, GTA_BLUE, 2.5)
 
-	# Left Icon: Fist / Melee
-	var lc := c + Vector2(-95, 0)
+	var lc := c + Vector2(-98, 0)
 	_draw_fist_icon(lc, _hover_id == 0)
 	draw_string(ThemeDB.fallback_font, lc + Vector2(-32, 34), "КУЛАКИ", HORIZONTAL_ALIGNMENT_CENTER, 64, 12, Color.WHITE)
 
-	# Right Icon: SG 553 Rifle
-	var rc := c + Vector2(95, 0)
+	var rc := c + Vector2(98, 0)
 	_draw_rifle_icon(rc, _hover_id == 1)
 	draw_string(ThemeDB.fallback_font, rc + Vector2(-34, 34), "SG 553", HORIZONTAL_ALIGNMENT_CENTER, 68, 12, Color.WHITE)
 
-	# Center Hub Label
 	var title := "БЛИЖНИЙ БОЙ" if _hover_id == 0 else "SG 553"
 	var sub := "УДАР / КОМБО" if _hover_id == 0 else ("%d / %d" % [ammo_mag, ammo_res])
 	draw_string(ThemeDB.fallback_font, c + Vector2(-46, -4), title, HORIZONTAL_ALIGNMENT_CENTER, 92, 12, Color.WHITE)
@@ -109,7 +127,7 @@ func _draw_sector(c: Vector2, a0: float, a1: float, active: bool) -> void:
 	for i in range(steps, -1, -1):
 		var a := lerpf(a0, a1, float(i) / steps)
 		pts.append(c + Vector2(cos(a), sin(a)) * INNER_R)
-	var fill := Color(0.294, 0.639, 0.890, 0.42) if active else Color(0.05, 0.06, 0.09, 0.80)
+	var fill := Color(0.294, 0.639, 0.890, 0.44) if active else Color(0.05, 0.06, 0.09, 0.82)
 	draw_colored_polygon(pts, fill)
 	if active:
 		draw_arc(c, WHEEL_R - 2.0, a0, a1, 28, GTA_BLUE, 4.0)
@@ -123,10 +141,9 @@ func _draw_fist_icon(p: Vector2, active: bool) -> void:
 
 func _draw_rifle_icon(p: Vector2, active: bool) -> void:
 	var col := Color.WHITE if active else Color(0.75, 0.78, 0.85)
-	# Silhouette of SG 553 assault rifle
-	draw_rect(Rect2(p + Vector2(-28, -5), Vector2(42, 7)), col, true) # receiver & handguard
-	draw_rect(Rect2(p + Vector2(14, -3), Vector2(18, 3)), col, true) # barrel
-	draw_rect(Rect2(p + Vector2(-36, -4), Vector2(10, 9)), col, true) # stock
-	draw_rect(Rect2(p + Vector2(-6, 2), Vector2(6, 13)), col, true)  # magazine
-	draw_rect(Rect2(p + Vector2(-17, 2), Vector2(5, 10)), col, true) # grip
-	draw_rect(Rect2(p + Vector2(-12, -9), Vector2(14, 4)), col, true) # optic rail
+	draw_rect(Rect2(p + Vector2(-28, -5), Vector2(42, 7)), col, true)
+	draw_rect(Rect2(p + Vector2(14, -3), Vector2(18, 3)), col, true)
+	draw_rect(Rect2(p + Vector2(-36, -4), Vector2(10, 9)), col, true)
+	draw_rect(Rect2(p + Vector2(-6, 2), Vector2(6, 13)), col, true)
+	draw_rect(Rect2(p + Vector2(-17, 2), Vector2(5, 10)), col, true)
+	draw_rect(Rect2(p + Vector2(-12, -9), Vector2(14, 4)), col, true)

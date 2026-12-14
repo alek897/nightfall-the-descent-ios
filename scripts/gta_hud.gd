@@ -270,6 +270,14 @@ func _add_gta_action_buttons() -> void:
 	btn_sleep.pressed.connect(_on_sleep_pressed)
 	add_child(btn_sleep)
 
+func _reset_touch_state() -> void:
+	_joy_touch_idx = -1
+	_look_touch_idx = -1
+	_mouse_mode = 0
+	_reset_joy()
+	if player:
+		player.stop_attack()
+
 func _add_weapon_wheel() -> void:
 	weapon_wheel = GTAWeaponWheel.new()
 	weapon_wheel.weapon_selected.connect(func(wid: int):
@@ -277,10 +285,12 @@ func _add_weapon_wheel() -> void:
 			player.equip_weapon(wid)
 			_apply_btn_active(btn_aim, player.is_aiming, GTA_BLUE)
 	)
+	weapon_wheel.wheel_closed.connect(_reset_touch_state)
 	add_child(weapon_wheel)
 
 func _open_weapon_wheel() -> void:
 	if player and weapon_wheel and not _sleeping:
+		_reset_touch_state()
 		weapon_wheel.open_wheel(player.weapon_id, player.ammo_mag, player.ammo_reserve)
 
 func _on_ammo_updated(mag: int, res: int, wid: int) -> void:

@@ -1,0 +1,16 @@
+{
+  "name": "nightfall-the-descent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Nightfall: The Descent — Survival Horror iOS Game (KingStar Games)",
+  "scripts": {
+    "build": "node scripts/build.mjs"
+  },
+  "dependencies": {
+    "@capacitor/core": "^6.1.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.2",
+    "@capacitor/ios": "^6.1.2"
+  }
+}

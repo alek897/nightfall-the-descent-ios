@@ -42,6 +42,46 @@ jobs:
           /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations:1 string UIInterfaceOrientationLandscapeRight" "$PLIST"
           /usr/libexec/PlistBuddy -c "Delete :UIRequiresFullScreen" "$PLIST" 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Add :UIRequiresFullScreen bool true" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Delete :CFBundleDisplayName" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string NYC" "$PLIST"
+
+      - name: Remove Godot Launch Screen Logo
+        run: |
+          set -euo pipefail
+          python3 - << 'PYEOF'
+          import os, glob, re, struct, zlib
+
+          def make_black_png(path, w=64, h=64):
+              raw = b"".join(b"\x00" + b"\x00\x00\x00\xff" * w for _ in range(h))
+              def chunk(tag, data):
+                  return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+              ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
+              png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+              with open(path, "wb") as f:
+                  f.write(png)
+
+          for p in glob.glob("build/ios/**/*.png", recursive=True):
+              bn = os.path.basename(p).lower()
+              if any(k in bn for k in ("launch", "splash", "boot")):
+                  make_black_png(p)
+                  print("Replaced splash PNG with black:", p)
+
+          for sb in glob.glob("build/ios/**/*.storyboard", recursive=True):
+              with open(sb, "r", encoding="utf-8", errors="ignore") as f:
+                  txt = f.read()
+              # Strip imageView elements so Godot logo never renders on iOS launch
+              txt2 = re.sub(r"<imageView\b[^>]*>.*?</imageView>", "", txt, flags=re.DOTALL)
+              txt2 = re.sub(r"<imageView\b[^>]*/>", "", txt2)
+              # Force pure black background color on the launch view
+              txt2 = re.sub(
+                  r"<color\s+key=\"backgroundColor\"[^>]*/>",
+                  '<color key="backgroundColor" white="0.0" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>',
+                  txt2,
+              )
+              with open(sb, "w", encoding="utf-8") as f:
+                  f.write(txt2)
+              print("Cleaned storyboard:", sb)
+          PYEOF
 
       - name: Prepare certificate and provisioning profile
         env:

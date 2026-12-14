@@ -6,7 +6,7 @@ config_version=5
 config/name="Nightfall: The Descent"
 run/main_scene="res://scenes/IntroScene.tscn"
 config/features=PackedStringArray("4.3", "Mobile")
-config/icon="res://assets/textures/kingstar_logo.jpg"
+config/icon="res://assets/textures/app_icon.png"
 
 [autoload]
 

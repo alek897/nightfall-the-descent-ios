@@ -59,8 +59,8 @@ jobs:
           KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
           KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
 
-          printf '%s' "$P12_BASE64" \vert{} base64 --decode > "$CERT"
-          printf '%s' "$PROFILE_BASE64" \vert{} base64 --decode > "$PROFILE"
+          printf '%s' "$P12_BASE64" | base64 --decode > "$CERT"
+          printf '%s' "$PROFILE_BASE64" | base64 --decode > "$PROFILE"
           security cms -D -i "$PROFILE" > "$PROFILE_PLIST"
 
           TEAM_ID=$(/usr/libexec/PlistBuddy -c "Print :TeamIdentifier:0" "$PROFILE_PLIST")
@@ -85,3 +85,66 @@ jobs:
           IDENTITY_OUTPUT=$(security find-identity -v -p codesigning "$KEYCHAIN")
           SIGNING_IDENTITY_HASH=$(echo "$IDENTITY_OUTPUT" | awk '/^[[:space:]]*[0-9]+\)/ { if ($2 ~ /^[0-9A-Fa-f]+$/ && length($2) == 40) { print $2; exit } }')
           echo "SIGNING_IDENTITY_HASH=$SIGNING_IDENTITY_HASH" >> "$GITHUB_ENV"
+          echo "KEYCHAIN_PATH=$KEYCHAIN" >> "$GITHUB_ENV"
+
+      - name: Configure Xcode signing & Archive
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project build/ios/Nightfall.xcodeproj \
+            -scheme Nightfall \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Nightfall.xcarchive" \
+            PRODUCT_BUNDLE_IDENTIFIER="app.blackberry9622.topaz6758" \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            CODE_SIGN_IDENTITY="$SIGNING_IDENTITY_HASH" \
+            PROVISIONING_PROFILE="$PROFILE_UUID" \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_UUID" \
+            OTHER_CODE_SIGN_FLAGS="--keychain $KEYCHAIN_PATH" \
+            archive
+
+      - name: Export IPA
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>release-testing</string>
+            <key>signingStyle</key>
+            <string>manual</string>
+            <key>teamID</key>
+            <string>${TEAM_ID}</string>
+            <key>stripSwiftSymbols</key>
+            <true/>
+            <key>compileBitcode</key>
+            <false/>
+            <key>signingCertificate</key>
+            <string>Apple Distribution</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>app.blackberry9622.topaz6758</key>
+              <string>${PROFILE_UUID}</string>
+            </dict>
+          </dict>
+          </plist>
+          EOF
+
+          mkdir -p "$RUNNER_TEMP/ipa"
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/Nightfall.xcarchive" \
+            -exportPath "$RUNNER_TEMP/ipa" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist"
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: godot-ios-ipa
+          path: ${{ runner.temp }}/ipa/*.ipa
+          if-no-files-found: error
+          retention-days: 7

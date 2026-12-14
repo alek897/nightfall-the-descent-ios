@@ -1,4 +1,4 @@
-[gd_scene load_steps=14 format=3]
+[gd_scene load_steps=16 format=3]
 
 [ext_resource type="Script" path="res://scripts/forest_level.gd" id="1_forest"]
 [ext_resource type="Script" path="res://scripts/player_controller.gd" id="2_player"]
@@ -19,14 +19,38 @@ size = Vector3(2.0, 1.4, 4.9)
 
 [sub_resource type="WorldBoundaryShape3D" id="WorldBoundaryShape3D_floor"]
 
+[sub_resource type="ProceduralSkyMaterial" id="SkyMat_night"]
+sky_top_color = Color(0.015, 0.028, 0.075, 1)
+sky_horizon_color = Color(0.055, 0.085, 0.155, 1)
+ground_bottom_color = Color(0.012, 0.016, 0.024, 1)
+ground_horizon_color = Color(0.045, 0.065, 0.11, 1)
+sun_angle_max = 7.0
+sun_curve = 0.05
+energy_multiplier = 0.85
+
+[sub_resource type="Sky" id="Sky_night"]
+sky_material = SubResource("SkyMat_night")
+
 [sub_resource type="Environment" id="Env_forest"]
-background_mode = 1
-background_color = Color(0.02, 0.03, 0.04, 1)
-ambient_light_color = Color(0.32, 0.38, 0.46, 1)
-ambient_light_energy = 0.58
+background_mode = 2
+sky = SubResource("Sky_night")
+ambient_light_source = 3
+ambient_light_sky_contribution = 0.45
+ambient_light_energy = 0.68
+reflected_light_source = 2
+tonemap_mode = 3
+tonemap_exposure = 1.12
+glow_enabled = true
+glow_intensity = 0.5
+glow_bloom = 0.18
 fog_enabled = true
-fog_light_color = Color(0.04, 0.06, 0.08, 1)
-fog_density = 0.032
+fog_light_color = Color(0.05, 0.075, 0.12, 1)
+fog_density = 0.018
+fog_sky_affect = 0.0
+fog_aerial_perspective = 0.65
+adjustment_enabled = true
+adjustment_contrast = 1.12
+adjustment_saturation = 1.16
 
 [node name="ForestLevel" type="Node3D"]
 script = ExtResource("1_forest")
@@ -36,8 +60,11 @@ environment = SubResource("Env_forest")
 
 [node name="MoonLight" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.86, -0.35, 0.35, 0, 0.70, 0.70, -0.5, -0.6, 0.6, 0, 20, 0)
-light_color = Color(0.7, 0.82, 0.96, 1)
-light_energy = 0.82
+light_color = Color(0.74, 0.85, 1.0, 1)
+light_energy = 1.05
+shadow_enabled = true
+directional_shadow_mode = 0
+directional_shadow_max_distance = 36.0
 
 [node name="SafetyFloor" type="StaticBody3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.60, 0)

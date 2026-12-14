@@ -13,9 +13,18 @@ size = Vector3(12, 0.2, 12)
 
 [sub_resource type="Environment" id="Env_room"]
 background_mode = 1
-background_color = Color(0.03, 0.025, 0.02, 1)
-ambient_light_color = Color(0.55, 0.48, 0.40, 1)
-ambient_light_energy = 0.8
+background_color = Color(0.025, 0.025, 0.035, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.32, 0.30, 0.36, 1)
+ambient_light_energy = 0.55
+tonemap_mode = 3
+tonemap_exposure = 1.1
+glow_enabled = true
+glow_intensity = 0.45
+glow_bloom = 0.15
+adjustment_enabled = true
+adjustment_contrast = 1.1
+adjustment_saturation = 1.12
 
 [node name="PrologueRoom" type="Node3D"]
 script = ExtResource("1_room")
@@ -24,10 +33,17 @@ script = ExtResource("1_room")
 environment = SubResource("Env_room")
 
 [node name="RoomLight" type="OmniLight3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.2, 0)
-light_color = Color(1, 0.78, 0.55, 1)
-light_energy = 2.4
-omni_range = 8.0
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.35, 0.2)
+light_color = Color(1, 0.80, 0.58, 1)
+light_energy = 2.8
+omni_range = 9.0
+omni_attenuation = 1.35
+
+[node name="WindowFill" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.1, 1.5, -1.5)
+light_color = Color(0.45, 0.62, 0.92, 1)
+light_energy = 0.9
+omni_range = 6.5
 
 [node name="SafeFloor" type="StaticBody3D" parent="."]
 
@@ -38,7 +54,7 @@ shape = SubResource("BoxShape3D_floor")
 [node name="RoomMeshHolder" type="Node3D" parent="."]
 
 [node name="Player" type="CharacterBody3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5, 0.1, 0.6)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0, 0.05, 0.8)
 script = ExtResource("2_player")
 is_indoor = true
 start_in_underwear = true
@@ -64,7 +80,7 @@ light_energy = 0.0
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.48, 0)
 
 [node name="SpringArm3D" type="SpringArm3D" parent="Player/CamPivot"]
-spring_length = 2.2
+spring_length = 2.0
 
 [node name="Camera3D" type="Camera3D" parent="Player/CamPivot/SpringArm3D"]
 current = true
@@ -240,5 +256,4 @@ text = "USE / E"
 [connection signal="pressed" from="HUD/BottomRight/BtnAim" to="HUD" method="_on_aim_pressed"]
 [connection signal="pressed" from="HUD/BottomRight/BtnReload" to="HUD" method="_on_reload_pressed"]
 [connection signal="pressed" from="HUD/BottomRight/BtnLight" to="HUD" method="_on_light_pressed"]
-
 [connection signal="pressed" from="HUD/BottomRight/BtnInteract" to="." method="_on_interact_pressed"]

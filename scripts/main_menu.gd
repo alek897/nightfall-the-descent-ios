@@ -118,13 +118,13 @@ func _build_ui() -> void:
 	header_hbox.add_child(title_vbox)
 
 	var studio_lbl := Label.new()
-	studio_lbl.text = "KINGSTAR GAMES  •  ПРЕДСТАВЛЯЕТ"
+	studio_lbl.text = "KINGSTAR GAMES  •  NYC EDITION"
 	studio_lbl.add_theme_font_size_override("font_size", 12)
 	studio_lbl.add_theme_color_override("font_color", GTA_BLUE)
 	title_vbox.add_child(studio_lbl)
 
 	var game_lbl := Label.new()
-	game_lbl.text = "GRAND THEFT AUTO"
+	game_lbl.text = "NEW YORK CRIMES"
 	game_lbl.add_theme_font_size_override("font_size", 28)
 	game_lbl.add_theme_color_override("font_color", WHITE_TEXT)
 	game_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
@@ -223,7 +223,7 @@ func _build_ui() -> void:
 	card_vb.add_child(card_title)
 
 	var card_desc := Label.new()
-	card_desc.text = "Свободное передвижение от 3-го лица.\nПерсонаж: Jason Duval • iPhone 60 FPS"
+	card_desc.text = "New York Crimes (NYC) • Персонаж: Jason Duval\niPhone 60 FPS • Свободное исследование"
 	card_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	card_desc.add_theme_font_size_override("font_size", 13)
 	card_desc.add_theme_color_override("font_color", MUTED_TEXT)

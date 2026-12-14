@@ -1,9 +1,9 @@
 extends CharacterBody3D
 class_name JasonController
 
-const WALK_SPEED := 1.55
-const JOG_SPEED := 3.35
-const SPRINT_SPEED := 4.95
+const WALK_SPEED := 1.50
+const JOG_SPEED := 3.15
+const SPRINT_SPEED := 4.75
 const GRAVITY := 18.0
 
 @onready var model_pivot: Node3D = $ModelPivot
@@ -28,6 +28,7 @@ var is_sprinting := false
 var walk_phase := 0.0
 var step_timer := 0.0
 var cur_speed := 0.0
+var stamina := 1.0
 
 func _ready() -> void:
 	collision_layer = 2
@@ -55,8 +56,10 @@ func _load_jason() -> void:
 			"ValveBiped.Bip01_Spine1_53",
 			"ValveBiped.Bip01_Spine2_52",
 			"ValveBiped.Bip01_Head1_29",
+			"ValveBiped.Bip01_L_Clavicle_27",
 			"ValveBiped.Bip01_L_UpperArm_26",
 			"ValveBiped.Bip01_L_Forearm_25",
+			"ValveBiped.Bip01_R_Clavicle_50",
 			"ValveBiped.Bip01_R_UpperArm_49",
 			"ValveBiped.Bip01_R_Forearm_48",
 			"ValveBiped.Bip01_L_Thigh_3",
@@ -90,7 +93,7 @@ func _align_feet() -> void:
 	_aligned = true
 
 func add_look_delta(dx: float, dy: float) -> void:
-	var sens := GameSettings.cam_sensitivity if Engine.has_singleton("GameSettings") or get_node_or_null("/root/GameSettings") != null else 1.0
+	var sens := GameSettings.cam_sensitivity if get_node_or_null("/root/GameSettings") != null else 1.0
 	target_yaw -= dx * 0.0046 * sens
 	target_pitch = clamp(target_pitch - dy * 0.0042 * sens, -0.55, 0.45)
 
@@ -118,18 +121,22 @@ func _physics_process(delta: float) -> void:
 	var target_spd := 0.0
 	if mag > 0.10 and move_dir.length() > 0.05:
 		move_dir = move_dir.normalized()
-		if is_sprinting:
+		if is_sprinting and stamina > 0.05:
 			target_spd = SPRINT_SPEED
+			stamina = maxf(0.0, stamina - delta * 0.22)
 		elif mag > 0.62:
 			target_spd = JOG_SPEED
+			stamina = minf(1.0, stamina + delta * 0.15)
 		else:
 			target_spd = WALK_SPEED
+			stamina = minf(1.0, stamina + delta * 0.22)
 
 		var target_ang := atan2(-move_dir.x, -move_dir.z)
 		model_pivot.rotation.y = lerp_angle(model_pivot.rotation.y, target_ang, delta * 9.5)
 		velocity.x = move_dir.x * target_spd
 		velocity.z = move_dir.z * target_spd
 	else:
+		stamina = minf(1.0, stamina + delta * 0.30)
 		velocity.x = move_toward(velocity.x, 0.0, 10.5 * delta)
 		velocity.z = move_toward(velocity.z, 0.0, 10.5 * delta)
 
@@ -162,56 +169,57 @@ func _animate_jason(delta: float) -> void:
 
 	var moving := cur_speed > 0.25
 	var run_ratio := clampf((cur_speed - WALK_SPEED) / (SPRINT_SPEED - WALK_SPEED), 0.0, 1.0) if moving else 0.0
-	var freq := lerpf(6.8, 11.2, run_ratio)
-	var leg_amp := lerpf(0.42, 0.78, run_ratio)
-	var arm_amp := lerpf(0.28, 0.68, run_ratio)
-	var w := clampf(delta * 12.0, 0.0, 1.0)
+	var freq := lerpf(6.2, 10.2, run_ratio)
+	var leg_amp := lerpf(0.32, 0.54, run_ratio)
+	var arm_amp := lerpf(0.22, 0.48, run_ratio)
+	var w := clampf(delta * 13.0, 0.0, 1.0)
 	var t := Time.get_ticks_msec() * 0.001
 
 	if moving:
 		walk_phase += delta * freq
 		step_timer -= delta
 		if step_timer <= 0.0:
-			step_timer = lerpf(0.48, 0.30, run_ratio)
+			step_timer = lerpf(0.50, 0.31, run_ratio)
 			if step_audio:
 				step_audio.pitch_scale = randf_range(0.92, 1.08)
 				step_audio.play()
 	else:
-		walk_phase = lerp(walk_phase, round(walk_phase / PI) * PI, delta * 6.0)
+		walk_phase = lerp(walk_phase, round(walk_phase / PI) * PI, delta * 7.0)
 
 	var sw := sin(walk_phase) if moving else 0.0
-	var sw2 := sin(walk_phase * 2.0) if moving else 0.0
+	var cw := cos(walk_phase) if moving else 0.0
 
-	# GTA 6 Jason relaxed swagger + jog/sprint posture
-	var breath := sin(t * 2.1) * 0.025
-	var lean := lerpf(0.03, 0.16, run_ratio) if moving else 0.015
+	# Torso & Head: natural GTA posture + subtle breathing
+	var breath := sin(t * 2.0) * 0.022
+	var lean := lerpf(0.04, 0.14, run_ratio) if moving else 0.015
 
-	_set_bone("ValveBiped.Bip01_Pelvis_86", Vector3(sw * 0.05 if moving else 0.0, 0, 0), w)
-	_set_bone("ValveBiped.Bip01_Spine_54", Vector3(-sw * 0.06 if moving else 0.0, 0, -lean), w)
-	_set_bone("ValveBiped.Bip01_Spine1_53", Vector3(-sw * 0.05 if moving else 0.0, 0, breath), w)
-	_set_bone("ValveBiped.Bip01_Spine2_52", Vector3(0, 0, breath * 0.8), w)
-	_set_bone("ValveBiped.Bip01_Head1_29", Vector3(0, 0, lean * 0.5 - breath), w)
+	_set_bone("ValveBiped.Bip01_Pelvis_86", Vector3(sw * 0.04 if moving else 0.0, 0.0, 0.0), w)
+	_set_bone("ValveBiped.Bip01_Spine_54", Vector3(-sw * 0.05 if moving else 0.0, 0.0, -lean), w)
+	_set_bone("ValveBiped.Bip01_Spine1_53", Vector3(-sw * 0.04 if moving else 0.0, 0.0, breath), w)
+	_set_bone("ValveBiped.Bip01_Spine2_52", Vector3(0.0, 0.0, breath * 0.7), w)
+	_set_bone("ValveBiped.Bip01_Head1_29", Vector3(0.0, 0.0, lean * 0.65 - breath), w)
 
-	# Legs (Z = forward/back swing in ValveBiped)
-	var l_hip := sw * leg_amp
-	var r_hip := -sw * leg_amp
-	var l_knee := -maxf(0.0, -sw) * lerpf(0.65, 1.15, run_ratio) - (0.08 if moving else 0.0)
-	var r_knee := -maxf(0.0, sw) * lerpf(0.65, 1.15, run_ratio) - (0.08 if moving else 0.0)
+	# Legs: -Z swings thigh FORWARD, +Z swings thigh BACKWARD; +Z bends knee BACKWARD!
+	var l_hip := -sw * leg_amp
+	var r_hip := sw * leg_amp
+	var l_knee := maxf(0.0, sw + 0.15 * absf(cw)) * lerpf(0.55, 0.92, run_ratio) if moving else 0.04
+	var r_knee := maxf(0.0, -sw + 0.15 * absf(cw)) * lerpf(0.55, 0.92, run_ratio) if moving else 0.04
 
-	_set_bone("ValveBiped.Bip01_L_Thigh_3", Vector3(0, 0, l_hip), w)
-	_set_bone("ValveBiped.Bip01_R_Thigh_7", Vector3(0, 0, r_hip), w)
-	_set_bone("ValveBiped.Bip01_L_Calf_2", Vector3(0, 0, l_knee), w)
-	_set_bone("ValveBiped.Bip01_R_Calf_6", Vector3(0, 0, r_knee), w)
-	_set_bone("ValveBiped.Bip01_L_Foot_1", Vector3(0, 0, -l_hip * 0.35), w)
-	_set_bone("ValveBiped.Bip01_R_Foot_5", Vector3(0, 0, -r_hip * 0.35), w)
+	_set_bone("ValveBiped.Bip01_L_Thigh_3", Vector3(0.0, 0.0, l_hip), w)
+	_set_bone("ValveBiped.Bip01_R_Thigh_7", Vector3(0.0, 0.0, r_hip), w)
+	_set_bone("ValveBiped.Bip01_L_Calf_2", Vector3(0.0, 0.0, l_knee), w)
+	_set_bone("ValveBiped.Bip01_R_Calf_6", Vector3(0.0, 0.0, r_knee), w)
+	_set_bone("ValveBiped.Bip01_L_Foot_1", Vector3(0.0, 0.0, -l_hip * 0.30 - l_knee * 0.25), w)
+	_set_bone("ValveBiped.Bip01_R_Foot_5", Vector3(0.0, 0.0, -r_hip * 0.30 - r_knee * 0.25), w)
 
-	# Arms: relaxed slight abduction + natural Rockstar swing
-	var arm_splay := 0.14
-	var l_arm_sw := -sw * arm_amp
-	var r_arm_sw := sw * arm_amp
-	var elbow_bend := lerpf(0.22, 0.88, run_ratio) if moving else 0.16
+	# Arms: Y lowers arms from A-pose down to sides (+0.56 Left, -0.56 Right).
+	# Z swings arms forward (-Z) and backward (+Z) in BOTH left and right local frames!
+	var arm_down := 0.56
+	var l_arm_z := sw * arm_amp - (0.06 if moving else 0.03)
+	var r_arm_z := -sw * arm_amp - (0.06 if moving else 0.03)
+	var elbow_z := -lerpf(0.24, 0.72, run_ratio) if moving else -0.16
 
-	_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0, l_arm_sw, -arm_splay), w)
-	_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0, -r_arm_sw, arm_splay), w)
-	_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0, elbow_bend, 0), w)
-	_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0, -elbow_bend, 0), w)
+	_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, arm_down, l_arm_z), w)
+	_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -arm_down, r_arm_z), w)
+	_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, elbow_z), w)
+	_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, elbow_z), w)

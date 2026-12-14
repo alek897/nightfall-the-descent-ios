@@ -3,11 +3,13 @@ extends CanvasLayer
 @export var player_path: NodePath
 @onready var player: JasonController = get_node_or_null(player_path)
 
+@onready var joy_zone: Control = $JoyZone
 @onready var joy_bg: Control = $JoyZone/JoyBG
 @onready var joy_knob: Control = $JoyZone/JoyBG/JoyKnob
 @onready var btn_sprint: Button = $BtnSprint
 
 var btn_menu: Button = null
+var minimap: GTAMinimap = null
 var _joy_touch_idx := -1
 var _look_touch_idx := -1
 var _joy_center := Vector2.ZERO
@@ -18,9 +20,24 @@ const JOY_RADIUS := 56.0
 func _ready() -> void:
 	if btn_sprint:
 		btn_sprint.focus_mode = Control.FOCUS_NONE
+	# Shift visible joystick to the right of the GTA V minimap so they never overlap
+	if joy_zone:
+		joy_zone.offset_left = 244.0
+		joy_zone.offset_right = 410.0
 	if joy_bg:
 		_joy_center = joy_bg.global_position + joy_bg.size * 0.5
+	_add_minimap()
 	_add_menu_button()
+
+func _add_minimap() -> void:
+	minimap = GTAMinimap.new()
+	minimap.player = player
+	minimap.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	minimap.offset_left = 26.0
+	minimap.offset_top = -148.0
+	minimap.offset_right = 222.0
+	minimap.offset_bottom = -22.0
+	add_child(minimap)
 
 func _add_menu_button() -> void:
 	btn_menu = Button.new()

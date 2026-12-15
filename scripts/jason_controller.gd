@@ -273,12 +273,39 @@ func equip_weapon(id: int) -> void:
 func toggle_aim() -> void:
 	if is_sitting:
 		stand_up()
-	if weapon_id == 0:
-		is_aiming = not is_aiming
-	else:
-		is_aiming = not is_aiming
+	is_aiming = not is_aiming
 	if is_aiming:
 		is_sprinting = false
+		_snap_aim_assist()
+
+func _snap_aim_assist() -> void:
+	var best_target: Node3D = null
+	var best_score := 999.0
+	var cam_fwd := Vector3(-sin(yaw), 0.0, -cos(yaw))
+	for grp in ["police_cops", "pedestrians"]:
+		for n in get_tree().get_nodes_in_group(grp):
+			if not is_instance_valid(n) or n.get("is_dead") == true or n.get("in_vehicle") == true:
+				continue
+			var to_n: Vector3 = n.global_position - global_position
+			var dist := to_n.length()
+			if dist > 26.0 or dist < 0.8:
+				continue
+			var dir_xz := Vector3(to_n.x, 0.0, to_n.z).normalized()
+			var ang := cam_fwd.angle_to(dir_xz)
+			if ang < 0.85:
+				var score := dist * (0.4 + ang)
+				if grp == "police_cops":
+					score *= 0.65
+				if score < best_score:
+					best_score = score
+					best_target = n
+		if best_target != null and grp == "police_cops":
+			break
+	if best_target:
+		var d := (best_target.global_position + Vector3(0, 1.25, 0)) - (global_position + Vector3(0, 1.55, 0))
+		target_yaw = atan2(-d.x, -d.z)
+		var flat_d := maxf(0.5, Vector2(d.x, d.z).length())
+		target_pitch = clampf(atan2(d.y, flat_d), -0.45, 0.35)
 
 func start_attack() -> void:
 	if is_sitting:
@@ -688,9 +715,10 @@ func _update_gta_camera(delta: float) -> void:
 	cam_pivot.rotation = Vector3(pitch, yaw, 0.0)
 
 	var aim_cam := is_aiming or is_firing
-	var target_y := 0.96 if is_sitting else (1.16 if is_crouching else (1.64 if aim_cam else 1.56))
-	var desired_len := 2.15 if aim_cam else (2.20 if is_sitting else (2.85 if cur_speed < 0.2 else (3.05 if cur_speed < 2.2 else 3.35)))
-	var desired_x := 0.88 if aim_cam else 0.56
+	var target_y := 0.96 if is_sitting else (1.16 if is_crouching else (1.62 if aim_cam else 1.56))
+	var desired_len := 2.25 if aim_cam else (2.20 if is_sitting else (2.85 if cur_speed < 0.2 else (3.05 if cur_speed < 2.2 else 3.35)))
+	var desired_pivot_x := 0.42 if aim_cam else 0.10
+	var desired_x := 0.62 if aim_cam else 0.44
 	var desired_fov := 50.0 if aim_cam else 58.0
 
 	if _intro_timer > 0.0:
@@ -699,6 +727,7 @@ func _update_gta_camera(delta: float) -> void:
 	else:
 		cam_pivot.position.y = lerp(cam_pivot.position.y, target_y, delta * 9.0)
 		spring_arm.spring_length = lerp(spring_arm.spring_length, desired_len, delta * 7.0)
+	cam_pivot.position.x = lerp(cam_pivot.position.x, desired_pivot_x, delta * 10.0)
 	camera.position.x = lerp(camera.position.x, desired_x, delta * 8.0)
 	camera.fov = lerp(camera.fov, desired_fov, delta * 8.0)
 

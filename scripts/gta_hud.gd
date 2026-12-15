@@ -130,15 +130,17 @@ func _add_minimap() -> void:
 	var is_poly := scene != null and scene.name == "TestPolygon"
 	GameSettings.set_stage("HUD:2b_new_minimap")
 	minimap = PolyMinimapScript.new() if is_poly else LivingMinimapScript.new()
-	GameSettings.set_stage("HUD:2c_cfg_minimap")
-	minimap.player = player
+	GameSettings.set_stage("HUD:2c1_set_player")
+	minimap.set("player", player)
+	GameSettings.set_stage("HUD:2c2_add_child")
+	add_child(minimap)
+	GameSettings.set_stage("HUD:2c3_anchors")
 	minimap.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	GameSettings.set_stage("HUD:2c4_offsets")
 	minimap.offset_left = 26.0
 	minimap.offset_top = -148.0
 	minimap.offset_right = 222.0
 	minimap.offset_bottom = -22.0
-	GameSettings.set_stage("HUD:2d_add_minimap")
-	add_child(minimap)
 
 func _add_crosshair() -> void:
 	crosshair = Control.new()

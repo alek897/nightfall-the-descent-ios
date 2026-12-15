@@ -175,6 +175,7 @@ func _build_ui() -> void:
 
 	var rows := [
 		["ИГРАТЬ", "ВХОД В АПАРТАМЕНТЫ"],
+		["ПОЛИГОН", "ПОЛИЦИЯ И РОЗЫСК"],
 		["УПРАВЛЕНИЕ", "СЕНСОР И КАМЕРА"],
 		["НАСТРОЙКИ", "ЗВУК И ГРАФИКА"],
 		["ОБ ИГРЕ", "KINGSTAR GAMES"]
@@ -457,21 +458,24 @@ func _on_menu_row_pressed(idx: int) -> void:
 		return
 	_highlight_row(idx, false)
 	if idx == 0:
-		_launch_game()
+		_launch_game("res://scenes/LivingRoom.tscn")
 	elif idx == 1:
-		if sfx_select: sfx_select.play()
-		_set_tab(1, true)
+		_launch_game("res://scenes/TestPolygon.tscn")
 	elif idx == 2:
 		if sfx_select: sfx_select.play()
-		_set_tab(2, true)
+		_set_tab(1, true)
 	elif idx == 3:
+		if sfx_select: sfx_select.play()
+		_set_tab(2, true)
+	elif idx == 4:
 		if sfx_select: sfx_select.play()
 		info_card.pivot_offset = info_card.size * 0.5
 		var tw := create_tween()
 		tw.tween_property(info_card, "scale", Vector2(1.04, 1.04), 0.1)
 		tw.tween_property(info_card, "scale", Vector2(1.0, 1.0), 0.12)
 
-func _launch_game() -> void:
+func _launch_game(target_scene: String = "res://scenes/LivingRoom.tscn") -> void:
+	GameSettings.next_scene_path = target_scene
 	_launching = true
 	if sfx_play:
 		sfx_play.play()

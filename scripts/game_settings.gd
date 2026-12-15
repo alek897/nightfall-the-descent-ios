@@ -14,6 +14,7 @@ var money: int = 2450
 var game_minutes: float = 23.0 * 60.0 + 42.0
 var collected_pickups: Array[String] = []
 
+var next_scene_path: String = "res://scenes/LivingRoom.tscn"
 var pending_crash_report: String = ""
 var _stable_timer: float = 0.0
 var _needs_ok_mark: bool = false

@@ -19,6 +19,15 @@ var btn_reload: Button = null
 var btn_wheel: Button = null
 var btn_door: Button = null
 
+# Driving HUD
+var btn_enter_car: Button = null
+var btn_gas: Button = null
+var btn_brake: Button = null
+var btn_handbrake: Button = null
+var speed_lbl: Label = null
+var _gas_held := false
+var _brake_held := false
+
 var weapon_wheel: Control = null
 var minimap: Control = null
 var cash_lbl: Label = null
@@ -57,10 +66,11 @@ func _ready() -> void:
 	_add_minimap()
 	_add_crosshair()
 	_add_action_buttons()
+	_add_driving_buttons()
 	_add_top_right_hud()
 	_add_weapon_wheel()
 	_add_overlays()
-	show_area_banner("NEW YORK CRIMES", "ТЕСТОВЫЙ ПОЛИГОН • NYC")
+	show_area_banner("NEW YORK CRIMES", "ОТКРЫТЫЙ МИР • NYC")
 
 	var scene := get_parent()
 	if scene and scene.has_signal("wanted_changed"):
@@ -71,6 +81,7 @@ func _ready() -> void:
 		player.combat_hit.connect(func(): _hit_flash = 0.16)
 		player.ammo_updated.connect(_on_ammo_updated)
 		player.player_wasted.connect(_on_player_wasted)
+		player.vehicle_changed.connect(_on_vehicle_changed)
 	GameSettings.set_stage("PolyHUD:_ready_done")
 
 func _make_gta_btn_style(bg: Color, border: Color, radius: int = 28) -> StyleBoxFlat:
@@ -259,10 +270,121 @@ func _add_action_buttons() -> void:
 	)
 	add_child(btn_door)
 
+func _add_driving_buttons() -> void:
+	btn_enter_car = Button.new()
+	btn_enter_car.text = "СЕСТЬ В АВТО"
+	btn_enter_car.visible = false
+	btn_enter_car.focus_mode = Control.FOCUS_NONE
+	btn_enter_car.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	btn_enter_car.offset_left = -410.0
+	btn_enter_car.offset_top = -90.0
+	btn_enter_car.offset_right = -290.0
+	btn_enter_car.offset_bottom = -36.0
+	btn_enter_car.add_theme_font_size_override("font_size", 11)
+	_apply_btn_active(btn_enter_car, true, Color(0.95, 0.78, 0.22))
+	btn_enter_car.pressed.connect(func():
+		if player and not _locked:
+			player.toggle_vehicle()
+	)
+	add_child(btn_enter_car)
+
+	btn_gas = Button.new()
+	btn_gas.text = "ГАЗ"
+	btn_gas.visible = false
+	btn_gas.focus_mode = Control.FOCUS_NONE
+	btn_gas.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	btn_gas.offset_left = -114.0
+	btn_gas.offset_top = -132.0
+	btn_gas.offset_right = -24.0
+	btn_gas.offset_bottom = -24.0
+	btn_gas.add_theme_font_size_override("font_size", 15)
+	_apply_btn_active(btn_gas, false, Color(0.32, 0.90, 0.45))
+	btn_gas.button_down.connect(func():
+		_gas_held = true
+	)
+	btn_gas.button_up.connect(func():
+		_gas_held = false
+	)
+	add_child(btn_gas)
+
+	btn_brake = Button.new()
+	btn_brake.text = "ТОРМОЗ"
+	btn_brake.visible = false
+	btn_brake.focus_mode = Control.FOCUS_NONE
+	btn_brake.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	btn_brake.offset_left = -212.0
+	btn_brake.offset_top = -104.0
+	btn_brake.offset_right = -126.0
+	btn_brake.offset_bottom = -24.0
+	btn_brake.add_theme_font_size_override("font_size", 12)
+	_apply_btn_active(btn_brake, false, Color(0.95, 0.28, 0.25))
+	btn_brake.button_down.connect(func():
+		_brake_held = true
+	)
+	btn_brake.button_up.connect(func():
+		_brake_held = false
+	)
+	add_child(btn_brake)
+
+	btn_handbrake = Button.new()
+	btn_handbrake.text = "РУЧНИК"
+	btn_handbrake.visible = false
+	btn_handbrake.focus_mode = Control.FOCUS_NONE
+	btn_handbrake.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	btn_handbrake.offset_left = -212.0
+	btn_handbrake.offset_top = -182.0
+	btn_handbrake.offset_right = -126.0
+	btn_handbrake.offset_bottom = -116.0
+	btn_handbrake.add_theme_font_size_override("font_size", 11)
+	_apply_btn_active(btn_handbrake, false, Color(0.95, 0.78, 0.22))
+	btn_handbrake.button_down.connect(func():
+		if player and player.driving_vehicle:
+			player.driving_vehicle.handbrake = true
+	)
+	btn_handbrake.button_up.connect(func():
+		if player and player.driving_vehicle:
+			player.driving_vehicle.handbrake = false
+	)
+	add_child(btn_handbrake)
+
+	speed_lbl = Label.new()
+	speed_lbl.text = "0 KM/H"
+	speed_lbl.visible = false
+	speed_lbl.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	speed_lbl.offset_left = -220.0
+	speed_lbl.offset_top = -226.0
+	speed_lbl.offset_right = -24.0
+	speed_lbl.offset_bottom = -194.0
+	speed_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	speed_lbl.add_theme_font_size_override("font_size", 22)
+	speed_lbl.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0, 1.0))
+	speed_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	add_child(speed_lbl)
+
+func _on_vehicle_changed(veh: GTAVehicle) -> void:
+	var in_car: bool = (veh != null)
+	_gas_held = false
+	_brake_held = false
+	if btn_sprint: btn_sprint.visible = not in_car
+	if btn_crouch: btn_crouch.visible = not in_car
+	if btn_jump: btn_jump.visible = not in_car
+	if btn_attack: btn_attack.visible = not in_car
+	if btn_aim: btn_aim.visible = not in_car
+	if btn_wheel: btn_wheel.visible = not in_car
+	if btn_reload: btn_reload.visible = (not in_car) and (player != null and player.weapon_id == 1)
+	if crosshair: crosshair.visible = not in_car
+
+	if btn_gas: btn_gas.visible = in_car
+	if btn_brake: btn_brake.visible = in_car
+	if btn_handbrake: btn_handbrake.visible = in_car
+	if speed_lbl: speed_lbl.visible = in_car
+
 func _reset_touch_state() -> void:
 	_joy_touch_idx = -1
 	_look_touch_idx = -1
 	_mouse_mode = 0
+	_gas_held = false
+	_brake_held = false
 	_reset_joy()
 	if player:
 		player.stop_attack()
@@ -278,7 +400,7 @@ func _add_weapon_wheel() -> void:
 	add_child(weapon_wheel)
 
 func _open_weapon_wheel() -> void:
-	if player and weapon_wheel and not _locked:
+	if player and weapon_wheel and not _locked and player.driving_vehicle == null:
 		_reset_touch_state()
 		weapon_wheel.open_wheel(player.weapon_id, player.ammo_mag, player.ammo_reserve)
 
@@ -286,7 +408,7 @@ func _on_ammo_updated(mag: int, res: int, wid: int) -> void:
 	if btn_attack:
 		btn_attack.text = "ОГОНЬ" if wid == 1 else "УДАР"
 	if btn_reload:
-		btn_reload.visible = (wid == 1)
+		btn_reload.visible = (wid == 1) and (player == null or player.driving_vehicle == null)
 	if weapon_lbl:
 		weapon_lbl.text = "SG 553  %d / %d" % [mag, res] if wid == 1 else "КУЛАКИ"
 
@@ -503,15 +625,40 @@ func show_area_banner(top_txt: String, sub_txt: String) -> void:
 func _process(delta: float) -> void:
 	if _hit_flash > 0.0:
 		_hit_flash = maxf(0.0, _hit_flash - delta)
-	if crosshair:
+	if crosshair and crosshair.visible:
 		crosshair.queue_redraw()
 	if clock_lbl:
 		clock_lbl.text = GameSettings.get_time_string() + "  •  NYC"
+
 	if player and btn_door:
 		var dp := player.get_door_prompt()
 		btn_door.visible = (dp != "") and not _locked
 		if dp != "":
 			btn_door.text = dp
+
+	if player and btn_enter_car:
+		var in_car: bool = (player.driving_vehicle != null)
+		var can_enter: bool = (player.nearby_vehicle != null)
+		btn_enter_car.visible = (in_car or can_enter) and not _locked
+		btn_enter_car.text = "ВЫЙТИ" if in_car else "СЕСТЬ В АВТО"
+
+	if player and player.driving_vehicle != null and is_instance_valid(player.driving_vehicle):
+		var veh: GTAVehicle = player.driving_vehicle
+		var thr := 0.0
+		if _gas_held:
+			thr += 1.0
+		if _brake_held:
+			thr -= 1.0
+		if absf(thr) < 0.05:
+			thr = Input.get_action_strength("ui_up") - Input.get_action_strength("ui_down")
+		veh.throttle_input = thr
+		if _joy_touch_idx == -1 and _mouse_mode != 1:
+			var kb_steer := Input.get_action_strength("ui_right") - Input.get_action_strength("ui_left")
+			veh.steer_input = kb_steer
+		if speed_lbl:
+			var kmh := int(round(absf(veh.speed_fwd) * 3.6))
+			speed_lbl.text = "%d KM/H" % kmh
+
 	if stars_ctrl and _wanted > 0:
 		if _evading:
 			stars_ctrl.modulate.a = 0.25 if int(Time.get_ticks_msec() / 240) % 2 == 0 else 1.0
@@ -520,7 +667,7 @@ func _process(delta: float) -> void:
 		stars_ctrl.queue_redraw()
 
 func _is_over_button(pos: Vector2) -> bool:
-	for b in [btn_sprint, btn_menu, btn_crouch, btn_jump, btn_door, btn_attack, btn_aim, btn_reload, btn_wheel]:
+	for b in [btn_sprint, btn_menu, btn_crouch, btn_jump, btn_door, btn_attack, btn_aim, btn_reload, btn_wheel, btn_enter_car, btn_gas, btn_brake, btn_handbrake]:
 		if b and b.visible and b.get_global_rect().has_point(pos):
 			return true
 	return false
@@ -577,6 +724,8 @@ func _input(event: InputEvent) -> void:
 func _reset_joy() -> void:
 	if player:
 		player.move_input = Vector2.ZERO
+		if player.driving_vehicle != null and is_instance_valid(player.driving_vehicle):
+			player.driving_vehicle.steer_input = 0.0
 	if joy_knob and joy_bg:
 		joy_knob.position = (joy_bg.size - joy_knob.size) * 0.5
 
@@ -588,10 +737,13 @@ func _update_joy(pos: Vector2) -> void:
 	if joy_knob and joy_bg:
 		joy_knob.position = (joy_bg.size - joy_knob.size) * 0.5 + delta
 	if player:
-		player.move_input = Vector2(delta.x / JOY_RADIUS, delta.y / JOY_RADIUS)
+		var norm := Vector2(delta.x / JOY_RADIUS, delta.y / JOY_RADIUS)
+		player.move_input = norm
+		if player.driving_vehicle != null and is_instance_valid(player.driving_vehicle):
+			player.driving_vehicle.steer_input = norm.x
 
 func _on_sprint_pressed() -> void:
-	if player and not _locked:
+	if player and not _locked and player.driving_vehicle == null:
 		if player.is_crouching:
 			player.is_crouching = false
 			if btn_crouch:

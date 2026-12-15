@@ -101,8 +101,8 @@ func _attach_pistol() -> void:
 	skel.add_child(att)
 
 	var gun := Node3D.new()
-	gun.position = Vector3(0.0, -0.27, 0.04)
-	gun.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	gun.position = Vector3(0.0, -0.24, 0.03)
+	gun.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 	att.add_child(gun)
 
 	var slide := MeshInstance3D.new()
@@ -150,6 +150,8 @@ func set_seated_in_vehicle(seated: bool) -> void:
 	var col := get_node_or_null("Col") as CollisionShape3D
 	if col:
 		col.disabled = seated
+	if model_root:
+		model_root.position.y = -0.32 if seated else 0.0
 
 func start_vehicle_exit(target_exit: Vector3, world_parent: Node) -> void:
 	var g_pos := global_position
@@ -160,6 +162,8 @@ func start_vehicle_exit(target_exit: Vector3, world_parent: Node) -> void:
 	global_position = g_pos
 	global_rotation = g_rot
 	in_vehicle = false
+	if model_root:
+		model_root.position.y = 0.0
 	_exiting_vehicle = true
 	_exit_t = 0.0
 	_exit_start = g_pos
@@ -429,5 +433,3 @@ func _animate_cop(delta: float, moving: bool, aim_mode: bool) -> void:
 		_set_bone("R_Forearm", Vector3(-0.35 - maxf(0.0, -sw) * 0.35, 0, 0), w)
 		_set_bone("L_UpperArm", Vector3(-sw * 0.55, 0, 0.08), w)
 		_set_bone("L_Forearm", Vector3(-0.35 - maxf(0.0, sw) * 0.35, 0, 0), w)
-		_set_bone("R_Forearm", Vector3(-0.35, 0, 0), w)
-		_set_bone("L_Forearm", Vector3(-0.35, 0, 0), w)

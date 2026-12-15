@@ -26,7 +26,9 @@ const EVADE_TIME := 16.0
 
 func _ready() -> void:
 	GameSettings.set_stage("TestPolygon:_ready_start")
+	_setup_gta_atmosphere()
 	_build_environment_geometry()
+	_spawn_player_vehicle()
 	_setup_audio()
 	_setup_cutscenes()
 	if jason:
@@ -37,6 +39,39 @@ func _ready() -> void:
 			jason.door_requested.connect(_on_door_cutscene)
 	_spawn_pedestrians(10)
 	GameSettings.set_stage("TestPolygon:_ready_done")
+
+func _setup_gta_atmosphere() -> void:
+	var we: WorldEnvironment = get_node_or_null("WorldEnvironment")
+	if we and we.environment:
+		var env: Environment = we.environment
+		var sky_mat := ProceduralSkyMaterial.new()
+		sky_mat.sky_top_color = Color(0.025, 0.042, 0.115)
+		sky_mat.sky_horizon_color = Color(0.145, 0.165, 0.285)
+		sky_mat.ground_bottom_color = Color(0.02, 0.022, 0.035)
+		sky_mat.ground_horizon_color = Color(0.10, 0.11, 0.18)
+		sky_mat.sky_curve = 0.14
+		var sky := Sky.new()
+		sky.sky_material = sky_mat
+		env.background_mode = Environment.BG_SKY
+		env.sky = sky
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		env.ambient_light_energy = 0.85
+		env.fog_enabled = true
+		env.fog_light_color = Color(0.11, 0.13, 0.22)
+		env.fog_density = 0.0055
+		env.fog_sky_affect = 0.42
+		env.tonemap_mode = Environment.TONE_MAPPER_ACES
+		env.tonemap_exposure = 1.18
+		env.glow_enabled = true
+		env.glow_intensity = 0.62
+		env.glow_bloom = 0.24
+
+func _spawn_player_vehicle() -> void:
+	var car := GTAVehicle.new()
+	car.is_police = false
+	car.position = Vector3(4.2, 0.05, -16.0)
+	car.rotation.y = 0.0
+	add_child(car)
 
 func _setup_cutscenes() -> void:
 	director = CutsceneDirector.new()
@@ -89,22 +124,24 @@ func _add_box_static(pos: Vector3, sz: Vector3, mat: StandardMaterial3D) -> void
 	add_child(sb)
 
 func _build_environment_geometry() -> void:
-	var m_asphalt := _make_mat(Color(0.09, 0.095, 0.11), 0.92)
-	var m_sidewalk := _make_mat(Color(0.22, 0.23, 0.26), 0.88)
-	var m_stripe := _make_mat(Color(0.85, 0.85, 0.82), 0.7)
-	var m_yellow := _make_mat(Color(0.88, 0.68, 0.16), 0.7)
-	var m_wall := _make_mat(Color(0.14, 0.15, 0.18), 0.9)
-	var m_cover := _make_mat(Color(0.26, 0.28, 0.32), 0.82)
+	var m_asphalt := _make_mat(Color(0.08, 0.085, 0.105), 0.42)
+	m_asphalt.metallic = 0.12
+	m_asphalt.clearcoat_enabled = true
+	m_asphalt.clearcoat = 0.35
+	m_asphalt.clearcoat_roughness = 0.25
 
-	# Main Asphalt Ground (64x64)
+	var m_sidewalk := _make_mat(Color(0.22, 0.23, 0.26), 0.84)
+	var m_stripe := _make_mat(Color(0.85, 0.85, 0.82), 0.65)
+	var m_yellow := _make_mat(Color(0.88, 0.68, 0.16), 0.65)
+	var m_wall := _make_mat(Color(0.14, 0.15, 0.18), 0.88)
+	var m_cover := _make_mat(Color(0.26, 0.28, 0.32), 0.80)
+
 	_add_box_static(Vector3(0, -0.25, 0), Vector3(64, 0.5, 64), m_asphalt)
 
-	# 4 Raised Sidewalk Quadrants (creating a GTA cross street in the middle)
 	for sx in [-15.5, 15.5]:
 		for sz in [-15.5, 15.5]:
 			_add_box_static(Vector3(sx, 0.04, sz), Vector3(17.0, 0.08, 17.0), m_sidewalk)
 
-	# Road Center Yellow Lines
 	for z in range(-24, 26, 4):
 		if abs(z) > 6:
 			_add_box_static(Vector3(0, 0.005, float(z)), Vector3(0.18, 0.01, 2.0), m_yellow)
@@ -112,32 +149,37 @@ func _build_environment_geometry() -> void:
 		if abs(x) > 6:
 			_add_box_static(Vector3(float(x), 0.005, 0), Vector3(2.0, 0.01, 0.18), m_yellow)
 
-	# Crosswalk White Stripes
 	for i in range(-5, 6, 2):
 		_add_box_static(Vector3(float(i) * 1.1, 0.006, -6.5), Vector3(0.65, 0.01, 2.2), m_stripe)
 		_add_box_static(Vector3(float(i) * 1.1, 0.006, 6.5), Vector3(0.65, 0.01, 2.2), m_stripe)
 
-	# Perimeter Walls (58x58)
 	_add_box_static(Vector3(0, 2.0, -29), Vector3(60, 4.0, 1.0), m_wall)
 	_add_box_static(Vector3(0, 2.0, 29), Vector3(60, 4.0, 1.0), m_wall)
 	_add_box_static(Vector3(-29, 2.0, 0), Vector3(1.0, 4.0, 60), m_wall)
 	_add_box_static(Vector3(29, 2.0, 0), Vector3(1.0, 4.0, 60), m_wall)
 
-	# Tactical Cover Barriers
 	for cpos in [Vector3(-6.2, 0.55, -8.5), Vector3(6.2, 0.55, -8.5), Vector3(-8.5, 0.55, 8.5), Vector3(8.5, 0.55, 8.5)]:
 		_add_box_static(cpos, Vector3(2.4, 1.1, 0.75), m_cover)
 
-	# Streetlamps around the intersection
+	var m_bulb := _make_mat(Color(1.0, 0.90, 0.70), 0.2, Color(1.0, 0.85, 0.58), 3.0)
 	for lp in [Vector3(-7.4, 0, -7.4), Vector3(7.4, 0, -7.4), Vector3(-7.4, 0, 7.4), Vector3(7.4, 0, 7.4)]:
 		_add_box_static(lp + Vector3(0, 2.6, 0), Vector3(0.18, 5.2, 0.18), m_wall)
+		var b_mi := MeshInstance3D.new()
+		var b_bm := BoxMesh.new()
+		b_bm.size = Vector3(0.42, 0.16, 0.42)
+		b_bm.material = m_bulb
+		b_mi.mesh = b_bm
+		b_mi.position = lp + Vector3(0, 5.2, 0)
+		add_child(b_mi)
+
 		var lamp := OmniLight3D.new()
 		lamp.position = lp + Vector3(0, 5.0, 0)
 		lamp.light_color = Color(1.0, 0.84, 0.62)
-		lamp.light_energy = 2.6
-		lamp.omni_range = 16.0
+		lamp.light_energy = 2.8
+		lamp.omni_range = 17.0
+		lamp.shadow_enabled = false
 		add_child(lamp)
 
-	# Glowing Return Door Marker at (0, 0, -24.5)
 	_add_box_static(DOOR_POS + Vector3(0, 1.25, -3.5), Vector3(2.2, 2.6, 0.4), _make_mat(Color(0.12, 0.14, 0.18), 0.7))
 	var ring := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
@@ -272,11 +314,11 @@ func _on_player_wasted() -> void:
 	_kills_count = 0
 	emit_signal("wanted_changed", 0, false)
 	for c in _cops:
-		if is_instance_valid(c): c.queue_free()
-	_cops.clear()
+		if is_instance_valid(c) and not c.is_dead:
+			c.stand_down = true
 	for car in _cars:
-		if is_instance_valid(car): car.queue_free()
-	_cars.clear()
+		if is_instance_valid(car):
+			car.turn_off_siren()
 	GameSettings.spend_money(mini(250, GameSettings.money))
 	if hud == null or not hud.has_signal("wasted_sequence_done"):
 		if jason:
@@ -342,12 +384,10 @@ func _wait_cutscene(sec: float) -> void:
 func _process(delta: float) -> void:
 	_t += delta
 
-	# Clean dead/freed refs
 	for i in range(_cops.size() - 1, -1, -1):
 		if not is_instance_valid(_cops[i]):
 			_cops.remove_at(i)
 
-	# Wanted police spawning & evasion logic
 	if wanted_level > 0 and jason and jason.hp > 0.0:
 		var live_cops := 0
 		var any_los := false
@@ -379,7 +419,6 @@ func _process(delta: float) -> void:
 						c.stand_down = true
 		emit_signal("wanted_changed", wanted_level, is_evading)
 
-	# Cash pickups
 	if jason:
 		var j_xz := Vector2(jason.global_position.x, jason.global_position.z)
 		for i in range(_pickups.size() - 1, -1, -1):

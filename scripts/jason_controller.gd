@@ -7,6 +7,7 @@ signal weapon_fired()
 signal health_changed(hp: float, max_hp: float)
 signal player_wasted()
 signal door_requested(scene_path: String)
+signal vehicle_changed(veh: GTAVehicle)
 
 const WALK_SPEED := 1.50
 const CROUCH_SPEED := 1.05
@@ -67,6 +68,10 @@ var _intro_timer := 1.05
 var _was_on_floor := true
 var _jump_queued := false
 
+# GTA 5 Driving State
+var driving_vehicle: GTAVehicle = null
+var nearby_vehicle: GTAVehicle = null
+
 # GTA 5 Combat State
 var hp := 100.0
 var max_hp := 100.0
@@ -86,6 +91,7 @@ var _fire_cd := 0.0
 var _reload_timer := 0.0
 var _muzzle_timer := 0.0
 var _recoil_kick := 0.0
+var _cam_shake := 0.0
 var _draw_timer := 0.0
 var _punch_timer := 0.0
 var _punch_combo := 0
@@ -177,10 +183,9 @@ func _attach_sg553() -> void:
 	var r_scene: PackedScene = load("res://assets/models/sg553.glb")
 	if r_scene:
 		rifle_node = r_scene.instantiate()
-		# Scaled to realistic ~0.82m rifle inside 2.77x jason_root
 		rifle_node.scale = Vector3.ONE * 0.095
-		rifle_node.position = Vector3(0.06, 0.02, 0.02)
-		rifle_node.rotation_degrees = Vector3(-6.0, 90.0, 0.0)
+		rifle_node.position = Vector3(0.03, 0.01, -0.02)
+		rifle_node.rotation_degrees = Vector3(0.0, 90.0, -90.0)
 		rifle_node.visible = false
 		rifle_attach.add_child(rifle_node)
 
@@ -189,6 +194,7 @@ func _attach_sg553() -> void:
 		muzzle_light.light_color = Color(1.0, 0.78, 0.32)
 		muzzle_light.light_energy = 4.5
 		muzzle_light.omni_range = 4.5
+		muzzle_light.shadow_enabled = false
 		muzzle_light.visible = false
 		rifle_node.add_child(muzzle_light)
 
@@ -251,6 +257,9 @@ func _align_feet() -> void:
 	_aligned = true
 
 func add_look_delta(dx: float, dy: float) -> void:
+	if driving_vehicle != null:
+		driving_vehicle.add_look_delta(dx, dy)
+		return
 	var sens := GameSettings.cam_sensitivity if get_node_or_null("/root/GameSettings") != null else 1.0
 	var mult := 0.65 if is_aiming else 1.0
 	target_yaw -= dx * 0.0046 * sens * mult
@@ -267,10 +276,12 @@ func equip_weapon(id: int) -> void:
 	if weapon_id == 0:
 		is_aiming = false
 	if rifle_node:
-		rifle_node.visible = (weapon_id == 1 and not is_sitting)
+		rifle_node.visible = (weapon_id == 1 and not is_sitting and driving_vehicle == null)
 	emit_signal("ammo_updated", ammo_mag, ammo_reserve, weapon_id)
 
 func toggle_aim() -> void:
+	if driving_vehicle != null:
+		return
 	if is_sitting:
 		stand_up()
 	is_aiming = not is_aiming
@@ -308,6 +319,8 @@ func _snap_aim_assist() -> void:
 		target_pitch = clampf(atan2(d.y, flat_d), -0.45, 0.35)
 
 func start_attack() -> void:
+	if driving_vehicle != null:
+		return
 	if is_sitting:
 		stand_up()
 	if weapon_id == 0:
@@ -320,7 +333,7 @@ func stop_attack() -> void:
 	is_firing = false
 
 func reload_weapon() -> void:
-	if weapon_id != 1 or is_reloading or ammo_mag >= 30 or ammo_reserve <= 0:
+	if driving_vehicle != null or weapon_id != 1 or is_reloading or ammo_mag >= 30 or ammo_reserve <= 0:
 		return
 	is_reloading = true
 	is_firing = false
@@ -346,7 +359,6 @@ func _trigger_punch() -> void:
 		sfx_whoosh.pitch_scale = randf_range(0.92, 1.12)
 		sfx_whoosh.play()
 
-	# Raycast melee impact in front of Jason (hits world, peds=4, cops=8)
 	var space := get_world_3d().direct_space_state
 	var origin := global_position + Vector3(0, 1.15, 0)
 	var query := PhysicsRayQueryParameters3D.create(origin, origin + fwd * 1.75, 1 | 4 | 8)
@@ -376,6 +388,7 @@ func _fire_rifle() -> void:
 	_fire_cd = 0.105
 	_muzzle_timer = 0.045
 	_recoil_kick = 1.0
+	_cam_shake = 0.038
 	emit_signal("ammo_updated", ammo_mag, ammo_reserve, weapon_id)
 
 	if sfx_shot:
@@ -386,12 +399,10 @@ func _fire_rifle() -> void:
 	if muzzle_mesh:
 		muzzle_mesh.visible = true
 
-	# Camera recoil kick
-	target_pitch = clamp(target_pitch + 0.016, -0.55, 0.45)
-	target_yaw += randf_range(-0.007, 0.007)
+	target_pitch = clamp(target_pitch + 0.015, -0.55, 0.45)
+	target_yaw += randf_range(-0.006, 0.006)
 
 	emit_signal("weapon_fired")
-	# Raycast from camera center crosshair (ignores Jason, hits world, peds=4, cops=8)
 	if camera:
 		var vp_center := get_viewport().get_visible_rect().size * 0.5
 		var ray_from := camera.project_ray_origin(vp_center) + camera.project_ray_normal(vp_center) * 0.65
@@ -417,8 +428,8 @@ func _fire_rifle() -> void:
 func _spawn_impact(pos: Vector3, col: Color) -> void:
 	var m := MeshInstance3D.new()
 	var sm := SphereMesh.new()
-	sm.radius = 0.045
-	sm.height = 0.09
+	sm.radius = 0.048
+	sm.height = 0.096
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.albedo_color = col
@@ -462,12 +473,16 @@ func take_damage(amount: float) -> void:
 		sfx_pain.play()
 	emit_signal("health_changed", hp, max_hp)
 	if hp <= 0.0:
+		if driving_vehicle != null:
+			exit_vehicle()
 		_wasted = true
 		is_firing = false
 		is_aiming = false
 		emit_signal("player_wasted")
 
 func respawn_player(pos: Vector3) -> void:
+	if driving_vehicle != null:
+		exit_vehicle()
 	_wasted = false
 	hp = max_hp
 	global_position = pos
@@ -477,6 +492,69 @@ func respawn_player(pos: Vector3) -> void:
 		model_pivot.position = Vector3.ZERO
 	emit_signal("health_changed", hp, max_hp)
 
+func enter_vehicle(veh: GTAVehicle) -> void:
+	if veh == null or driving_vehicle != null or _wasted:
+		return
+	if is_sitting:
+		stand_up()
+	is_crouching = false
+	is_sprinting = false
+	is_aiming = false
+	is_firing = false
+	driving_vehicle = veh
+	visible = false
+	if col_shape:
+		col_shape.disabled = true
+	if rifle_node:
+		rifle_node.visible = false
+	veh.set_driver(self)
+	emit_signal("vehicle_changed", veh)
+
+func exit_vehicle() -> void:
+	if driving_vehicle == null:
+		return
+	var exit_pos: Vector3 = driving_vehicle.get_exit_position()
+	var old_yaw: float = driving_vehicle.rotation.y + PI
+	driving_vehicle.set_driver(null)
+	driving_vehicle = null
+	global_position = exit_pos
+	velocity = Vector3.ZERO
+	yaw = old_yaw
+	target_yaw = old_yaw
+	if model_pivot:
+		model_pivot.rotation.y = old_yaw
+	visible = true
+	if col_shape:
+		col_shape.disabled = false
+	if rifle_node:
+		rifle_node.visible = (weapon_id == 1)
+	if camera:
+		camera.current = true
+	emit_signal("vehicle_changed", null)
+
+func toggle_vehicle() -> void:
+	if driving_vehicle != null:
+		exit_vehicle()
+	elif nearby_vehicle != null:
+		enter_vehicle(nearby_vehicle)
+
+func _update_nearby_vehicle() -> void:
+	nearby_vehicle = null
+	if driving_vehicle != null:
+		return
+	var best_d := 3.35
+	var p_xz := Vector2(global_position.x, global_position.z)
+	for n in get_tree().get_nodes_in_group("vehicles"):
+		if not is_instance_valid(n) or not (n is GTAVehicle):
+			continue
+		var v: GTAVehicle = n as GTAVehicle
+		if v.is_police and v.get("_arrived") == false:
+			continue
+		var d := p_xz.distance_to(Vector2(v.global_position.x, v.global_position.z))
+		if d < best_d:
+			best_d = d
+			nearby_vehicle = v
+
 func set_door_portal(pos: Vector3, lbl: String, scene_path: String) -> void:
 	_has_door = true
 	_door_pos = pos
@@ -484,7 +562,7 @@ func set_door_portal(pos: Vector3, lbl: String, scene_path: String) -> void:
 	_door_scene = scene_path
 
 func get_door_prompt() -> String:
-	if not _has_door or is_sitting:
+	if not _has_door or is_sitting or driving_vehicle != null:
 		return ""
 	if Vector2(global_position.x, global_position.z).distance_to(Vector2(_door_pos.x, _door_pos.z)) < 1.85:
 		return _door_label
@@ -500,6 +578,8 @@ func enter_door() -> void:
 			get_tree().call_deferred("change_scene_to_file", _door_scene)
 
 func toggle_crouch() -> void:
+	if driving_vehicle != null:
+		return
 	if is_sitting:
 		stand_up()
 	is_crouching = not is_crouching
@@ -507,6 +587,8 @@ func toggle_crouch() -> void:
 		is_sprinting = false
 
 func jump() -> void:
+	if driving_vehicle != null:
+		return
 	if is_sitting:
 		stand_up()
 		return
@@ -515,6 +597,8 @@ func jump() -> void:
 	_jump_queued = true
 
 func toggle_sit() -> void:
+	if driving_vehicle != null:
+		return
 	if is_sitting:
 		stand_up()
 	elif nearby_seat_idx != -1:
@@ -584,12 +668,26 @@ func _physics_process(delta: float) -> void:
 		_combo_window = maxf(0.0, _combo_window - delta)
 	if _recoil_kick > 0.0:
 		_recoil_kick = maxf(0.0, _recoil_kick - delta * 8.0)
+	if _cam_shake > 0.0:
+		_cam_shake = maxf(0.0, _cam_shake - delta * 0.35)
 
 	if _muzzle_timer > 0.0:
 		_muzzle_timer -= delta
 		if _muzzle_timer <= 0.0:
 			if muzzle_light: muzzle_light.visible = false
 			if muzzle_mesh: muzzle_mesh.visible = false
+
+	if driving_vehicle != null:
+		if not is_instance_valid(driving_vehicle):
+			driving_vehicle = null
+			visible = true
+			if col_shape: col_shape.disabled = false
+			if camera: camera.current = true
+			emit_signal("vehicle_changed", null)
+		else:
+			global_position = driving_vehicle.global_position
+			velocity = Vector3.ZERO
+			return
 
 	if is_reloading:
 		_reload_timer -= delta
@@ -605,6 +703,7 @@ func _physics_process(delta: float) -> void:
 		_fire_rifle()
 
 	_update_nearby_seat()
+	_update_nearby_vehicle()
 
 	var input_vec := move_input
 	if input_vec.length() < 0.08:
@@ -694,7 +793,7 @@ func _physics_process(delta: float) -> void:
 			stamina = minf(1.0, stamina + delta * 0.22)
 
 		var target_ang := yaw if combat_aim else atan2(-move_dir.x, -move_dir.z)
-		model_pivot.rotation.y = lerp_angle(model_pivot.rotation.y, target_ang, delta * 11.0)
+		model_pivot.rotation.y = lerp_angle(model_pivot.rotation.y, target_ang, delta * 12.0)
 		velocity.x = move_dir.x * target_spd
 		velocity.z = move_dir.z * target_spd
 	else:
@@ -716,10 +815,10 @@ func _update_gta_camera(delta: float) -> void:
 
 	var aim_cam := is_aiming or is_firing
 	var target_y := 0.96 if is_sitting else (1.16 if is_crouching else (1.62 if aim_cam else 1.56))
-	var desired_len := 2.25 if aim_cam else (2.20 if is_sitting else (2.85 if cur_speed < 0.2 else (3.05 if cur_speed < 2.2 else 3.35)))
-	var desired_pivot_x := 0.42 if aim_cam else 0.10
-	var desired_x := 0.62 if aim_cam else 0.44
-	var desired_fov := 50.0 if aim_cam else 58.0
+	var desired_len := 2.15 if aim_cam else (2.20 if is_sitting else (2.85 if cur_speed < 0.2 else (3.05 if cur_speed < 2.2 else 3.38)))
+	var desired_pivot_x := 0.44 if aim_cam else 0.12
+	var desired_x := 0.70 if aim_cam else 0.46
+	var desired_fov := 48.0 if aim_cam else (62.0 if is_sprinting and cur_speed > 3.5 else 58.0)
 
 	if _intro_timer > 0.0:
 		cam_pivot.position.y = lerp(cam_pivot.position.y, target_y, delta * 3.2)
@@ -728,7 +827,10 @@ func _update_gta_camera(delta: float) -> void:
 		cam_pivot.position.y = lerp(cam_pivot.position.y, target_y, delta * 9.0)
 		spring_arm.spring_length = lerp(spring_arm.spring_length, desired_len, delta * 7.0)
 	cam_pivot.position.x = lerp(cam_pivot.position.x, desired_pivot_x, delta * 10.0)
-	camera.position.x = lerp(camera.position.x, desired_x, delta * 8.0)
+	var shake_x := randf_range(-_cam_shake, _cam_shake) if _cam_shake > 0.0 else 0.0
+	var shake_y := randf_range(-_cam_shake, _cam_shake) if _cam_shake > 0.0 else 0.0
+	camera.position.x = lerp(camera.position.x, desired_x, delta * 8.0) + shake_x
+	camera.position.y = shake_y
 	camera.fov = lerp(camera.fov, desired_fov, delta * 8.0)
 
 func _set_bone(bn: String, euler_delta: Vector3, weight: float = 0.25) -> void:
@@ -744,9 +846,10 @@ func _animate_jason(delta: float) -> void:
 	if skel == null:
 		return
 
-	var w := clampf(delta * 14.0, 0.0, 1.0)
+	var w := clampf(delta * 15.0, 0.0, 1.0)
 	var t := Time.get_ticks_msec() * 0.001
-	var breath := sin(t * 2.0) * 0.022
+	var breath := sin(t * 2.1) * 0.025
+	var idle_sway := sin(t * 1.15) * 0.032
 
 	var target_pivot_y := -0.45 if is_lying else (-0.58 if is_sitting else (-0.34 if is_crouching else 0.0))
 	model_pivot.position.y = lerp(model_pivot.position.y, target_pivot_y, delta * 10.0)
@@ -784,18 +887,18 @@ func _animate_jason(delta: float) -> void:
 		_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -0.58), w)
 		return
 
-	# 2. LEGS (Airborne / Crouch / Walk / Jog / Sprint)
+	# 2. LEGS (Airborne / Crouch / GTA 5 Swagger Walk / Athletic Jog / Sprint)
 	var moving := cur_speed > 0.20
 	var run_ratio := clampf((cur_speed - WALK_SPEED) / (SPRINT_SPEED - WALK_SPEED), 0.0, 1.0) if (moving and not is_crouching) else 0.0
-	var freq := 5.4 if is_crouching else lerpf(6.2, 10.2, run_ratio)
-	var leg_amp := 0.24 if is_crouching else lerpf(0.32, 0.54, run_ratio)
-	var arm_amp := 0.16 if is_crouching else lerpf(0.22, 0.48, run_ratio)
+	var freq := 5.6 if is_crouching else lerpf(6.4, 10.6, run_ratio)
+	var leg_amp := 0.25 if is_crouching else lerpf(0.35, 0.62, run_ratio)
+	var arm_amp := 0.18 if is_crouching else lerpf(0.26, 0.58, run_ratio)
 
 	if moving and is_on_floor():
 		walk_phase += delta * freq
 		step_timer -= delta
 		if step_timer <= 0.0:
-			step_timer = 0.54 if is_crouching else lerpf(0.50, 0.31, run_ratio)
+			step_timer = 0.52 if is_crouching else lerpf(0.48, 0.29, run_ratio)
 			if step_audio:
 				step_audio.volume_db = -18.0 if is_crouching else -10.0
 				step_audio.pitch_scale = randf_range(0.92, 1.08)
@@ -811,39 +914,51 @@ func _animate_jason(delta: float) -> void:
 		_set_bone("ValveBiped.Bip01_R_Thigh_7", Vector3(0.0, 0.0, 0.15), w)
 		_set_bone("ValveBiped.Bip01_L_Calf_2", Vector3(0.0, 0.0, 0.95), w)
 		_set_bone("ValveBiped.Bip01_R_Calf_6", Vector3(0.0, 0.0, 0.45), w)
+	elif not moving:
+		# GTA 5 relaxed weight-shift idle stance
+		_set_bone("ValveBiped.Bip01_L_Thigh_3", Vector3(0.0, 0.0, -0.05 + idle_sway * 0.4), w)
+		_set_bone("ValveBiped.Bip01_R_Thigh_7", Vector3(0.0, 0.0, 0.04 - idle_sway * 0.4), w)
+		_set_bone("ValveBiped.Bip01_L_Calf_2", Vector3(0.0, 0.0, 0.12 if not is_crouching else 1.24), w)
+		_set_bone("ValveBiped.Bip01_R_Calf_6", Vector3(0.0, 0.0, 0.04 if not is_crouching else 1.24), w)
+		_set_bone("ValveBiped.Bip01_L_Foot_1", Vector3(0.0, 0.0, -0.05), w)
+		_set_bone("ValveBiped.Bip01_R_Foot_5", Vector3(0.0, 0.0, -0.02), w)
 	else:
 		var hip_base := -0.76 if is_crouching else 0.0
-		var knee_base := 1.24 if is_crouching else 0.04
+		var knee_base := 1.24 if is_crouching else 0.05
 		var l_hip := hip_base - sw * leg_amp
 		var r_hip := hip_base + sw * leg_amp
-		var l_knee := knee_base + (maxf(0.0, sw + 0.15 * absf(cw)) * (0.35 if is_crouching else lerpf(0.55, 0.92, run_ratio)) if moving else 0.0)
-		var r_knee := knee_base + (maxf(0.0, -sw + 0.15 * absf(cw)) * (0.35 if is_crouching else lerpf(0.55, 0.92, run_ratio)) if moving else 0.0)
+		var l_knee := knee_base + maxf(0.0, sw + 0.18 * absf(cw)) * (0.38 if is_crouching else lerpf(0.60, 1.05, run_ratio))
+		var r_knee := knee_base + maxf(0.0, -sw + 0.18 * absf(cw)) * (0.38 if is_crouching else lerpf(0.60, 1.05, run_ratio))
 		_set_bone("ValveBiped.Bip01_L_Thigh_3", Vector3(0.0, 0.0, l_hip), w)
 		_set_bone("ValveBiped.Bip01_R_Thigh_7", Vector3(0.0, 0.0, r_hip), w)
 		_set_bone("ValveBiped.Bip01_L_Calf_2", Vector3(0.0, 0.0, l_knee), w)
 		_set_bone("ValveBiped.Bip01_R_Calf_6", Vector3(0.0, 0.0, r_knee), w)
-		_set_bone("ValveBiped.Bip01_L_Foot_1", Vector3(0.0, 0.0, -l_hip * 0.30 - l_knee * 0.25), w)
-		_set_bone("ValveBiped.Bip01_R_Foot_5", Vector3(0.0, 0.0, -r_hip * 0.30 - r_knee * 0.25), w)
+		_set_bone("ValveBiped.Bip01_L_Foot_1", Vector3(0.0, 0.0, -l_hip * 0.34 - l_knee * 0.26), w)
+		_set_bone("ValveBiped.Bip01_R_Foot_5", Vector3(0.0, 0.0, -r_hip * 0.34 - r_knee * 0.26), w)
 
-	# 3. UPPER BODY & GTA 5 COMBAT ARMS
-	var lean := 0.24 if is_crouching else (lerpf(0.04, 0.14, run_ratio) if moving else 0.015)
+	# 3. UPPER BODY & GTA 5 COUNTER-ROTATION + COMBAT ARMS
+	var lean := 0.26 if is_crouching else (lerpf(0.06, 0.22, run_ratio) if moving else 0.02)
 	var spine_twist := 0.0
 	if _punch_timer > 0.0:
 		var p_prog := sin((_punch_timer / 0.36) * PI)
-		spine_twist = (-0.38 if _punch_combo == 0 else 0.45) * p_prog
+		spine_twist = (-0.42 if _punch_combo == 0 else 0.48) * p_prog
 	elif weapon_id == 1 and (is_aiming or is_firing):
-		spine_twist = 0.06
+		spine_twist = 0.08
 
-	_set_bone("ValveBiped.Bip01_Pelvis_86", Vector3(sw * 0.04 if moving else 0.0, 0.0, 0.0), w)
-	_set_bone("ValveBiped.Bip01_Spine_54", Vector3(spine_twist - (sw * 0.05 if moving else 0.0), 0.0, -lean - _recoil_kick * 0.08), w)
+	var pelvis_twist := sw * (0.06 + run_ratio * 0.04) if moving else idle_sway * 0.5
+	var shoulder_counter := -sw * (0.07 + run_ratio * 0.05) if moving else -idle_sway * 0.35
+	_set_bone("ValveBiped.Bip01_Pelvis_86", Vector3(pelvis_twist, 0.0, 0.0), w)
+	_set_bone("ValveBiped.Bip01_Spine_54", Vector3(spine_twist + shoulder_counter, 0.0, -lean - _recoil_kick * 0.09), w)
 	_set_bone("ValveBiped.Bip01_Spine1_53", Vector3(spine_twist * 0.5, 0.0, breath - (0.08 if is_crouching else 0.0)), w)
 	_set_bone("ValveBiped.Bip01_Spine2_52", Vector3(0.0, 0.0, breath * 0.7), w)
-	_set_bone("ValveBiped.Bip01_Head1_29", Vector3(-spine_twist * 0.6, 0.0, lean * 0.75 - breath), w)
 
-	var arm_down := 0.56
+	var head_tilt := Vector3(-0.08, 0.0, 0.08) if (weapon_id == 1 and (is_aiming or is_firing)) else Vector3(-spine_twist * 0.6 + (0.0 if moving else sin(t * 0.8) * 0.05), 0.0, lean * 0.75 - breath)
+	_set_bone("ValveBiped.Bip01_Head1_29", head_tilt, w)
+
+	var arm_down := 0.55
 	# A) Weapon Draw Transition
 	if _draw_timer > 0.0:
-		_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.35, -0.75), w * 1.4)
+		_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.35, -0.78), w * 1.4)
 		_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -0.95), w * 1.4)
 		_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, arm_down, -0.25), w)
 		_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -0.45), w)
@@ -853,54 +968,52 @@ func _animate_jason(delta: float) -> void:
 	if weapon_id == 0:
 		if _punch_timer > 0.0:
 			var p_prog := sin((_punch_timer / 0.36) * PI)
-			if _punch_combo == 0: # Left Jab
-				_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.42, -1.45 * p_prog - 0.35), 0.45)
+			if _punch_combo == 0:
+				_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.42, -1.48 * p_prog - 0.35), 0.45)
 				_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -0.15), 0.45)
 				_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.42, -0.65), 0.35)
 				_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -1.25), 0.35)
-			elif _punch_combo == 1: # Right Cross
-				_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.42, -1.52 * p_prog - 0.35), 0.45)
+			elif _punch_combo == 1:
+				_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.42, -1.55 * p_prog - 0.35), 0.45)
 				_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -0.12), 0.45)
 				_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.42, -0.65), 0.35)
 				_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -1.25), 0.35)
-			else: # Heavy Right Hook
-				_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.10, -1.35 * p_prog - 0.35), 0.48)
+			else:
+				_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.10, -1.38 * p_prog - 0.35), 0.48)
 				_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -1.05), 0.48)
 				_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.45, -0.55), 0.35)
 				_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -1.20), 0.35)
 		elif is_aiming:
-			# GTA 5 Boxing Stance Guard
-			_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.42, -0.78), w)
-			_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.42, -0.68), w)
-			_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -1.28), w)
-			_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -1.35), w)
+			_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.42, -0.82), w)
+			_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.42, -0.72), w)
+			_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -1.30), w)
+			_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -1.36), w)
 		else:
-			var arm_fwd_bias := -0.26 if is_crouching else (-0.06 if moving else -0.03)
+			var arm_fwd_bias := -0.26 if is_crouching else (-0.08 if moving else -0.03)
 			var l_arm_z := sw * arm_amp + arm_fwd_bias
 			var r_arm_z := -sw * arm_amp + arm_fwd_bias
-			var elbow_z := -0.62 if is_crouching else (-lerpf(0.24, 0.72, run_ratio) if moving else -0.16)
+			var elbow_z := -0.64 if is_crouching else (-lerpf(0.28, 1.02, run_ratio) if moving else -0.18)
 			_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, arm_down, l_arm_z), w)
 			_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -arm_down, r_arm_z), w)
 			_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, elbow_z), w)
 			_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, elbow_z), w)
 	else:
-		# C) SG 553 ASSAULT RIFLE POSES (Reload / Aim & Fire / Rested Two-Hand Carry)
+		# C) SG 553 ASSAULT RIFLE POSES (Reload / Tactical Weaver Aim / Rested Carry)
 		if is_reloading:
 			var r_dip := sin((_reload_timer / 1.15) * PI)
-			_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.40, -0.65), w)
-			_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -0.95), w)
-			_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.45, -0.45 - 0.55 * r_dip), w)
-			_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -0.75 - 0.45 * r_dip), w)
+			_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.38, -0.68), w)
+			_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -0.98), w)
+			_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.45, -0.40 - 0.65 * r_dip), w)
+			_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -0.70 - 0.55 * r_dip), w)
 		elif is_aiming or is_firing:
-			var rec := _recoil_kick * 0.14
-			_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.35, -1.25 - rec), 0.42)
-			_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -0.45 + rec), 0.42)
-			_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.28, -1.20 - rec), 0.42)
-			_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -0.68), 0.42)
+			var rec := _recoil_kick * 0.16
+			_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.34, -1.26 - rec), 0.44)
+			_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -0.44 + rec), 0.44)
+			_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.28, -1.22 - rec), 0.44)
+			_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -0.66), 0.44)
 		else:
-			# Relaxed Two-Handed Carry across chest/hip
-			var bob := sw * 0.06 if moving else 0.0
+			var bob := sw * 0.08 if moving else 0.0
 			_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.46, -0.48 + bob), w)
-			_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -0.82), w)
-			_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.32, -0.62 - bob), w)
-			_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -0.95), w)
+			_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -0.84), w)
+			_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.32, -0.64 - bob), w)
+			_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -0.96), w)

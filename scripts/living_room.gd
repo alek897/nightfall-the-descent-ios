@@ -19,6 +19,14 @@ const PICKUP_DEFS := [
 	{"id": "cash_console", "pos": Vector3(-2.15, 0.78, 0.45), "amount": 350}
 ]
 
+const PROP_DEFS := [
+	{"pos": Vector3(-0.35, 0.56, -1.75), "col": Color(0.22, 0.85, 0.45)},
+	{"pos": Vector3(0.25, 0.56, -2.25), "col": Color(0.95, 0.45, 0.18)},
+	{"pos": Vector3(-2.18, 0.84, -0.35), "col": Color(0.35, 0.72, 1.0)},
+	{"pos": Vector3(-2.18, 0.84, 0.05), "col": Color(0.85, 0.30, 0.95)},
+	{"pos": Vector3(2.12, 0.98, -0.85), "col": Color(0.95, 0.82, 0.25)}
+]
+
 func _ready() -> void:
 	GameSettings.set_stage("LivingRoom:_ready_start")
 	var r_scene: PackedScene = load("res://assets/models/living_room.glb")
@@ -26,12 +34,54 @@ func _ready() -> void:
 		var r := r_scene.instantiate()
 		room_holder.add_child(r)
 		_add_interior_collisions(r)
+	_enhance_interior_atmosphere()
 	_setup_fireplace_fx()
 	_setup_room_audio()
 	_spawn_cash_pickups()
+	_spawn_shootable_props()
 	_setup_polygon_door()
 	_setup_cutscenes()
 	GameSettings.set_stage("LivingRoom:_ready_done")
+
+func _enhance_interior_atmosphere() -> void:
+	var we: WorldEnvironment = get_node_or_null("WorldEnvironment")
+	if we and we.environment:
+		var env: Environment = we.environment
+		env.tonemap_mode = Environment.TONE_MAPPER_ACES
+		env.tonemap_exposure = 1.16
+		env.glow_enabled = true
+		env.glow_intensity = 0.62
+		env.glow_bloom = 0.24
+
+func _spawn_shootable_props() -> void:
+	for pd in PROP_DEFS:
+		var prop := ShootableProp.new()
+		prop.position = pd["pos"]
+		var mi := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.032
+		cyl.bottom_radius = 0.044
+		cyl.height = 0.22
+		var mat := StandardMaterial3D.new()
+		var c: Color = pd["col"]
+		mat.albedo_color = c
+		mat.roughness = 0.15
+		mat.metallic = 0.25
+		mat.emission_enabled = true
+		mat.emission = c
+		mat.emission_energy_multiplier = 0.9
+		cyl.material = mat
+		mi.mesh = cyl
+		mi.position.y = 0.11
+		prop.add_child(mi)
+
+		var cs := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = Vector3(0.14, 0.26, 0.14)
+		cs.shape = bs
+		cs.position.y = 0.12
+		prop.add_child(cs)
+		add_child(prop)
 
 func _setup_cutscenes() -> void:
 	director = CutsceneDirector.new()
@@ -186,6 +236,7 @@ func _spawn_cash_pickups() -> void:
 		glow.light_color = Color(0.30, 0.95, 0.42, 1.0)
 		glow.light_energy = 0.65
 		glow.omni_range = 1.6
+		glow.shadow_enabled = false
 		holder.add_child(glow)
 
 		_pickups.append({"id": pid, "node": holder, "base_y": pd["pos"].y, "amount": pd["amount"]})
@@ -197,7 +248,6 @@ func _process(delta: float) -> void:
 	if tv_light:
 		tv_light.light_energy = 1.25 + sin(_t * 3.8) * 0.18
 
-	# Dynamic day/night window light based on real GTA game time
 	var hr := GameSettings.game_minutes / 60.0
 	var is_day := hr >= 6.5 and hr < 19.5
 	var win_col := Color(1.0, 0.90, 0.72) if is_day else Color(0.55, 0.72, 1.0)
@@ -209,7 +259,6 @@ func _process(delta: float) -> void:
 		win_r.light_color = win_col
 		win_r.light_energy = win_e
 
-	# Rotate & check GTA cash pickups
 	if jason:
 		var j_xz := Vector2(jason.global_position.x, jason.global_position.z)
 		for i in range(_pickups.size() - 1, -1, -1):
@@ -276,7 +325,6 @@ func _on_sleep_cutscene() -> void:
 	tw_cap.tween_property(director.caption_lbl, "modulate:a", 1.0, 0.35)
 	await _wait_cutscene(1.15)
 
-	# Wake up beside West sofa
 	jason.is_lying = false
 	jason.is_sitting = false
 	jason.global_position = Vector3(-1.15, -0.12, -2.05)

@@ -6,7 +6,9 @@ extends Node3D
 @onready var win_l: OmniLight3D = $Lighting/WindowMoonL
 @onready var win_r: OmniLight3D = $Lighting/WindowMoonR
 @onready var jason: JasonController = $Jason
+@onready var hud: CanvasLayer = get_node_or_null("HUD")
 
+var director: CutsceneDirector = null
 var _t := 0.0
 var _pickups: Array[Dictionary] = []
 var _cash_audio: AudioStreamPlayer = null
@@ -28,7 +30,16 @@ func _ready() -> void:
 	_setup_room_audio()
 	_spawn_cash_pickups()
 	_setup_polygon_door()
+	_setup_cutscenes()
 	GameSettings.set_stage("LivingRoom:_ready_done")
+
+func _setup_cutscenes() -> void:
+	director = CutsceneDirector.new()
+	add_child(director)
+	if hud and hud.has_signal("sleep_requested"):
+		hud.sleep_requested.connect(_on_sleep_cutscene)
+	if jason and jason.has_signal("door_requested"):
+		jason.door_requested.connect(_on_door_cutscene)
 
 func _add_interior_collisions(root: Node) -> void:
 	for c in root.get_children():
@@ -233,3 +244,84 @@ func _setup_polygon_door() -> void:
 	add_child(ring)
 	if jason:
 		jason.set_door_portal(door_pos, "НА ПОЛИГОН", "res://scenes/TestPolygon.tscn")
+
+func _on_sleep_cutscene() -> void:
+	if director == null or director.is_playing or jason == null:
+		return
+	jason.cutscene_lock = true
+	jason.stop_attack()
+	jason.is_sitting = true
+	jason.is_lying = true
+	jason.global_position = Vector3(-1.90, -0.12, -2.05)
+	jason.rotation.y = -1.57
+
+	director.begin_cinema(hud, self, true)
+	var cam := director.cam
+	cam.global_position = Vector3(-0.35, 1.25, -1.20)
+	cam.look_at(Vector3(-1.85, 0.45, -2.05), Vector3.UP)
+
+	var tw_cam := create_tween()
+	tw_cam.tween_property(cam, "global_position", Vector3(0.45, 2.05, -2.45), 1.55)
+	await _wait_cutscene(1.55)
+
+	var tw_fade := create_tween()
+	tw_fade.tween_property(director.fade_rect, "color:a", 1.0, 0.55)
+	await tw_fade.finished
+
+	GameSettings.advance_time(480.0)
+	jason.stamina = 1.0
+	jason.hp = jason.max_hp
+	director.caption_lbl.text = "+8 ЧАСОВ  •  ИГРА СОХРАНЕНА"
+	var tw_cap := create_tween()
+	tw_cap.tween_property(director.caption_lbl, "modulate:a", 1.0, 0.35)
+	await _wait_cutscene(1.15)
+
+	# Wake up beside West sofa
+	jason.is_lying = false
+	jason.is_sitting = false
+	jason.global_position = Vector3(-1.15, -0.12, -2.05)
+	jason.rotation.y = 0.0
+	cam.global_position = Vector3(0.20, 1.65, -0.95)
+	cam.look_at(jason.global_position + Vector3(0, 1.25, 0), Vector3.UP)
+
+	var tw_out := create_tween().set_parallel(true)
+	tw_out.tween_property(director.caption_lbl, "modulate:a", 0.0, 0.30)
+	tw_out.tween_property(director.fade_rect, "color:a", 0.0, 0.60)
+	await tw_out.finished
+	await _wait_cutscene(0.45)
+
+	director.end_cinema(hud, jason.camera)
+	jason.cutscene_lock = false
+	if hud and hud.has_method("show_area_banner"):
+		hud.show_area_banner("СОН ЗАВЕРШЁН (+8 ЧАСОВ)", "ИГРА СОХРАНЕНА  •  " + GameSettings.get_time_string())
+
+func _on_door_cutscene(target_scene: String) -> void:
+	if director == null or director.is_playing or jason == null:
+		return
+	jason.cutscene_lock = true
+	jason.stop_attack()
+	director.begin_cinema(hud, self, true)
+	var cam := director.cam
+	var door_pos := Vector3(2.25, -0.12, 3.45)
+	cam.global_position = Vector3(0.95, 1.35, 1.85)
+	cam.look_at(door_pos + Vector3(0, 0.95, 0), Vector3.UP)
+
+	var tw_move := create_tween().set_parallel(true)
+	tw_move.tween_property(jason, "global_position", door_pos, 0.85)
+	tw_move.tween_property(cam, "global_position", Vector3(1.25, 1.25, 2.25), 0.85)
+	await _wait_cutscene(0.75)
+
+	var tw_fade := create_tween()
+	tw_fade.tween_property(director.fade_rect, "color:a", 1.0, 0.45)
+	await tw_fade.finished
+
+	GameSettings.next_scene_path = target_scene
+	get_tree().change_scene_to_file("res://scenes/LoadingScreen.tscn")
+
+func _wait_cutscene(sec: float) -> void:
+	var elapsed := 0.0
+	while elapsed < sec:
+		if director == null or director.is_skipped() or not is_inside_tree():
+			return
+		await get_tree().process_frame
+		elapsed += get_process_delta_time()

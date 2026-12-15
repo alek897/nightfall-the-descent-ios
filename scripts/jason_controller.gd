@@ -6,6 +6,7 @@ signal ammo_updated(mag: int, reserve: int, weapon_id: int)
 signal weapon_fired()
 signal health_changed(hp: float, max_hp: float)
 signal player_wasted()
+signal door_requested(scene_path: String)
 
 const WALK_SPEED := 1.50
 const CROUCH_SPEED := 1.05
@@ -54,6 +55,8 @@ var target_pitch := -0.14
 var is_sprinting := false
 var is_crouching := false
 var is_sitting := false
+var is_lying := false
+var cutscene_lock := false
 var active_seat_idx := -1
 var nearby_seat_idx := -1
 var walk_phase := 0.0
@@ -425,8 +428,11 @@ func get_door_prompt() -> String:
 func enter_door() -> void:
 	if get_door_prompt() != "" and _door_scene != "":
 		Engine.time_scale = 1.0
-		GameSettings.set_stage("Door -> " + _door_scene)
-		get_tree().call_deferred("change_scene_to_file", _door_scene)
+		if door_requested.get_connections().size() > 0:
+			emit_signal("door_requested", _door_scene)
+		else:
+			GameSettings.set_stage("Door -> " + _door_scene)
+			get_tree().call_deferred("change_scene_to_file", _door_scene)
 
 func toggle_crouch() -> void:
 	if is_sitting:
@@ -542,6 +548,11 @@ func _physics_process(delta: float) -> void:
 			Input.get_action_strength("ui_down") - Input.get_action_strength("ui_up")
 		)
 
+	if cutscene_lock:
+		cur_speed = Vector2(velocity.x, velocity.z).length()
+		_animate_jason(delta)
+		return
+
 	if is_sitting:
 		if input_vec.length() > 0.45:
 			stand_up()
@@ -648,8 +659,19 @@ func _animate_jason(delta: float) -> void:
 	var t := Time.get_ticks_msec() * 0.001
 	var breath := sin(t * 2.0) * 0.022
 
-	var target_pivot_y := -0.58 if is_sitting else (-0.34 if is_crouching else 0.0)
+	var target_pivot_y := -0.45 if is_lying else (-0.58 if is_sitting else (-0.34 if is_crouching else 0.0))
 	model_pivot.position.y = lerp(model_pivot.position.y, target_pivot_y, delta * 10.0)
+	model_pivot.rotation.x = lerp(model_pivot.rotation.x, -PI * 0.48 if is_lying else 0.0, delta * 6.0)
+	if is_lying:
+		_set_bone("ValveBiped.Bip01_L_Thigh_3", Vector3(0.0, 0.0, -0.15), w)
+		_set_bone("ValveBiped.Bip01_R_Thigh_7", Vector3(0.0, 0.0, -0.22), w)
+		_set_bone("ValveBiped.Bip01_L_Calf_2", Vector3(0.0, 0.0, 0.18), w)
+		_set_bone("ValveBiped.Bip01_R_Calf_6", Vector3(0.0, 0.0, 0.28), w)
+		_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.62, -0.10), w)
+		_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.62, -0.25), w)
+		_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -0.35), w)
+		_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -0.65), w)
+		return
 
 	# 1. SITTING POSE
 	if is_sitting:

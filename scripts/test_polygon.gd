@@ -4,13 +4,16 @@ class_name TestPolygon
 signal wanted_changed(stars: int, evading: bool)
 
 @onready var jason: JasonController = $Jason
+@onready var hud: CanvasLayer = get_node_or_null("HUD")
 
+var director: CutsceneDirector = null
 var wanted_level := 0
 var is_evading := false
 var _evade_timer := 0.0
 var _spawn_cd := 0.0
 var _kills_count := 0
 var _t := 0.0
+var _played_police_intro := false
 
 var _cops: Array[PoliceOfficer] = []
 var _cars: Array[PoliceCar] = []
@@ -25,12 +28,21 @@ func _ready() -> void:
 	GameSettings.set_stage("TestPolygon:_ready_start")
 	_build_environment_geometry()
 	_setup_audio()
+	_setup_cutscenes()
 	if jason:
 		jason.set_door_portal(DOOR_POS, "В АПАРТАМЕНТЫ", "res://scenes/LivingRoom.tscn")
 		jason.weapon_fired.connect(_on_player_weapon_fired)
 		jason.player_wasted.connect(_on_player_wasted)
+		if jason.has_signal("door_requested"):
+			jason.door_requested.connect(_on_door_cutscene)
 	_spawn_pedestrians(10)
 	GameSettings.set_stage("TestPolygon:_ready_done")
+
+func _setup_cutscenes() -> void:
+	director = CutsceneDirector.new()
+	add_child(director)
+	if hud and hud.has_signal("wasted_sequence_done"):
+		hud.wasted_sequence_done.connect(_on_wasted_exit_cutscene)
 
 func _setup_audio() -> void:
 	var city_stream: AudioStream = load("res://assets/audio/night_city_ambient.wav")
@@ -228,6 +240,31 @@ func _spawn_police_unit() -> void:
 			_cops.append(cp)
 	)
 	_cars.append(car)
+	if not _played_police_intro and director and not director.is_playing:
+		_played_police_intro = true
+		_play_police_arrival_cutscene(car)
+
+func _play_police_arrival_cutscene(car: PoliceCar) -> void:
+	if director == null or jason == null or not is_instance_valid(car):
+		return
+	jason.cutscene_lock = true
+	jason.stop_attack()
+	director.begin_cinema(hud, self, true)
+	var cam := director.cam
+	var mid := car.global_position.lerp(jason.global_position, 0.35)
+	cam.global_position = mid + Vector3(2.6, 0.95, 2.6)
+	cam.look_at(car.global_position + Vector3(0, 0.7, 0), Vector3.UP)
+
+	var elapsed := 0.0
+	while elapsed < 1.55:
+		if director == null or director.is_skipped() or not is_inside_tree() or not is_instance_valid(car):
+			break
+		cam.look_at(car.global_position + Vector3(0, 0.7, 0), Vector3.UP)
+		await get_tree().process_frame
+		elapsed += get_process_delta_time()
+
+	director.end_cinema(hud, jason.camera)
+	jason.cutscene_lock = false
 
 func _on_player_wasted() -> void:
 	wanted_level = 0
@@ -241,8 +278,66 @@ func _on_player_wasted() -> void:
 		if is_instance_valid(car): car.queue_free()
 	_cars.clear()
 	GameSettings.spend_money(mini(250, GameSettings.money))
-	if jason:
-		jason.respawn_player(Vector3(0.0, 0.0, -21.0))
+	if hud == null or not hud.has_signal("wasted_sequence_done"):
+		if jason:
+			jason.respawn_player(Vector3(0.0, 0.0, -21.0))
+
+func _on_wasted_exit_cutscene() -> void:
+	if jason == null:
+		return
+	jason.respawn_player(Vector3(0.0, 0.0, -21.0))
+	if director == null:
+		return
+	jason.cutscene_lock = true
+	director.begin_cinema(hud, self, true)
+	director.fade_rect.color.a = 1.0
+	director.caption_lbl.text = "ГОСПИТАЛЬ  •  -$250"
+	director.caption_lbl.modulate.a = 1.0
+
+	var cam := director.cam
+	cam.global_position = Vector3(1.5, 0.55, -18.2)
+	cam.look_at(jason.global_position + Vector3(0, 1.15, 0), Vector3.UP)
+
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(director.fade_rect, "color:a", 0.0, 0.65)
+	tw.tween_property(director.caption_lbl, "modulate:a", 0.0, 0.55)
+	tw.tween_property(cam, "global_position", Vector3(1.1, 1.65, -17.8), 1.45)
+	await _wait_cutscene(1.45)
+
+	director.end_cinema(hud, jason.camera)
+	jason.cutscene_lock = false
+	if hud and hud.has_method("show_area_banner"):
+		hud.show_area_banner("ВЫПИСКА ИЗ ГОСПИТАЛЯ", "ТЕСТОВЫЙ ПОЛИГОН • NYC")
+
+func _on_door_cutscene(target_scene: String) -> void:
+	if director == null or director.is_playing or jason == null:
+		return
+	jason.cutscene_lock = true
+	jason.stop_attack()
+	director.begin_cinema(hud, self, true)
+	var cam := director.cam
+	cam.global_position = Vector3(1.85, 1.35, -22.1)
+	cam.look_at(DOOR_POS + Vector3(0, 1.0, 0), Vector3.UP)
+
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(jason, "global_position", DOOR_POS, 0.85)
+	tw.tween_property(cam, "global_position", Vector3(1.35, 1.25, -22.6), 0.85)
+	await _wait_cutscene(0.75)
+
+	var tw_fade := create_tween()
+	tw_fade.tween_property(director.fade_rect, "color:a", 1.0, 0.45)
+	await tw_fade.finished
+
+	GameSettings.next_scene_path = target_scene
+	get_tree().change_scene_to_file("res://scenes/LoadingScreen.tscn")
+
+func _wait_cutscene(sec: float) -> void:
+	var elapsed := 0.0
+	while elapsed < sec:
+		if director == null or director.is_skipped() or not is_inside_tree():
+			return
+		await get_tree().process_frame
+		elapsed += get_process_delta_time()
 
 func _process(delta: float) -> void:
 	_t += delta

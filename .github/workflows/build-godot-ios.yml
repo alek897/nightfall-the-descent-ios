@@ -110,8 +110,9 @@ jobs:
           KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
           KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
 
-          printf '%s' "$P12_BASE64" | base64 --decode > "$CERT"
-          printf '%s' "$PROFILE_BASE64" | base64 --decode > "$PROFILE"
+          printf '%s' "$P12_BASE64" | tr -d '[:space:]' | base64 --decode > "$CERT"
+          printf '%s' "$PROFILE_BASE64" | tr -d '[:space:]' | base64 --decode > "$PROFILE"
+          P12_PASSWORD="$(printf '%s' "$P12_PASSWORD" | tr -d '\r\n')"
           security cms -D -i "$PROFILE" > "$PROFILE_PLIST"
 
           TEAM_ID=$(/usr/libexec/PlistBuddy -c "Print :TeamIdentifier:0" "$PROFILE_PLIST")
@@ -136,7 +137,8 @@ jobs:
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
           security list-keychains -d user -s "$KEYCHAIN" "$HOME/Library/Keychains/login.keychain-db"
           security default-keychain -d user -s "$KEYCHAIN"
-          security import "$IMPORT_P12" -k "$KEYCHAIN" -P "$P12_PASSWORD" -f pkcs12 -A
+          security import "$IMPORT_P12" -k "$KEYCHAIN" -P "$P12_PASSWORD" -f pkcs12 -A || \
+            security import "$IMPORT_P12" -k "$KEYCHAIN" -P "" -f pkcs12 -A
           security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
 
           IDENTITY_OUTPUT=$(security find-identity -v -p codesigning "$KEYCHAIN")
@@ -205,3 +207,4 @@ jobs:
           path: ${{ runner.temp }}/ipa/*.ipa
           if-no-files-found: error
           retention-days: 7
+

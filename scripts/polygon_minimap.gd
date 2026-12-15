@@ -10,6 +10,7 @@ var _pulse := 0.0
 func _ready() -> void:
 	custom_minimum_size = Vector2(MAP_W + 8, MAP_H + 22)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	clip_contents = true
 
 func _process(delta: float) -> void:
 	_pulse += delta * 3.5
@@ -57,8 +58,6 @@ func _draw() -> void:
 	var pz := player.global_position.z
 	var rot := player.yaw
 	var center := Vector2(4.0 + MAP_W * 0.5, 4.0 + MAP_H * 0.56)
-
-	RenderingServer.canvas_item_set_clip(get_canvas_item(), true)
 
 	# Street & Sidewalk Quadrants
 	_draw_poly_rect(-29.0, -29.0, 29.0, 29.0, Color(0.12, 0.14, 0.18, 1.0), Color(0.60, 0.65, 0.72, 0.8), px, pz, rot, center)

@@ -11,6 +11,7 @@ func _ready() -> void:
 	GameSettings.set_stage("Minimap:_ready")
 	custom_minimum_size = Vector2(MAP_W + 8, MAP_H + 22)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	clip_contents = true
 
 func _process(delta: float) -> void:
 	_pulse += delta * 3.5
@@ -51,8 +52,6 @@ func _draw() -> void:
 	var pz := player.global_position.z
 	var rot := player.yaw
 	var center := Vector2(4.0 + MAP_W * 0.5, 4.0 + MAP_H * 0.56)
-
-	RenderingServer.canvas_item_set_clip(get_canvas_item(), true)
 
 	# Living Room Floor & Furniture Plan
 	_draw_room_rect(-2.71, -5.05, 2.93, 4.16, Color(0.16, 0.19, 0.25, 1.0), Color(0.86, 0.90, 0.96, 0.95), px, pz, rot, center)

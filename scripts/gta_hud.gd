@@ -44,19 +44,27 @@ const LivingMinimapScript = preload("res://scripts/gta_minimap.gd")
 const WeaponWheelScript = preload("res://scripts/gta_weapon_wheel.gd")
 
 func _ready() -> void:
-	GameSettings.set_stage("HUD:_ready_start")
+	GameSettings.set_stage("HUD:1_joy")
 	if joy_zone:
 		joy_zone.offset_left = 244.0
 		joy_zone.offset_right = 410.0
 	if joy_bg:
 		_joy_center = joy_bg.global_position + joy_bg.size * 0.5
+	GameSettings.set_stage("HUD:2_sprint")
 	_style_sprint_btn()
+	GameSettings.set_stage("HUD:3_minimap")
 	_add_minimap()
+	GameSettings.set_stage("HUD:6_crosshair")
 	_add_crosshair()
+	GameSettings.set_stage("HUD:7_buttons")
 	_add_gta_action_buttons()
+	GameSettings.set_stage("HUD:8_top_right")
 	_add_top_right_hud()
+	GameSettings.set_stage("HUD:9_wheel")
 	_add_weapon_wheel()
+	GameSettings.set_stage("HUD:10_sleep")
 	_add_sleep_overlay()
+	GameSettings.set_stage("HUD:11_banner")
 	_show_area_banner("NEW YORK CRIMES", "АПАРТАМЕНТЫ • NYC")
 
 	GameSettings.money_changed.connect(_on_money_changed)
@@ -104,9 +112,13 @@ func _apply_btn_active(btn: Button, active: bool, accent: Color = GTA_BLUE) -> v
 	btn.add_theme_color_override("font_pressed_color", Color(0.05, 0.06, 0.08, 1.0))
 
 func _add_minimap() -> void:
+	GameSettings.set_stage("HUD:3a_mm_new")
 	minimap = LivingMinimapScript.new()
+	GameSettings.set_stage("HUD:3b_mm_add")
 	add_child(minimap)
+	GameSettings.set_stage("HUD:4_mm_player")
 	minimap.set("player", player)
+	GameSettings.set_stage("HUD:5_mm_anchors")
 	minimap.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	minimap.offset_left = 26.0
 	minimap.offset_top = -148.0

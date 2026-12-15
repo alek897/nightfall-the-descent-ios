@@ -372,11 +372,11 @@ func _process(delta: float) -> void:
 			if _evade_timer <= 0.0:
 				_set_wanted(0)
 				for car in _cars:
-					if is_instance_valid(car): car.queue_free()
-				_cars.clear()
+					if is_instance_valid(car):
+						car.turn_off_siren()
 				for c in _cops:
-					if is_instance_valid(c): c.queue_free()
-				_cops.clear()
+					if is_instance_valid(c) and not c.is_dead:
+						c.stand_down = true
 		emit_signal("wanted_changed", wanted_level, is_evading)
 
 	# Cash pickups

@@ -8,6 +8,19 @@ var hp := 110.0
 var is_dead := false
 var target_player: JasonController = null
 var has_los := false
+var in_vehicle := false
+var stand_down := false
+var _exiting_vehicle := false
+var _exit_t := 0.0
+var _exit_start := Vector3.ZERO
+var _exit_end := Vector3.ZERO
+var _rag_pitch := -1.50
+var _rag_roll := 0.0
+var _rag_arm_l := -1.6
+var _rag_arm_r := -1.2
+var _rag_knee_l := 0.65
+var _rag_knee_r := 0.95
+var _rag_head := 0.35
 
 var model_root: Node3D = null
 var skel: Skeleton3D = null
@@ -35,6 +48,7 @@ func _ready() -> void:
 	add_to_group("police_cops")
 
 	var col := CollisionShape3D.new()
+	col.name = "Col"
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.30
 	cap.height = 1.80
@@ -87,7 +101,8 @@ func _attach_pistol() -> void:
 	skel.add_child(att)
 
 	var gun := Node3D.new()
-	gun.position = Vector3(-0.02, -0.25, 0.08)
+	gun.position = Vector3(0.0, -0.27, 0.04)
+	gun.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
 	att.add_child(gun)
 
 	var slide := MeshInstance3D.new()
@@ -130,15 +145,49 @@ func _attach_pistol() -> void:
 	muzzle_mesh.visible = false
 	gun.add_child(muzzle_mesh)
 
+func set_seated_in_vehicle(seated: bool) -> void:
+	in_vehicle = seated
+	var col := get_node_or_null("Col") as CollisionShape3D
+	if col:
+		col.disabled = seated
+
+func start_vehicle_exit(target_exit: Vector3, world_parent: Node) -> void:
+	var g_pos := global_position
+	var g_rot := global_rotation
+	if get_parent() != world_parent:
+		get_parent().remove_child(self)
+		world_parent.add_child(self)
+	global_position = g_pos
+	global_rotation = g_rot
+	in_vehicle = false
+	_exiting_vehicle = true
+	_exit_t = 0.0
+	_exit_start = g_pos
+	_exit_end = target_exit
+	_exit_end.y = 0.0
+
 func take_damage(amount: float, _hit_pos: Vector3, from_player: bool = true) -> void:
-	if is_dead:
+	if is_dead or in_vehicle:
 		return
 	hp -= amount
 	_stagger_t = 0.22
+	var away := global_position - _hit_pos
+	away.y = 0.0
+	if away.length() < 0.05:
+		away = Vector3(0, 0, 1)
+	away = away.normalized()
 	if hp <= 0.0:
 		is_dead = true
 		has_los = false
-		velocity = Vector3.ZERO
+		_exiting_vehicle = false
+		velocity = away * randf_range(3.5, 5.5) + Vector3(0, 1.7, 0)
+		_rag_pitch = -PI * 0.47 if randf() < 0.7 else PI * 0.47
+		_rag_roll = randf_range(-0.42, 0.42)
+		_rag_arm_l = randf_range(-2.1, -0.7)
+		_rag_arm_r = randf_range(-2.2, -0.6)
+		_rag_knee_l = randf_range(0.35, 1.15)
+		_rag_knee_r = randf_range(0.45, 1.30)
+		_rag_head = randf_range(-0.55, 0.55)
 		for c in get_children():
 			if c is CollisionShape3D:
 				c.disabled = true
@@ -224,10 +273,62 @@ func _physics_process(delta: float) -> void:
 			if muzzle_mesh: muzzle_mesh.visible = false
 
 	if is_dead:
-		_death_t = minf(1.0, _death_t + delta * 4.0)
+		_death_t = minf(1.0, _death_t + delta * 5.0)
+		if not is_on_floor():
+			velocity.y -= GRAVITY * delta
+		else:
+			velocity.y = 0.0
+		velocity.x = move_toward(velocity.x, 0.0, 9.0 * delta)
+		velocity.z = move_toward(velocity.z, 0.0, 9.0 * delta)
+		move_and_slide()
 		if model_root:
-			model_root.rotation.x = lerpf(0.0, -PI * 0.48, _death_t)
+			model_root.rotation.x = lerpf(0.0, _rag_pitch, _death_t)
+			model_root.rotation.z = lerpf(0.0, _rag_roll, _death_t)
 			model_root.position.y = lerpf(0.0, 0.14, _death_t)
+		var rw := clampf(delta * 14.0, 0.0, 1.0)
+		_set_bone("L_Thigh", Vector3(-0.25, 0.0, 0.18), rw)
+		_set_bone("R_Thigh", Vector3(0.28, 0.0, -0.18), rw)
+		_set_bone("L_Calf", Vector3(_rag_knee_l, 0.0, 0.0), rw)
+		_set_bone("R_Calf", Vector3(_rag_knee_r, 0.0, 0.0), rw)
+		_set_bone("L_UpperArm", Vector3(_rag_arm_l, 0.0, 0.55), rw)
+		_set_bone("R_UpperArm", Vector3(_rag_arm_r, 0.0, -0.55), rw)
+		_set_bone("L_Forearm", Vector3(-0.65, 0.0, 0.0), rw)
+		_set_bone("R_Forearm", Vector3(-0.55, 0.0, 0.0), rw)
+		_set_bone("Head", Vector3(0.25, _rag_head, 0.22), rw)
+		return
+
+	if in_vehicle:
+		var sw := clampf(delta * 15.0, 0.0, 1.0)
+		_set_bone("L_Thigh", Vector3(-1.42, 0.0, 0.0), sw)
+		_set_bone("R_Thigh", Vector3(-1.42, 0.0, 0.0), sw)
+		_set_bone("L_Calf", Vector3(1.42, 0.0, 0.0), sw)
+		_set_bone("R_Calf", Vector3(1.42, 0.0, 0.0), sw)
+		_set_bone("L_UpperArm", Vector3(-0.95, 0.0, 0.15), sw)
+		_set_bone("R_UpperArm", Vector3(-0.95, 0.0, -0.15), sw)
+		_set_bone("L_Forearm", Vector3(-0.45, 0.0, 0.0), sw)
+		_set_bone("R_Forearm", Vector3(-0.45, 0.0, 0.0), sw)
+		return
+
+	if _exiting_vehicle:
+		_exit_t = minf(1.0, _exit_t + delta / 0.65)
+		global_position = _exit_start.lerp(_exit_end, _exit_t)
+		var side_dir := (_exit_end - _exit_start)
+		side_dir.y = 0.0
+		if side_dir.length() > 0.05:
+			rotation.y = lerp_angle(rotation.y, atan2(side_dir.x, side_dir.z), delta * 10.0)
+		var sw := clampf(delta * 12.0, 0.0, 1.0)
+		var sit_fade := 1.0 - _exit_t
+		_set_bone("L_Thigh", Vector3(-1.35 * sit_fade - sin(_exit_t * PI) * 0.45, 0.0, 0.0), sw)
+		_set_bone("R_Thigh", Vector3(-1.35 * sit_fade + sin(_exit_t * PI) * 0.45, 0.0, 0.0), sw)
+		_set_bone("L_Calf", Vector3(1.35 * sit_fade + 0.35 * _exit_t, 0.0, 0.0), sw)
+		_set_bone("R_Calf", Vector3(1.35 * sit_fade + 0.35 * _exit_t, 0.0, 0.0), sw)
+		_set_bone("R_UpperArm", Vector3(-1.1 * _exit_t, 0.0, -0.1), sw)
+		_set_bone("L_UpperArm", Vector3(-0.8 * _exit_t, 0.0, 0.1), sw)
+		if _exit_t >= 1.0:
+			_exiting_vehicle = false
+			var col := get_node_or_null("Col") as CollisionShape3D
+			if col:
+				col.disabled = false
 		return
 
 	if not is_on_floor():
@@ -247,7 +348,7 @@ func _physics_process(delta: float) -> void:
 	var moving := false
 	var aim_mode := false
 
-	if target_player and target_player.hp > 0.0:
+	if not stand_down and target_player and target_player.hp > 0.0:
 		var to_p := target_player.global_position - global_position
 		to_p.y = 0.0
 		var dist := to_p.length()
@@ -289,31 +390,44 @@ func _physics_process(delta: float) -> void:
 func _animate_cop(delta: float, moving: bool, aim_mode: bool) -> void:
 	if skel == null:
 		return
-	var w := clampf(delta * 12.0, 0.0, 1.0)
+	var w := clampf(delta * 14.0, 0.0, 1.0)
+	var spd_ratio := clampf(Vector2(velocity.x, velocity.z).length() / CHASE_SPEED, 0.0, 1.0)
 	if moving:
-		_walk_phase += delta * (9.0 if not aim_mode else 6.0)
+		_walk_phase += delta * lerpf(6.5, 10.5, spd_ratio)
 	else:
 		_walk_phase = lerp(_walk_phase, round(_walk_phase / PI) * PI, delta * 8.0)
 
 	var sw := sin(_walk_phase) if moving else 0.0
-	var leg_amp := 0.48 if not aim_mode else 0.25
+	var cw := cos(_walk_phase) if moving else 0.0
+	var leg_amp := lerpf(0.32, 0.62, spd_ratio) if moving else 0.0
 
-	# Model faces +Z: hip forward swing is -X rotation
-	_set_bone("L_Thigh", Vector3(-sw * leg_amp, 0, 0), w)
-	_set_bone("R_Thigh", Vector3(sw * leg_amp, 0, 0), w)
-	_set_bone("L_Calf", Vector3(maxf(0.0, sw) * 0.65, 0, 0), w)
-	_set_bone("R_Calf", Vector3(maxf(0.0, -sw) * 0.65, 0, 0), w)
+	# Model faces +Z, limbs hang -Y: hip forward swing is -X, knee backward bend is +X
+	var l_hip := -sw * leg_amp
+	var r_hip := sw * leg_amp
+	var l_knee := (maxf(0.0, sw + 0.15 * absf(cw)) * lerpf(0.55, 0.95, spd_ratio)) if moving else 0.05
+	var r_knee := (maxf(0.0, -sw + 0.15 * absf(cw)) * lerpf(0.55, 0.95, spd_ratio)) if moving else 0.05
+	_set_bone("L_Thigh", Vector3(l_hip, 0, 0), w)
+	_set_bone("R_Thigh", Vector3(r_hip, 0, 0), w)
+	_set_bone("L_Calf", Vector3(l_knee, 0, 0), w)
+	_set_bone("R_Calf", Vector3(r_knee, 0, 0), w)
+	_set_bone("L_Foot", Vector3(-l_hip * 0.3 - l_knee * 0.25, 0, 0), w)
+	_set_bone("R_Foot", Vector3(-r_hip * 0.3 - r_knee * 0.25, 0, 0), w)
 
-	_set_bone("Spine", Vector3(-0.22 if _stagger_t > 0.0 else (0.06 if moving else 0.0), 0, 0), w)
+	var bob := absf(sw) * 0.035 if moving else 0.0
+	_set_bone("Pelvis", Vector3(0, 0, sw * 0.04 if moving else 0.0), w)
+	_set_bone("Spine", Vector3(-0.22 if _stagger_t > 0.0 else (0.10 + bob if moving else 0.0), 0, 0), w)
+	_set_bone("Chest", Vector3(0.04 if aim_mode else 0.0, 0, 0), w)
 
 	if aim_mode or has_los:
 		# Two-handed GTA 5 police pistol aim toward +Z
-		_set_bone("R_UpperArm", Vector3(-1.32, 0.12, 0.08), w)
-		_set_bone("R_Forearm", Vector3(-0.22, 0.0, 0.0), w)
-		_set_bone("L_UpperArm", Vector3(-1.24, -0.25, -0.15), w)
-		_set_bone("L_Forearm", Vector3(-0.35, 0.0, 0.0), w)
+		_set_bone("R_UpperArm", Vector3(-1.42, -0.10, -0.08), w)
+		_set_bone("R_Forearm", Vector3(-0.12, 0.0, 0.0), w)
+		_set_bone("L_UpperArm", Vector3(-1.35, 0.28, 0.14), w)
+		_set_bone("L_Forearm", Vector3(-0.32, 0.0, 0.0), w)
 	else:
-		_set_bone("R_UpperArm", Vector3(sw * 0.42, 0, 0.10), w)
-		_set_bone("L_UpperArm", Vector3(-sw * 0.42, 0, -0.10), w)
+		_set_bone("R_UpperArm", Vector3(sw * 0.55, 0, -0.08), w)
+		_set_bone("R_Forearm", Vector3(-0.35 - maxf(0.0, -sw) * 0.35, 0, 0), w)
+		_set_bone("L_UpperArm", Vector3(-sw * 0.55, 0, 0.08), w)
+		_set_bone("L_Forearm", Vector3(-0.35 - maxf(0.0, sw) * 0.35, 0, 0), w)
 		_set_bone("R_Forearm", Vector3(-0.35, 0, 0), w)
 		_set_bone("L_Forearm", Vector3(-0.35, 0, 0), w)

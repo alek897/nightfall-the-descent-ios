@@ -16,6 +16,13 @@ var _speed := 1.45
 var body_pivot: Node3D
 var bones: Dictionary = {}
 var _threat_pos := Vector3.ZERO
+var _rag_roll := 0.0
+var _rag_pitch := -1.50
+var _rag_arm_l := 0.0
+var _rag_arm_r := 0.0
+var _rag_knee_l := 0.5
+var _rag_knee_r := 0.9
+var _rag_head := 0.0
 
 const GRAVITY := 18.0
 
@@ -123,9 +130,21 @@ func take_damage(amount: float, _hit_pos: Vector3, from_player: bool = true) -> 
 		return
 	hp -= amount
 	_hit_flash = 0.20
+	var away := global_position - _hit_pos
+	away.y = 0.0
+	if away.length() < 0.05:
+		away = Vector3(0, 0, 1)
+	away = away.normalized()
 	if hp <= 0.0:
 		is_dead = true
-		velocity = Vector3.ZERO
+		velocity = away * randf_range(3.2, 5.2) + Vector3(0, 1.8, 0)
+		_rag_roll = randf_range(-0.45, 0.45)
+		_rag_pitch = -PI * 0.47 if randf() < 0.7 else PI * 0.47
+		_rag_arm_l = randf_range(-2.3, -0.8)
+		_rag_arm_r = randf_range(-2.4, -0.6)
+		_rag_knee_l = randf_range(0.35, 1.15)
+		_rag_knee_r = randf_range(0.45, 1.30)
+		_rag_head = randf_range(-0.55, 0.55)
 		for c in get_children():
 			if c is CollisionShape3D:
 				c.disabled = true
@@ -135,9 +154,28 @@ func take_damage(amount: float, _hit_pos: Vector3, from_player: bool = true) -> 
 
 func _physics_process(delta: float) -> void:
 	if is_dead:
-		_death_t = minf(1.0, _death_t + delta * 4.5)
-		body_pivot.rotation.x = lerpf(0.0, -PI * 0.48, _death_t)
-		body_pivot.position.y = lerpf(0.0, 0.14, _death_t)
+		_death_t = minf(1.0, _death_t + delta * 5.2)
+		if not is_on_floor():
+			velocity.y -= GRAVITY * delta
+		else:
+			velocity.y = 0.0
+		velocity.x = move_toward(velocity.x, 0.0, 9.0 * delta)
+		velocity.z = move_toward(velocity.z, 0.0, 9.0 * delta)
+		move_and_slide()
+		body_pivot.rotation.x = lerpf(0.0, _rag_pitch, _death_t)
+		body_pivot.rotation.z = lerpf(0.0, _rag_roll, _death_t)
+		body_pivot.position.y = lerpf(0.0, 0.15, _death_t)
+		if bones.has("l_leg"):
+			var w := clampf(delta * 14.0, 0.0, 1.0)
+			bones["l_leg"].rotation.x = lerpf(bones["l_leg"].rotation.x, -0.25, w)
+			bones["r_leg"].rotation.x = lerpf(bones["r_leg"].rotation.x, 0.30, w)
+			bones["l_leg_calf"].rotation.x = lerpf(bones["l_leg_calf"].rotation.x, _rag_knee_l, w)
+			bones["r_leg_calf"].rotation.x = lerpf(bones["r_leg_calf"].rotation.x, _rag_knee_r, w)
+			bones["l_arm"].rotation.x = lerpf(bones["l_arm"].rotation.x, _rag_arm_l, w)
+			bones["r_arm"].rotation.x = lerpf(bones["r_arm"].rotation.x, _rag_arm_r, w)
+			bones["l_arm"].rotation.z = lerpf(bones["l_arm"].rotation.z, 0.55, w)
+			bones["r_arm"].rotation.z = lerpf(bones["r_arm"].rotation.z, -0.55, w)
+			bones["head"].rotation.y = lerpf(bones["head"].rotation.y, _rag_head, w)
 		return
 
 	if not is_on_floor():

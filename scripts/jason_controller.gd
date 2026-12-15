@@ -178,9 +178,9 @@ func _attach_sg553() -> void:
 	if r_scene:
 		rifle_node = r_scene.instantiate()
 		# Scaled to realistic ~0.82m rifle inside 2.77x jason_root
-		rifle_node.scale = Vector3.ONE * 0.030
-		rifle_node.position = Vector3(0.055, 0.012, 0.015)
-		rifle_node.rotation_degrees = Vector3(-8.0, 90.0, -6.0)
+		rifle_node.scale = Vector3.ONE * 0.095
+		rifle_node.position = Vector3(0.06, 0.02, 0.02)
+		rifle_node.rotation_degrees = Vector3(-6.0, 90.0, 0.0)
 		rifle_node.visible = false
 		rifle_attach.add_child(rifle_node)
 
@@ -445,6 +445,9 @@ func respawn_player(pos: Vector3) -> void:
 	hp = max_hp
 	global_position = pos
 	velocity = Vector3.ZERO
+	if model_pivot:
+		model_pivot.rotation = Vector3.ZERO
+		model_pivot.position = Vector3.ZERO
 	emit_signal("health_changed", hp, max_hp)
 
 func set_door_portal(pos: Vector3, lbl: String, scene_path: String) -> void:
@@ -583,6 +586,28 @@ func _physics_process(delta: float) -> void:
 			Input.get_action_strength("ui_down") - Input.get_action_strength("ui_up")
 		)
 
+	if _wasted:
+		if not is_on_floor():
+			velocity.y -= GRAVITY * delta
+		else:
+			velocity.y = 0.0
+		velocity.x = move_toward(velocity.x, 0.0, 6.0 * delta)
+		velocity.z = move_toward(velocity.z, 0.0, 6.0 * delta)
+		move_and_slide()
+		if model_pivot:
+			model_pivot.rotation.x = lerp(model_pivot.rotation.x, -PI * 0.48, delta * 9.0)
+			model_pivot.rotation.z = lerp(model_pivot.rotation.z, 0.24, delta * 7.0)
+			model_pivot.position.y = lerp(model_pivot.position.y, 0.12, delta * 9.0)
+		var rw := clampf(delta * 12.0, 0.0, 1.0)
+		_set_bone("ValveBiped.Bip01_L_Thigh_3", Vector3(0.0, 0.0, -0.25), rw)
+		_set_bone("ValveBiped.Bip01_R_Thigh_7", Vector3(0.0, 0.0, 0.25), rw)
+		_set_bone("ValveBiped.Bip01_L_Calf_2", Vector3(0.0, 0.0, 0.75), rw)
+		_set_bone("ValveBiped.Bip01_R_Calf_6", Vector3(0.0, 0.0, 0.95), rw)
+		_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.65, -1.35), rw)
+		_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.65, -1.25), rw)
+		_set_bone("ValveBiped.Bip01_Head1_29", Vector3(0.32, 0.0, -0.35), rw)
+		return
+
 	if cutscene_lock:
 		cur_speed = Vector2(velocity.x, velocity.z).length()
 		_animate_jason(delta)
@@ -663,10 +688,10 @@ func _update_gta_camera(delta: float) -> void:
 	cam_pivot.rotation = Vector3(pitch, yaw, 0.0)
 
 	var aim_cam := is_aiming or is_firing
-	var target_y := 0.96 if is_sitting else (1.16 if is_crouching else (1.62 if aim_cam else 1.56))
-	var desired_len := 1.55 if aim_cam else (2.20 if is_sitting else (2.75 if cur_speed < 0.2 else (2.95 if cur_speed < 2.2 else 3.25)))
-	var desired_x := 0.58 if aim_cam else 0.46
-	var desired_fov := 45.0 if aim_cam else 58.0
+	var target_y := 0.96 if is_sitting else (1.16 if is_crouching else (1.64 if aim_cam else 1.56))
+	var desired_len := 2.15 if aim_cam else (2.20 if is_sitting else (2.85 if cur_speed < 0.2 else (3.05 if cur_speed < 2.2 else 3.35)))
+	var desired_x := 0.88 if aim_cam else 0.56
+	var desired_fov := 50.0 if aim_cam else 58.0
 
 	if _intro_timer > 0.0:
 		cam_pivot.position.y = lerp(cam_pivot.position.y, target_y, delta * 3.2)
@@ -839,10 +864,10 @@ func _animate_jason(delta: float) -> void:
 			_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -0.75 - 0.45 * r_dip), w)
 		elif is_aiming or is_firing:
 			var rec := _recoil_kick * 0.14
-			_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.42, -1.18 - rec), 0.38)
-			_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -0.58 + rec), 0.38)
-			_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.25, -1.15 - rec), 0.38)
-			_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -0.72), 0.38)
+			_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.35, -1.25 - rec), 0.42)
+			_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -0.45 + rec), 0.42)
+			_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.28, -1.20 - rec), 0.42)
+			_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -0.68), 0.42)
 		else:
 			# Relaxed Two-Handed Carry across chest/hip
 			var bob := sw * 0.06 if moving else 0.0

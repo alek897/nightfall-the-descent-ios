@@ -15,6 +15,8 @@ var blue_light: OmniLight3D = null
 var red_beacon: MeshInstance3D = null
 var blue_beacon: MeshInstance3D = null
 var siren_audio: AudioStreamPlayer3D = null
+var _cabin_cops: Array = []
+var _siren_active := true
 
 func _ready() -> void:
 	add_to_group("police_cars")
@@ -37,6 +39,7 @@ func _ready() -> void:
 	add_child(sb)
 
 	_setup_lightbar_and_siren()
+	_spawn_cabin_cops()
 
 func _setup_lightbar_and_siren() -> void:
 	red_light = OmniLight3D.new()
@@ -80,12 +83,18 @@ func _make_beacon(pos: Vector3, col: Color) -> MeshInstance3D:
 	return mi
 
 func _process(delta: float) -> void:
-	_siren_t += delta * 9.0
-	var red_on := sin(_siren_t) > 0.0
-	if red_light: red_light.light_energy = 4.2 if red_on else 0.1
-	if blue_light: blue_light.light_energy = 0.1 if red_on else 4.2
-	if red_beacon: red_beacon.visible = red_on
-	if blue_beacon: blue_beacon.visible = not red_on
+	if _siren_active:
+		_siren_t += delta * 9.0
+		var red_on := sin(_siren_t) > 0.0
+		if red_light: red_light.light_energy = 4.2 if red_on else 0.1
+		if blue_light: blue_light.light_energy = 0.1 if red_on else 4.2
+		if red_beacon: red_beacon.visible = red_on
+		if blue_beacon: blue_beacon.visible = not red_on
+	else:
+		if red_light: red_light.light_energy = 0.0
+		if blue_light: blue_light.light_energy = 0.0
+		if red_beacon: red_beacon.visible = false
+		if blue_beacon: blue_beacon.visible = false
 
 	if _arrived:
 		return
@@ -104,19 +113,32 @@ func _process(delta: float) -> void:
 	var cur_spd := lerpf(3.0, _speed, clampf(dist / 8.0, 0.0, 1.0))
 	global_position += dir * cur_spd * delta
 
-func _deploy_cops() -> void:
-	if _deployed:
-		return
-	_deployed = true
-	var spawned: Array = []
-	var right_vec := global_transform.basis.x.normalized()
-	var offsets := [right_vec * 1.65, -right_vec * 1.65]
+func _spawn_cabin_cops() -> void:
+	var seat_offsets := [Vector3(-0.36, 0.22, 0.12), Vector3(0.36, 0.22, 0.12)]
 	for i in range(2):
 		var cop := PoliceOfficer.new()
 		cop.is_female = (i == 1)
 		cop.target_player = target_player
-		get_parent().add_child(cop)
-		cop.global_position = global_position + offsets[i]
-		cop.global_position.y = 0.0
-		spawned.append(cop)
-	emit_signal("arrived_and_deployed", self, spawned)
+		add_child(cop)
+		cop.position = seat_offsets[i]
+		cop.rotation = Vector3.ZERO
+		cop.set_seated_in_vehicle(true)
+		_cabin_cops.append(cop)
+
+func turn_off_siren() -> void:
+	_siren_active = false
+	if siren_audio and siren_audio.playing:
+		siren_audio.stop()
+
+func _deploy_cops() -> void:
+	if _deployed:
+		return
+	_deployed = true
+	var right_vec := global_transform.basis.x.normalized()
+	var offsets := [-right_vec * 1.60, right_vec * 1.60]
+	for i in range(_cabin_cops.size()):
+		var cop: PoliceOfficer = _cabin_cops[i]
+		if is_instance_valid(cop):
+			cop.target_player = target_player
+			cop.start_vehicle_exit(global_position + offsets[i % 2], get_parent())
+	emit_signal("arrived_and_deployed", self, _cabin_cops)

@@ -13,6 +13,7 @@ var is_dead: bool = false
 var mag_ammo: int = 30
 var reserve_ammo: int = 90
 var is_reloading: bool = false
+var is_equipping: bool = false
 var is_firing: bool = false
 var is_scoped: bool = false
 var is_crouching: bool = false
@@ -25,6 +26,7 @@ var _yaw: float = 0.0
 
 var cam: Camera3D
 var vm_anchor: Node3D
+var left_arm_node: Node3D
 var muzzle_light: OmniLight3D
 var muzzle_flash: MeshInstance3D
 var col_shape: CollisionShape3D
@@ -34,8 +36,8 @@ const WALK_SPEED: float = 5.4
 const CROUCH_SPEED: float = 2.9
 const JUMP_VEL: float = 5.2
 const GRAVITY: float = 16.0
-const VM_BASE_POS: Vector3 = Vector3(0.23, -0.21, -0.44)
-const VM_SCOPE_POS: Vector3 = Vector3(0.08, -0.15, -0.34)
+const VM_BASE_POS: Vector3 = Vector3(0.22, -0.20, -0.42)
+const VM_SCOPE_POS: Vector3 = Vector3(0.07, -0.145, -0.32)
 
 func _ready() -> void:
 	collision_layer = 2
@@ -52,19 +54,21 @@ func _ready() -> void:
 
 	cam = Camera3D.new()
 	cam.position = Vector3(0, 1.60, 0)
-	cam.fov = 70.0
+	cam.fov = 72.0
 	cam.near = 0.03
 	add_child(cam)
 
 	vm_anchor = Node3D.new()
 	vm_anchor.position = VM_BASE_POS
-	vm_anchor.rotation_degrees = Vector3(2.0, 5.0, -2.0)
+	vm_anchor.rotation_degrees = Vector3(2.0, 5.5, -2.5)
 	cam.add_child(vm_anchor)
 
 	var m4_res: PackedScene = load("res://assets/models/weapons/m4_gucci.glb") as PackedScene
 	if m4_res:
 		var m4 := m4_res.instantiate()
 		vm_anchor.add_child(m4)
+
+	_build_fpv_hands()
 
 	muzzle_light = OmniLight3D.new()
 	muzzle_light.position = Vector3(0, 0.03, -0.58)
@@ -75,16 +79,60 @@ func _ready() -> void:
 
 	muzzle_flash = MeshInstance3D.new()
 	var sph := SphereMesh.new()
-	sph.radius = 0.045
-	sph.height = 0.09
+	sph.radius = 0.055
+	sph.height = 0.11
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(1.0, 0.85, 0.35)
+	mat.albedo_color = Color(1.0, 0.86, 0.32)
 	sph.material = mat
 	muzzle_flash.mesh = sph
 	muzzle_flash.position = Vector3(0, 0.03, -0.58)
 	muzzle_flash.visible = false
 	vm_anchor.add_child(muzzle_flash)
+	_play_equip_anim()
+
+func _build_fpv_hands() -> void:
+	var glove_mat := StandardMaterial3D.new()
+	glove_mat.albedo_color = Color(0.14, 0.14, 0.16)
+	glove_mat.roughness = 0.78
+
+	var sleeve_mat := StandardMaterial3D.new()
+	sleeve_mat.albedo_color = Color(0.16, 0.22, 0.34) if team == "CT" else Color(0.28, 0.18, 0.14)
+	sleeve_mat.roughness = 0.85
+
+	# Left gloved hand + forearm cradling the M4 handguard (like Standoff 2 video)
+	left_arm_node = Node3D.new()
+	left_arm_node.position = Vector3(-0.04, -0.04, -0.18)
+	vm_anchor.add_child(left_arm_node)
+
+	var l_glove := MeshInstance3D.new()
+	var g_box := BoxMesh.new()
+	g_box.size = Vector3(0.075, 0.065, 0.11)
+	g_box.material = glove_mat
+	l_glove.mesh = g_box
+	l_glove.position = Vector3(0.0, 0.015, -0.02)
+	l_glove.rotation_degrees = Vector3(12, 18, -14)
+	left_arm_node.add_child(l_glove)
+
+	var l_sleeve := MeshInstance3D.new()
+	var s_cyl := CylinderMesh.new()
+	s_cyl.top_radius = 0.045
+	s_cyl.bottom_radius = 0.056
+	s_cyl.height = 0.34
+	s_cyl.material = sleeve_mat
+	l_sleeve.mesh = s_cyl
+	l_sleeve.position = Vector3(-0.11, -0.11, 0.12)
+	l_sleeve.rotation_degrees = Vector3(68, -28, 12)
+	left_arm_node.add_child(l_sleeve)
+
+	# Right gloved hand on pistol grip
+	var r_glove := MeshInstance3D.new()
+	var rg_box := BoxMesh.new()
+	rg_box.size = Vector3(0.065, 0.075, 0.085)
+	rg_box.material = glove_mat
+	r_glove.mesh = rg_box
+	r_glove.position = Vector3(0.01, -0.06, 0.14)
+	vm_anchor.add_child(r_glove)
 
 func bind_hud(h: HudSO2) -> void:
 	hud = h
@@ -96,6 +144,33 @@ func bind_hud(h: HudSO2) -> void:
 	hud.update_vitals(hp, armor)
 	hud.update_ammo(mag_ammo, reserve_ammo, is_reloading)
 
+func _play_equip_anim() -> void:
+	if is_equipping:
+		return
+	is_equipping = true
+	vm_anchor.position = VM_BASE_POS + Vector3(0.06, -0.24, 0.14)
+	vm_anchor.rotation_degrees = Vector3(-24.0, 28.0, 22.0)
+	left_arm_node.position = Vector3(-0.08, -0.14, 0.02)
+
+	var tw := create_tween()
+	# Lift M4 up into view
+	tw.set_parallel(true)
+	tw.tween_property(vm_anchor, "position", VM_BASE_POS + Vector3(-0.01, 0.01, -0.02), 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(vm_anchor, "rotation_degrees", Vector3(6.0, 12.0, -10.0), 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(left_arm_node, "position", Vector3(-0.02, 0.03, -0.04), 0.24)
+	# Pull charging handle / bolt rack
+	tw.chain().set_parallel(true)
+	tw.tween_property(left_arm_node, "position", Vector3(-0.02, 0.03, 0.07), 0.16)
+	tw.tween_property(vm_anchor, "position", VM_BASE_POS + Vector3(0.0, -0.01, 0.03), 0.16)
+	# Snap back into Standoff 2 ready stance
+	tw.chain().set_parallel(true)
+	tw.tween_property(left_arm_node, "position", Vector3(-0.04, -0.04, -0.18), 0.16)
+	tw.tween_property(vm_anchor, "position", VM_BASE_POS, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(vm_anchor, "rotation_degrees", Vector3(2.0, 5.5, -2.5), 0.18)
+	tw.chain().tween_callback(func():
+		is_equipping = false
+	)
+
 func _try_jump() -> void:
 	if not is_dead and is_on_floor():
 		velocity.y = JUMP_VEL
@@ -106,11 +181,14 @@ func _start_reload() -> void:
 	is_reloading = true
 	if hud:
 		hud.update_ammo(mag_ammo, reserve_ammo, true)
-	var tw := create_tween()
-	tw.tween_property(vm_anchor, "rotation_degrees:x", -26.0, 0.25)
-	tw.tween_interval(1.1)
-	tw.tween_property(vm_anchor, "rotation_degrees:x", 2.0, 0.25)
-	tw.tween_callback(func():
+	# Standoff 2 reload animation: tilt rifle up-left & drop left hand to mag
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(vm_anchor, "rotation_degrees", Vector3(18.0, 26.0, -28.0), 0.24)
+	tw.tween_property(left_arm_node, "position", Vector3(-0.08, -0.22, -0.04), 0.30)
+	tw.chain().tween_interval(0.75)
+	tw.chain().tween_property(left_arm_node, "position", Vector3(-0.04, -0.04, -0.18), 0.24)
+	tw.parallel().tween_property(vm_anchor, "rotation_degrees", Vector3(2.0, 5.5, -2.5), 0.26)
+	tw.chain().tween_callback(func():
 		var need: int = 30 - mag_ammo
 		var take: int = mini(need, reserve_ammo)
 		mag_ammo += take
@@ -118,6 +196,7 @@ func _start_reload() -> void:
 		is_reloading = false
 		if hud:
 			hud.update_ammo(mag_ammo, reserve_ammo, false)
+	_play_equip_anim()
 	)
 
 func _physics_process(delta: float) -> void:
@@ -140,7 +219,7 @@ func _physics_process(delta: float) -> void:
 	cap.height = lerpf(cap.height, 1.18 if is_crouching else 1.76, delta * 12.0)
 	col_shape.position.y = cap.height * 0.5
 
-	var target_fov: float = 44.0 if is_scoped else 70.0
+	var target_fov: float = 45.0 if is_scoped else 72.0
 	cam.fov = lerpf(cam.fov, target_fov, delta * 14.0)
 
 	# Movement
@@ -157,20 +236,23 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 
 	# Viewmodel bob & recoil recovery
-	_recoil_pitch = lerpf(_recoil_pitch, 0.0, delta * 10.0)
+	_recoil_pitch = lerpf(_recoil_pitch, 0.0, delta * 11.0)
 	cam.rotation.x = _pitch + _recoil_pitch
+	if not is_reloading and not is_equipping:
+		vm_anchor.rotation_degrees = vm_anchor.rotation_degrees.lerp(Vector3(2.0, 5.5, -2.5), delta * 14.0)
 	var horiz_spd: float = Vector2(velocity.x, velocity.z).length()
 	if is_on_floor() and horiz_spd > 0.3:
-		_bob_t += delta * (9.0 if not is_crouching else 6.0)
+		_bob_t += delta * (9.5 if not is_crouching else 6.0)
 	var target_vm: Vector3 = VM_SCOPE_POS if is_scoped else VM_BASE_POS
 	target_vm.x += sin(_bob_t) * 0.008 * minf(horiz_spd / WALK_SPEED, 1.0)
 	target_vm.y += absf(cos(_bob_t)) * 0.009 * minf(horiz_spd / WALK_SPEED, 1.0)
-	vm_anchor.position = vm_anchor.position.lerp(target_vm, delta * 14.0)
+	if not is_equipping:
+		vm_anchor.position = vm_anchor.position.lerp(target_vm, delta * 15.0)
 
 	# Firing
 	if _fire_cd > 0.0:
 		_fire_cd -= delta
-	if is_firing and _fire_cd <= 0.0 and not is_reloading:
+	if is_firing and _fire_cd <= 0.0 and not is_reloading and not is_equipping:
 		_fire_shot()
 
 func _fire_shot() -> void:
@@ -178,16 +260,19 @@ func _fire_shot() -> void:
 		_start_reload()
 		return
 	mag_ammo -= 1
-	_fire_cd = 0.105
+	_fire_cd = 0.102
 	if hud:
 		hud.update_ammo(mag_ammo, reserve_ammo, false)
+		hud.pulse_crosshair()
 
-	# Recoil & flash
+	# Snappy Standoff 2 recoil & muzzle flash
 	_recoil_pitch = minf(_recoil_pitch + 0.022, 0.18)
-	vm_anchor.position.z += 0.032
-	muzzle_light.light_energy = 2.4
+	vm_anchor.position.z += 0.042
+	vm_anchor.rotation_degrees.x += 2.6
+	vm_anchor.rotation_degrees.z += randf_range(-1.4, 1.4)
+	muzzle_light.light_energy = 2.6
 	muzzle_flash.visible = true
-	get_tree().create_timer(0.045).timeout.connect(func():
+	get_tree().create_timer(0.042).timeout.connect(func():
 		if is_instance_valid(muzzle_light): muzzle_light.light_energy = 0.0
 		if is_instance_valid(muzzle_flash): muzzle_flash.visible = false
 	)
@@ -196,7 +281,7 @@ func _fire_shot() -> void:
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
 	var origin: Vector3 = cam.global_position
 	var forward: Vector3 = -cam.global_transform.basis.z
-	var spread: float = 0.004 if is_scoped else 0.014
+	var spread: float = 0.004 if is_scoped else 0.013
 	var dir: Vector3 = (forward + Vector3(randf_range(-spread, spread), randf_range(-spread, spread), 0)).normalized()
 	var query := PhysicsRayQueryParameters3D.create(origin, origin + dir * 120.0, 1 | 4, [get_rid()])
 	var hit: Dictionary = space.intersect_ray(query)
@@ -211,6 +296,8 @@ func _fire_shot() -> void:
 				var dmg: int = 102 if is_hs else 34
 				var killed: bool = bot.take_damage(dmg, player_name, team, is_hs)
 				if killed:
+					if hud:
+						hud.show_kill_badge(is_hs)
 					kill_scored.emit(bot.bot_name, bot.team, is_hs)
 	_spawn_tracer(vm_anchor.global_position - cam.global_transform.basis.z * 0.4, end_pos)
 

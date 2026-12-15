@@ -27,12 +27,56 @@ var _armor_label: Label
 var _ct_score_lbl: Label
 var _t_score_lbl: Label
 var _timer_lbl: Label
+var _fps_lbl: Label
 var _killfeed_box: VBoxContainer
 var _crosshair_tex: TextureRect
+var _crosshair_spread: float = 1.0
 var _damage_flash: ColorRect
 var _respawn_panel: PanelContainer
 var _respawn_lbl: Label
 var _pause_panel: PanelContainer
+var _kill_badge_lbl: Label
+var _minimap: SO2Minimap
+
+class SO2Minimap extends Control:
+	var player_pos: Vector3 = Vector3.ZERO
+	var player_yaw: float = 0.0
+	var player_team: String = "CT"
+	var radar_dots: Array[Dictionary] = [] # {pos: Vector3, team: String}
+
+	func _draw() -> void:
+		var c: Vector2 = size * 0.5
+		var r: float = minf(size.x, size.y) * 0.48
+		# Dark circular radar backing
+		draw_circle(c, r, Color(0.08, 0.10, 0.14, 0.76))
+		# Subtle inner rings & cross
+		draw_arc(c, r, 0.0, TAU, 48, Color(0.65, 0.72, 0.82, 0.55), 1.8)
+		draw_arc(c, r * 0.55, 0.0, TAU, 36, Color(0.45, 0.52, 0.62, 0.25), 1.0)
+		# Player FOV cone (pointing up in radar space)
+		var cone := PackedVector2Array([
+			c,
+			c + Vector2(-r * 0.42, -r * 0.82),
+			c + Vector2(r * 0.42, -r * 0.82)
+		])
+		draw_colored_polygon(cone, Color(1.0, 1.0, 1.0, 0.18))
+
+		# World-to-radar transform (rotate by -player_yaw so forward is UP)
+		var scale_m: float = r / 42.0
+		var cy: float = cos(player_yaw)
+		var sy: float = sin(player_yaw)
+		for d in radar_dots:
+			var dp: Vector3 = d["pos"] - player_pos
+			var rx: float = (dp.x * cy - dp.z * sy) * scale_m
+			var ry: float = (dp.x * sy + dp.z * cy) * scale_m
+			var pt := Vector2(rx, ry)
+			if pt.length() > r - 5.0:
+				pt = pt.normalized() * (r - 5.0)
+			var is_ally: bool = d["team"] == player_team
+			var dot_col: Color = Color(0.28, 0.68, 1.0, 0.95) if is_ally else Color(1.0, 0.24, 0.22, 0.95)
+			draw_circle(c + pt, 4.2, dot_col)
+
+		# Center player dot
+		draw_circle(c, 4.6, Color(1.0, 1.0, 1.0, 1.0))
 
 func _ready() -> void:
 	layer = 10
@@ -56,51 +100,110 @@ func _build_ui() -> void:
 	_damage_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_damage_flash)
 
-	# Center crosshair
+	# Center dynamic crosshair
 	_crosshair_tex = TextureRect.new()
 	_crosshair_tex.texture = _tex("res://assets/hud/hud_crosshair.png")
-	_crosshair_tex.custom_minimum_size = Vector2(36, 36)
+	_crosshair_tex.custom_minimum_size = Vector2(34, 34)
+	_crosshair_tex.size = Vector2(34, 34)
+	_crosshair_tex.pivot_offset = Vector2(17, 17)
 	_crosshair_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_crosshair_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_crosshair_tex.modulate = Color(0.25, 1.0, 0.35, 0.92)
 	_crosshair_tex.set_anchors_preset(Control.PRESET_CENTER)
-	_crosshair_tex.position = Vector2(-18, -18)
+	_crosshair_tex.position = Vector2(-17, -17)
 	_crosshair_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_crosshair_tex)
 
-	# Top center score bar (CT | Time | T)
-	var top_bar := HBoxContainer.new()
-	top_bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	top_bar.alignment = BoxContainer.ALIGNMENT_CENTER
-	top_bar.offset_top = 12
-	top_bar.offset_bottom = 52
-	top_bar.add_theme_constant_override("separation", 8)
-	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(top_bar)
-
-	_ct_score_lbl = _make_score_chip("0", Color(0.18, 0.45, 0.85, 0.78))
-	_timer_lbl = _make_score_chip("05:00", Color(0.12, 0.14, 0.18, 0.78))
-	_t_score_lbl = _make_score_chip("0", Color(0.85, 0.52, 0.14, 0.78))
-	top_bar.add_child(_ct_score_lbl)
-	top_bar.add_child(_timer_lbl)
-	top_bar.add_child(_t_score_lbl)
-
-	# Top-right Pause button + Killfeed
-	var pause_btn := _make_icon_btn("res://assets/hud/hud_pause.png", Vector2(46, 46))
-	pause_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	pause_btn.position = Vector2(-64, 12)
-	pause_btn.pressed.connect(_toggle_pause)
-	root.add_child(pause_btn)
-
+	# TOP-LEFT: Killfeed (exact Standoff 2 placement from video!)
 	_killfeed_box = VBoxContainer.new()
-	_killfeed_box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_killfeed_box.position = Vector2(-360, 68)
-	_killfeed_box.custom_minimum_size = Vector2(340, 0)
+	_killfeed_box.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_killfeed_box.position = Vector2(18, 16)
+	_killfeed_box.custom_minimum_size = Vector2(310, 0)
 	_killfeed_box.add_theme_constant_override("separation", 4)
 	_killfeed_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_killfeed_box)
 
-	# Bottom-left Virtual Joystick
+	# TOP-CENTER: Team Avatars + Score + Timer
+	var top_bar := HBoxContainer.new()
+	top_bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	top_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	top_bar.offset_top = 10
+	top_bar.offset_bottom = 52
+	top_bar.add_theme_constant_override("separation", 6)
+	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(top_bar)
+
+	# CT mini avatars
+	for i in range(3):
+		var av := ColorRect.new()
+		av.custom_minimum_size = Vector2(22, 26)
+		av.color = Color(0.24, 0.56, 0.92, 0.85)
+		top_bar.add_child(av)
+
+	var mid_box := VBoxContainer.new()
+	mid_box.add_theme_constant_override("separation", 1)
+	top_bar.add_child(mid_box)
+
+	_timer_lbl = Label.new()
+	_timer_lbl.text = "05:00"
+	_timer_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_timer_lbl.add_theme_font_size_override("font_size", 14)
+	_timer_lbl.add_theme_color_override("font_color", Color(0.95, 0.96, 0.98))
+	mid_box.add_child(_timer_lbl)
+
+	var score_hb := HBoxContainer.new()
+	score_hb.add_theme_constant_override("separation", 6)
+	mid_box.add_child(score_hb)
+
+	_ct_score_lbl = _make_score_chip("0", Color(0.18, 0.45, 0.85, 0.84))
+	_t_score_lbl = _make_score_chip("0", Color(0.85, 0.52, 0.14, 0.84))
+	score_hb.add_child(_ct_score_lbl)
+	score_hb.add_child(_t_score_lbl)
+
+	# T mini avatars
+	for i in range(3):
+		var av_t := ColorRect.new()
+		av_t.custom_minimum_size = Vector2(22, 26)
+		av_t.color = Color(0.92, 0.56, 0.18, 0.85)
+		top_bar.add_child(av_t)
+
+	# TOP-RIGHT: Circular Minimap + Pause/Chat/Mic/Scoreboard + Secondary Pistol Slot
+	_minimap = SO2Minimap.new()
+	_minimap.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_minimap.position = Vector2(-188, 12)
+	_minimap.custom_minimum_size = Vector2(124, 124)
+	_minimap.size = Vector2(124, 124)
+	_minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_minimap)
+
+	var right_icons := VBoxContainer.new()
+	right_icons.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	right_icons.position = Vector2(-54, 12)
+	right_icons.add_theme_constant_override("separation", 6)
+	root.add_child(right_icons)
+
+	var pause_btn := _make_icon_btn("res://assets/hud/hud_pause.png", Vector2(36, 36))
+	pause_btn.pressed.connect(_toggle_pause)
+	right_icons.add_child(pause_btn)
+
+	var chat_btn := _make_icon_btn("res://assets/hud/hud_chat.png", Vector2(32, 32))
+	right_icons.add_child(chat_btn)
+
+	var sb_btn := _make_icon_btn("res://assets/hud/hud_scoreboard.png", Vector2(32, 32))
+	right_icons.add_child(sb_btn)
+
+	var pistol_tex := TextureRect.new()
+	pistol_tex.texture = _tex("res://assets/hud/slot_secondary_pistol.png")
+	pistol_tex.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	pistol_tex.position = Vector2(-176, 144)
+	pistol_tex.custom_minimum_size = Vector2(128, 42)
+	pistol_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pistol_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	pistol_tex.modulate = Color(1, 1, 1, 0.85)
+	pistol_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(pistol_tex)
+
+	# BOTTOM-LEFT: Virtual Joystick + FPS counter
 	_joy_root = Control.new()
 	_joy_root.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	_joy_root.position = Vector2(54, -220)
@@ -117,101 +220,114 @@ func _build_ui() -> void:
 	_joy_root.add_child(joy_bg)
 
 	_joy_knob = ColorRect.new()
-	_joy_knob.color = Color(0.95, 0.96, 1.0, 0.45)
+	_joy_knob.color = Color(0.95, 0.96, 1.0, 0.48)
 	_joy_knob.custom_minimum_size = Vector2(44, 44)
 	_joy_knob.size = Vector2(44, 44)
 	_joy_knob.position = Vector2(58, 58)
 	_joy_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_joy_root.add_child(_joy_knob)
 
-	# Bottom-center HP & Armor
-	var vitals_box := HBoxContainer.new()
-	vitals_box.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	vitals_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	vitals_box.offset_top = -54
-	vitals_box.offset_bottom = -14
-	vitals_box.add_theme_constant_override("separation", 24)
-	vitals_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(vitals_box)
+	_fps_lbl = Label.new()
+	_fps_lbl.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_fps_lbl.position = Vector2(16, -28)
+	_fps_lbl.text = "FPS 60"
+	_fps_lbl.add_theme_font_size_override("font_size", 13)
+	_fps_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92, 0.72))
+	root.add_child(_fps_lbl)
+
+	# BOTTOM-CENTER: Kill Badge + HP/Armor + Ammo (exact Standoff 2 bottom bar!)
+	_kill_badge_lbl = Label.new()
+	_kill_badge_lbl.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_kill_badge_lbl.offset_top = -92
+	_kill_badge_lbl.offset_bottom = -64
+	_kill_badge_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_kill_badge_lbl.text = ""
+	_kill_badge_lbl.add_theme_font_size_override("font_size", 16)
+	_kill_badge_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.30))
+	_kill_badge_lbl.modulate.a = 0.0
+	root.add_child(_kill_badge_lbl)
+
+	var bottom_bar := HBoxContainer.new()
+	bottom_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	bottom_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	bottom_bar.offset_top = -54
+	bottom_bar.offset_bottom = -14
+	bottom_bar.add_theme_constant_override("separation", 36)
+	bottom_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(bottom_bar)
 
 	_hp_label = Label.new()
 	_hp_label.text = "+ 100"
-	_hp_label.add_theme_font_size_override("font_size", 24)
-	_hp_label.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
-	vitals_box.add_child(_hp_label)
+	_hp_label.add_theme_font_size_override("font_size", 26)
+	_hp_label.add_theme_color_override("font_color", Color(0.42, 0.76, 1.0))
+	bottom_bar.add_child(_hp_label)
 
 	_armor_label = Label.new()
 	_armor_label.text = "🛡 100"
-	_armor_label.add_theme_font_size_override("font_size", 24)
+	_armor_label.add_theme_font_size_override("font_size", 22)
 	_armor_label.add_theme_color_override("font_color", Color(0.75, 0.88, 1.0))
-	vitals_box.add_child(_armor_label)
+	bottom_bar.add_child(_armor_label)
 
-	# Bottom-right Action Buttons (Standoff 2 layout)
-	var fire_main := _make_icon_btn("res://assets/hud/hud_fire_main.png", Vector2(118, 118))
+	_ammo_label = Label.new()
+	_ammo_label.text = "30 | 90"
+	_ammo_label.add_theme_font_size_override("font_size", 26)
+	_ammo_label.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
+	bottom_bar.add_child(_ammo_label)
+
+	# BOTTOM-RIGHT: Standoff 2 buttons + Primary M4 slot
+	var fire_main := _make_icon_btn("res://assets/hud/hud_fire_main.png", Vector2(114, 114))
 	fire_main.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	fire_main.position = Vector2(-285, -185)
+	fire_main.position = Vector2(-280, -182)
 	fire_main.button_down.connect(func(): fire_pressed.emit(true))
 	fire_main.button_up.connect(func(): fire_pressed.emit(false))
 	root.add_child(fire_main)
 
-	var fire_red := _make_icon_btn("res://assets/hud/hud_fire_red.png", Vector2(78, 78))
+	var fire_red := _make_icon_btn("res://assets/hud/hud_fire_red.png", Vector2(76, 76))
 	fire_red.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	fire_red.position = Vector2(-192, -258)
+	fire_red.position = Vector2(-188, -254)
 	fire_red.button_down.connect(func(): fire_pressed.emit(true))
 	fire_red.button_up.connect(func(): fire_pressed.emit(false))
 	root.add_child(fire_red)
 
-	var scope_btn := _make_icon_btn("res://assets/hud/hud_scope_aim.png", Vector2(82, 82))
+	var scope_btn := _make_icon_btn("res://assets/hud/hud_scope_aim.png", Vector2(78, 78))
 	scope_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	scope_btn.position = Vector2(-382, -210)
+	scope_btn.position = Vector2(-374, -206)
 	scope_btn.pressed.connect(func():
 		_scoped = not _scoped
 		scope_toggled.emit(_scoped)
 	)
 	root.add_child(scope_btn)
 
-	var jump_btn := _make_icon_btn("res://assets/hud/hud_jump.png", Vector2(86, 86))
+	var jump_btn := _make_icon_btn("res://assets/hud/hud_jump.png", Vector2(84, 84))
 	jump_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	jump_btn.position = Vector2(-114, -205)
+	jump_btn.position = Vector2(-112, -204)
 	jump_btn.pressed.connect(func(): jump_pressed.emit())
 	root.add_child(jump_btn)
 
-	var crouch_btn := _make_icon_btn("res://assets/hud/hud_crouch.png", Vector2(82, 82))
+	var crouch_btn := _make_icon_btn("res://assets/hud/hud_crouch.png", Vector2(80, 80))
 	crouch_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	crouch_btn.position = Vector2(-126, -104)
+	crouch_btn.position = Vector2(-122, -104)
 	crouch_btn.pressed.connect(func():
 		_crouching = not _crouching
 		crouch_toggled.emit(_crouching)
 	)
 	root.add_child(crouch_btn)
 
-	var reload_btn := _make_icon_btn("res://assets/hud/hud_reload.png", Vector2(66, 66))
+	var reload_btn := _make_icon_btn("res://assets/hud/hud_reload.png", Vector2(64, 64))
 	reload_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	reload_btn.position = Vector2(-245, -78)
+	reload_btn.position = Vector2(-240, -76)
 	reload_btn.pressed.connect(func(): reload_pressed.emit())
 	root.add_child(reload_btn)
 
-	# Weapon slot & Ammo counter
-	var slot_box := VBoxContainer.new()
-	slot_box.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	slot_box.position = Vector2(-460, -104)
-	slot_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(slot_box)
-
 	var rifle_tex := TextureRect.new()
 	rifle_tex.texture = _tex("res://assets/hud/slot_primary_rifle.png")
-	rifle_tex.custom_minimum_size = Vector2(148, 48)
+	rifle_tex.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	rifle_tex.position = Vector2(-180, -328)
+	rifle_tex.custom_minimum_size = Vector2(156, 48)
 	rifle_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	rifle_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	rifle_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	slot_box.add_child(rifle_tex)
-
-	_ammo_label = Label.new()
-	_ammo_label.text = "30 / 90"
-	_ammo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_ammo_label.add_theme_font_size_override("font_size", 22)
-	_ammo_label.add_theme_color_override("font_color", Color(1, 1, 1))
-	slot_box.add_child(_ammo_label)
+	root.add_child(rifle_tex)
 
 	# Respawn banner
 	_respawn_panel = PanelContainer.new()
@@ -271,6 +387,28 @@ func _build_ui() -> void:
 	)
 	pv.add_child(btn_exit)
 
+func _process(delta: float) -> void:
+	_fps_lbl.text = "FPS %d" % Engine.get_frames_per_second()
+	_crosshair_spread = lerpf(_crosshair_spread, 1.0, delta * 12.0)
+	_crosshair_tex.scale = Vector2(_crosshair_spread, _crosshair_spread)
+
+func pulse_crosshair() -> void:
+	_crosshair_spread = 1.55
+
+func show_kill_badge(is_headshot: bool) -> void:
+	_kill_badge_lbl.text = "☠ HEADSHOT" if is_headshot else "☠ SINGLE KILL"
+	_kill_badge_lbl.modulate.a = 1.0
+	var tw := create_tween()
+	tw.tween_interval(1.4)
+	tw.tween_property(_kill_badge_lbl, "modulate:a", 0.0, 0.4)
+
+func update_minimap(p_pos: Vector3, p_yaw: float, p_team: String, dots: Array[Dictionary]) -> void:
+	_minimap.player_pos = p_pos
+	_minimap.player_yaw = p_yaw
+	_minimap.player_team = p_team
+	_minimap.radar_dots = dots
+	_minimap.queue_redraw()
+
 func _make_score_chip(txt: String, col: Color) -> Label:
 	var l := Label.new()
 	l.text = "  " + txt + "  "
@@ -278,7 +416,7 @@ func _make_score_chip(txt: String, col: Color) -> Label:
 	l.add_theme_color_override("font_color", Color.WHITE)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = col
-	sb.set_corner_radius_all(4)
+	sb.set_corner_radius_all(3)
 	l.add_theme_stylebox_override("normal", sb)
 	return l
 
@@ -337,14 +475,14 @@ func update_vitals(hp: int, armor: int) -> void:
 	_armor_label.text = "🛡 %d" % maxi(armor, 0)
 
 func update_ammo(mag: int, reserve: int, reloading: bool) -> void:
-	_ammo_label.text = "ПЕРЕЗАРЯДКА..." if reloading else ("%d / %d" % [mag, reserve])
+	_ammo_label.text = "ПЕРЕЗАРЯДКА..." if reloading else ("%d | %d" % [mag, reserve])
 
 func update_scores(ct: int, t: int, sec_left: int) -> void:
 	_ct_score_lbl.text = "  %d  " % ct
 	_t_score_lbl.text = "  %d  " % t
 	var m: int = sec_left / 60
 	var s: int = sec_left % 60
-	_timer_lbl.text = "  %02d:%02d  " % [m, s]
+	_timer_lbl.text = "%02d:%02d" % [m, s]
 
 func flash_damage() -> void:
 	_damage_flash.color.a = 0.42
@@ -361,29 +499,28 @@ func hide_death() -> void:
 func add_killfeed(killer_name: String, killer_team: String, victim_name: String, victim_team: String, is_headshot: bool) -> void:
 	var row := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.08, 0.10, 0.14, 0.80)
-	sb.border_color = Color(0.85, 0.25, 0.22, 0.8) if is_headshot else Color(0.28, 0.34, 0.42, 0.6)
+	sb.bg_color = Color(0.06, 0.08, 0.12, 0.72)
+	sb.border_color = Color(0.92, 0.24, 0.20, 0.85) if is_headshot else Color(0.28, 0.34, 0.42, 0.45)
 	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(4)
+	sb.set_corner_radius_all(3)
 	row.add_theme_stylebox_override("panel", sb)
 
 	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 8)
-	hb.alignment = BoxContainer.ALIGNMENT_END
+	hb.add_theme_constant_override("separation", 6)
 	row.add_child(hb)
 
-	var col_ct := Color(0.38, 0.70, 1.0)
+	var col_ct := Color(0.42, 0.76, 1.0)
 	var col_t := Color(1.0, 0.68, 0.25)
 
 	var k_lbl := Label.new()
 	k_lbl.text = " " + killer_name
-	k_lbl.add_theme_font_size_override("font_size", 15)
+	k_lbl.add_theme_font_size_override("font_size", 14)
 	k_lbl.add_theme_color_override("font_color", col_ct if killer_team == "CT" else col_t)
 	hb.add_child(k_lbl)
 
 	var w_tex := TextureRect.new()
 	w_tex.texture = _tex("res://assets/hud/slot_primary_rifle.png")
-	w_tex.custom_minimum_size = Vector2(54, 20)
+	w_tex.custom_minimum_size = Vector2(48, 18)
 	w_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	w_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	hb.add_child(w_tex)
@@ -391,20 +528,19 @@ func add_killfeed(killer_name: String, killer_team: String, victim_name: String,
 	if is_headshot:
 		var hs_lbl := Label.new()
 		hs_lbl.text = "⌖"
-		hs_lbl.add_theme_font_size_override("font_size", 16)
+		hs_lbl.add_theme_font_size_override("font_size", 15)
 		hs_lbl.add_theme_color_override("font_color", Color(1.0, 0.25, 0.22))
 		hb.add_child(hs_lbl)
 
 	var v_lbl := Label.new()
 	v_lbl.text = victim_name + " "
-	v_lbl.add_theme_font_size_override("font_size", 15)
+	v_lbl.add_theme_font_size_override("font_size", 14)
 	v_lbl.add_theme_color_override("font_color", col_ct if victim_team == "CT" else col_t)
 	hb.add_child(v_lbl)
 
 	_killfeed_box.add_child(row)
 	if _killfeed_box.get_child_count() > 5:
-		var oldest := _killfeed_box.get_child(0)
-		oldest.queue_free()
+		_killfeed_box.get_child(0).queue_free()
 
 	var tw := create_tween()
 	tw.tween_interval(4.5)

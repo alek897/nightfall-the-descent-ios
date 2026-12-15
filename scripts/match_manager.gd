@@ -76,6 +76,15 @@ func _process(delta: float) -> void:
 		_time_left = maxf(0.0, _time_left - delta)
 		_hud.update_scores(_ct_score, _t_score, int(_time_left))
 
+	if is_instance_valid(_player):
+		var dots: Array[Dictionary] = []
+		for node in get_tree().get_nodes_in_group("combatants"):
+			if node is BotAI:
+				var b: BotAI = node as BotAI
+				if not b.is_dead:
+					dots.append({"pos": b.global_position, "team": b.team})
+		_hud.update_minimap(_player.global_position, _player.rotation.y, _player.team, dots)
+
 func _on_player_kill(victim_name: String, victim_team: String, is_headshot: bool) -> void:
 	GameState.player_kills += 1
 	if GameState.player_team == "CT":

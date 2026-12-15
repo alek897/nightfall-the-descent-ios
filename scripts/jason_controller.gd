@@ -324,7 +324,7 @@ func _trigger_punch() -> void:
 		if sfx_hit:
 			sfx_hit.play()
 		var col_obj = hit.get("collider")
-		var is_npc := col_obj != null and col_obj.has_method("take_damage")
+		var is_npc: bool = (col_obj != null) and col_obj.has_method("take_damage")
 		if is_npc:
 			var dmg := 60.0 if _punch_combo == 2 else 35.0
 			col_obj.take_damage(dmg, hit["position"], true)
@@ -373,7 +373,7 @@ func _fire_rifle() -> void:
 			end_pt = hit["position"]
 			var col_obj = hit.get("collider")
 			if col_obj != null and col_obj.has_method("take_damage"):
-				var is_head := end_pt.y > (col_obj.global_position.y + 1.42)
+				var is_head: bool = end_pt.y > (col_obj.global_position.y + 1.42)
 				col_obj.take_damage(65.0 if is_head else 28.0, end_pt, true)
 				_spawn_impact(end_pt, Color(0.95, 0.14, 0.14))
 			else:

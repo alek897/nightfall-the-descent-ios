@@ -1,6 +1,6 @@
 extends Control
 
-var player = null
+var player: JasonController = null
 
 const POLY_SCALE := 3.6
 const MAP_W := 188.0
@@ -63,9 +63,9 @@ func _draw() -> void:
 	if player == null or not is_instance_valid(player.model_pivot):
 		return
 
-	var px := player.global_position.x
-	var pz := player.global_position.z
-	var rot := player.yaw
+	var px: float = player.global_position.x
+	var pz: float = player.global_position.z
+	var rot: float = player.yaw
 	var center := Vector2(4.0 + MAP_W * 0.5, 4.0 + MAP_H * 0.56)
 
 	# Street & Sidewalk Quadrants
@@ -91,7 +91,7 @@ func _draw() -> void:
 	for cop in get_tree().get_nodes_in_group("police_cops"):
 		if is_instance_valid(cop) and not cop.is_dead:
 			var cp := _world_to_map(cop.global_position.x, cop.global_position.z, px, pz, rot, center)
-			var c_ang := rot - cop.rotation.y
+			var c_ang: float = rot - cop.rotation.y
 			var cfwd := Vector2(-sin(c_ang), cos(c_ang))
 			var cright := Vector2(cfwd.y, -cfwd.x)
 			var vcone := PackedVector2Array([cp, cp + cfwd * 28.0 + cright * 13.0, cp + cfwd * 28.0 - cright * 13.0])
@@ -101,7 +101,7 @@ func _draw() -> void:
 
 	# Camera FOV Cone & Player Blip
 	draw_colored_polygon(PackedVector2Array([center, center + Vector2(-28, -52), center + Vector2(28, -52)]), Color(0.294, 0.639, 0.890, 0.18))
-	var p_ang := rot - player.model_pivot.rotation.y
+	var p_ang: float = rot - player.model_pivot.rotation.y
 	var fwd := Vector2(-sin(p_ang), -cos(p_ang))
 	var right := Vector2(fwd.y, -fwd.x)
 	var arrow := PackedVector2Array([center + fwd * 8.5, center - fwd * 5.0 + right * 5.5, center - fwd * 2.5, center - fwd * 5.0 - right * 5.5])

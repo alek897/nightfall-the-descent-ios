@@ -128,7 +128,7 @@ func _add_crosshair() -> void:
 		var col := Color(1.0, 0.25, 0.25) if _hit_flash > 0.0 else Color(0.98, 0.98, 1.0, 0.95)
 		crosshair.draw_circle(c, 3.6, Color(0.0, 0.0, 0.0, 0.65))
 		crosshair.draw_circle(c, 2.2, col)
-		var show_ticks := player and player.weapon_id == 1 and (player.is_aiming or player.is_firing or _hit_flash > 0.0)
+		var show_ticks: bool = (player != null) and player.weapon_id == 1 and (player.is_aiming or player.is_firing or _hit_flash > 0.0)
 		if show_ticks:
 			var sp := 7.0 + player._recoil_kick * 6.0
 			crosshair.draw_line(c + Vector2(-sp - 5, 0), c + Vector2(-sp, 0), col, 1.6)

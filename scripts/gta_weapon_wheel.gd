@@ -63,7 +63,7 @@ func _gui_input(event: InputEvent) -> void:
 	_sync_size()
 	var center := size * 0.5
 	if event is InputEventScreenTouch:
-		var d := event.position - center
+		var d: Vector2 = event.position - center
 		if event.pressed:
 			if d.length() > WHEEL_R + 52.0:
 				close_wheel(false)
@@ -83,7 +83,7 @@ func _gui_input(event: InputEvent) -> void:
 			_update_hover(event.position - center)
 		accept_event()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		var d := event.position - center
+		var d: Vector2 = event.position - center
 		if event.pressed:
 			if d.length() > WHEEL_R + 52.0:
 				close_wheel(false)

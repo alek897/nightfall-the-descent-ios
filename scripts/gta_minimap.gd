@@ -1,6 +1,6 @@
 extends Control
 
-var player = null
+var player: JasonController = null
 
 const MAP_SCALE := 22.0
 const MAP_W := 188.0
@@ -60,9 +60,9 @@ func _draw() -> void:
 	if player == null or not is_instance_valid(player.model_pivot):
 		return
 
-	var px := player.global_position.x
-	var pz := player.global_position.z
-	var rot := player.yaw
+	var px: float = player.global_position.x
+	var pz: float = player.global_position.z
+	var rot: float = player.yaw
 	var center := Vector2(4.0 + MAP_W * 0.5, 4.0 + MAP_H * 0.56)
 
 	# Living Room Floor & Furniture Plan
@@ -88,7 +88,7 @@ func _draw() -> void:
 		draw_arc(center, r_pulse, 0.0, TAU, 24, Color(0.294, 0.639, 0.890, 0.65), 2.0)
 
 	# Player Arrow Blip
-	var p_ang := rot - player.model_pivot.rotation.y
+	var p_ang: float = rot - player.model_pivot.rotation.y
 	var fwd := Vector2(-sin(p_ang), -cos(p_ang))
 	var right := Vector2(fwd.y, -fwd.x)
 	var arrow := PackedVector2Array([

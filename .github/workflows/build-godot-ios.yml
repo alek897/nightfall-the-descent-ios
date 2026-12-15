@@ -8,62 +8,183 @@ on:
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Godot 4.3-stable and iOS export templates
+      - name: Setup Godot 4.3-stable & iOS Templates
+        uses: lihop/setup-godot@v3
+        with:
+          version: 4.3-stable
+          export-templates: true
+
+      - name: Import Godot assets (headless)
         run: |
-          GODOT_VER="4.3-stable"
-          curl -L -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VER}/Godot_v${GODOT_VER}_macos.universal.zip"
-          unzip -q godot.zip -d /Applications/
-          rm godot.zip
+          set -euo pipefail
+          godot --headless --import || true
 
-          curl -L -o templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VER}/Godot_v${GODOT_VER}_export_templates.tpz"
-          mkdir -p "$HOME/Library/Application Support/Godot/export_templates/4.3.stable"
-          unzip -q templates.tpz -d /tmp/templates
-          mv /tmp/templates/templates/* "$HOME/Library/Application Support/Godot/export_templates/4.3.stable/"
-          rm -rf templates.tpz /tmp/templates
-
-      - name: Import project resources
+      - name: Export iOS Xcode project
         run: |
-          /Applications/Godot.app/Contents/MacOS/Godot --headless --path . --import --quit || true
+          set -euo pipefail
+          mkdir -p build/ios
+          godot --headless --export-release "iOS" build/ios/Counterstand2.xcodeproj
+          test -d build/ios/Counterstand2.xcodeproj
 
-      - name: Setup Apple Certificate & Provisioning Profile
+      - name: Lock Info.plist to Landscape Only
+        run: |
+          set -euo pipefail
+          PLIST="build/ios/Counterstand2/Counterstand2-Info.plist"
+          if [ ! -f "$PLIST" ]; then
+            PLIST=$(find build/ios -name "*-Info.plist" | head -n 1)
+          fi
+          /usr/libexec/PlistBuddy -c "Delete :UISupportedInterfaceOrientations" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations array" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations:0 string UIInterfaceOrientationLandscapeLeft" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations:1 string UIInterfaceOrientationLandscapeRight" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Delete :UIRequiresFullScreen" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :UIRequiresFullScreen bool true" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Delete :CFBundleDisplayName" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Counterstand2" "$PLIST"
+
+      - name: Remove Godot Launch Screen Logo
+        run: |
+          set -euo pipefail
+          python3 - << 'PYEOF'
+          import os, glob, re, struct, zlib
+
+          def make_black_png(path, w=64, h=64):
+              raw = b"".join(b"\x00" + b"\x00\x00\x00\xff" * w for _ in range(h))
+              def chunk(tag, data):
+                  return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+              ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
+              png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+              with open(path, "wb") as f:
+                  f.write(png)
+
+          for p in glob.glob("build/ios/**/*.png", recursive=True):
+              bn = os.path.basename(p).lower()
+              if any(k in bn for k in ("launch", "splash", "boot")):
+                  make_black_png(p)
+                  print("Replaced splash PNG with black:", p)
+
+          for sb in glob.glob("build/ios/**/*.storyboard", recursive=True):
+              with open(sb, "r", encoding="utf-8", errors="ignore") as f:
+                  txt = f.read()
+              txt2 = re.sub(r"<imageView\b[^>]*>.*?</imageView>", "", txt, flags=re.DOTALL)
+              txt2 = re.sub(r"<imageView\b[^>]*/>", "", txt2)
+              txt2 = re.sub(
+                  r"<color\s+key=\"backgroundColor\"[^>]*/>",
+                  '<color key="backgroundColor" white="0.0" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>',
+                  txt2,
+              )
+              with open(sb, "w", encoding="utf-8") as f:
+                  f.write(txt2)
+              print("Cleaned storyboard:", sb)
+          PYEOF
+
+      - name: Prepare certificate and provisioning profile
         env:
-          BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
-          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
-          BUILD_PROVISION_PROFILE_BASE64: ${{ secrets.BUILD_PROVISION_PROFILE_BASE64 }}
-          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          P12_BASE64: ${{ secrets.IOS_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
+          PROFILE_BASE64: ${{ secrets.IOS_PROFILE_BASE64 }}
         run: |
-          KEYCHAIN_PATH=$RUNNER_TEMP/app-signing.keychain-db
-          CERTIFICATE_PATH=$RUNNER_TEMP/build_certificate.p12
-          PP_PATH=$RUNNER_TEMP/build_pp.mobileprovision
+          set -euo pipefail
+          umask 077
+          CERT="$RUNNER_TEMP/certificate.p12"
+          PEM="$RUNNER_TEMP/certificate.pem"
+          COMPAT="$RUNNER_TEMP/certificate-compatible.p12"
+          PROFILE="$RUNNER_TEMP/profile.mobileprovision"
+          PROFILE_PLIST="$RUNNER_TEMP/profile.plist"
+          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
 
-          echo -n "$BUILD_CERTIFICATE_BASE64" | base64 --decode -o "$CERTIFICATE_PATH"
-          echo -n "$BUILD_PROVISION_PROFILE_BASE64" | base64 --decode -o "$PP_PATH"
+          printf '%s' "$P12_BASE64" | base64 --decode > "$CERT"
+          printf '%s' "$PROFILE_BASE64" | base64 --decode > "$PROFILE"
+          security cms -D -i "$PROFILE" > "$PROFILE_PLIST"
 
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security import "$CERTIFICATE_PATH" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-          security list-keychain -d user -s "$KEYCHAIN_PATH"
+          TEAM_ID=$(/usr/libexec/PlistBuddy -c "Print :TeamIdentifier:0" "$PROFILE_PLIST")
+          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c "Print :UUID" "$PROFILE_PLIST")
+          echo "TEAM_ID=$TEAM_ID" >> "$GITHUB_ENV"
+          echo "PROFILE_UUID=$PROFILE_UUID" >> "$GITHUB_ENV"
 
           mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
-          UUID=$(/usr/libexec/PlistBuddy -c 'Print :UUID' /dev/stdin <<< $(security cms -D -i "$PP_PATH"))
-          cp "$PP_PATH" "$HOME/Library/MobileDevice/Provisioning Profiles/$UUID.mobileprovision"
-          echo "PP_UUID=$UUID" >> $GITHUB_ENV
+          cp "$PROFILE" "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID.mobileprovision"
 
-      - name: Export Xcode project & Archive IPA
+          openssl pkcs12 -in "$CERT" -passin env:P12_PASSWORD -nodes -out "$PEM"
+          openssl pkcs12 -export -in "$PEM" -out "$COMPAT" -passout env:P12_PASSWORD -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" "$HOME/Library/Keychains/login.keychain-db"
+          security default-keychain -d user -s "$KEYCHAIN"
+          security import "$COMPAT" -k "$KEYCHAIN" -P "$P12_PASSWORD" -f pkcs12 -A
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+
+          IDENTITY_OUTPUT=$(security find-identity -v -p codesigning "$KEYCHAIN")
+          SIGNING_IDENTITY_HASH=$(echo "$IDENTITY_OUTPUT" | awk '/^[[:space:]]*[0-9]+\)/ { if ($2 ~ /^[0-9A-Fa-f]+$/ && length($2) == 40) { print $2; exit } }')
+          echo "SIGNING_IDENTITY_HASH=$SIGNING_IDENTITY_HASH" >> "$GITHUB_ENV"
+          echo "KEYCHAIN_PATH=$KEYCHAIN" >> "$GITHUB_ENV"
+
+      - name: Configure Xcode signing & Archive
         run: |
-          mkdir -p build/ios
-          /Applications/Godot.app/Contents/MacOS/Godot --headless --path . --export-release "iOS" build/ios/Counterstand2.ipa
+          set -euo pipefail
+          xcodebuild \
+            -project build/ios/Counterstand2.xcodeproj \
+            -scheme Counterstand2 \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Counterstand2.xcarchive" \
+            PRODUCT_BUNDLE_IDENTIFIER="app.blackberry9622.topaz6758" \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            CODE_SIGN_IDENTITY="$SIGNING_IDENTITY_HASH" \
+            PROVISIONING_PROFILE="$PROFILE_UUID" \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_UUID" \
+            OTHER_CODE_SIGN_FLAGS="--keychain $KEYCHAIN_PATH" \
+            archive
 
-      - name: Upload Counterstand2 IPA Artifact
+      - name: Export IPA
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>release-testing</string>
+            <key>signingStyle</key>
+            <string>manual</string>
+            <key>teamID</key>
+            <string>${TEAM_ID}</string>
+            <key>stripSwiftSymbols</key>
+            <true/>
+            <key>compileBitcode</key>
+            <false/>
+            <key>signingCertificate</key>
+            <string>Apple Distribution</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>app.blackberry9622.topaz6758</key>
+              <string>${PROFILE_UUID}</string>
+            </dict>
+          </dict>
+          </plist>
+          EOF
+
+          mkdir -p "$RUNNER_TEMP/ipa"
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/Counterstand2.xcarchive" \
+            -exportPath "$RUNNER_TEMP/ipa" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist"
+
+      - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
           name: Counterstand2-iOS-IPA
-          path: build/ios/*.ipa
-          retention-days: 14
+          path: ${{ runner.temp }}/ipa/*.ipa
+          if-no-files-found: error
+          retention-days: 7

@@ -37,7 +37,7 @@ func _draw_room_rect(rx1: float, rz1: float, rx2: float, rz2: float, col: Color,
 		draw_polyline(line_pts, border, 1.5, true)
 
 func _draw() -> void:
-	var scene := get_tree().current_scene
+	var scene := get_parent().get_parent() if get_parent() else get_tree().current_scene
 	var wanted := int(scene.get("wanted_level")) if (scene and scene.get("wanted_level") != null) else 0
 	var is_poly := scene != null and scene.name == "TestPolygon"
 

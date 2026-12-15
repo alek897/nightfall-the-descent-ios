@@ -124,7 +124,7 @@ func _build_environment_geometry() -> void:
 		add_child(lamp)
 
 	# Glowing Return Door Marker at (0, 0, -24.5)
-	var door_frame := _add_box_static(DOOR_POS + Vector3(0, 1.25, -3.5), Vector3(2.2, 2.6, 0.4), _make_mat(Color(0.12, 0.14, 0.18), 0.7))
+	_add_box_static(DOOR_POS + Vector3(0, 1.25, -3.5), Vector3(2.2, 2.6, 0.4), _make_mat(Color(0.12, 0.14, 0.18), 0.7))
 	var ring := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = 0.85
@@ -220,7 +220,7 @@ func _spawn_police_unit() -> void:
 	car.target_player = jason
 	add_child(car)
 	car.global_position = sp
-	car.arrived_and_deployed.connect(func(_c: PoliceCar, cops: Array[PoliceOfficer]):
+	car.arrived_and_deployed.connect(func(_c: PoliceCar, cops: Array):
 		for cp in cops:
 			cp.died.connect(_on_cop_died)
 			_cops.append(cp)

@@ -25,7 +25,7 @@ var cash_lbl: Label = null
 var cash_delta_lbl: Label = null
 var clock_lbl: Label = null
 var weapon_lbl: Label = null
-var stars_lbl: Label = null
+var stars_ctrl: Control = null
 var crosshair: Control = null
 var sleep_fade: ColorRect = null
 var wasted_overlay: ColorRect = null
@@ -57,7 +57,7 @@ func _ready() -> void:
 	_add_top_right_hud()
 	_add_weapon_wheel()
 	_add_sleep_overlay()
-	var scene := get_tree().current_scene
+	var scene := get_parent()
 	if scene and scene.name == "TestPolygon":
 		_show_area_banner("NEW YORK CRIMES", "ТЕСТОВЫЙ ПОЛИГОН • NYC")
 	else:
@@ -366,16 +366,24 @@ func _add_top_right_hud() -> void:
 	weapon_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
 	vbox.add_child(weapon_lbl)
 
-	stars_lbl = Label.new()
-	stars_lbl.text = ""
-	stars_lbl.visible = false
-	stars_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	stars_lbl.add_theme_font_size_override("font_size", 18)
-	stars_lbl.add_theme_color_override("font_color", Color(1.0, 0.98, 0.92, 1.0))
-	stars_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.90))
-	stars_lbl.add_theme_constant_override("shadow_offset_x", 2)
-	stars_lbl.add_theme_constant_override("shadow_offset_y", 2)
-	vbox.add_child(stars_lbl)
+	stars_ctrl = Control.new()
+	stars_ctrl.custom_minimum_size = Vector2(140, 22)
+	stars_ctrl.visible = false
+	stars_ctrl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stars_ctrl.draw.connect(func():
+		for i in range(5):
+			var cx := 140.0 - 14.0 - float(4 - i) * 24.0
+			var cy := 11.0
+			var active := i < _wanted
+			var pts := PackedVector2Array()
+			for k in range(10):
+				var ang := -PI * 0.5 + float(k) * PI * 0.2
+				var r := 9.0 if k % 2 == 0 else 4.0
+				pts.append(Vector2(cx + cos(ang) * r, cy + sin(ang) * r))
+			var col := Color(0.98, 0.98, 1.0, 1.0) if active else Color(0.15, 0.16, 0.20, 0.55)
+			stars_ctrl.draw_colored_polygon(pts, col)
+	)
+	vbox.add_child(stars_ctrl)
 
 	cash_delta_lbl = Label.new()
 	cash_delta_lbl.text = ""
@@ -546,22 +554,19 @@ func _process(delta: float) -> void:
 			btn_door.visible = (dp != "") and not _sleeping
 			if dp != "":
 				btn_door.text = dp
-	if stars_lbl and _wanted > 0:
+	if stars_ctrl and _wanted > 0:
 		if _evading:
-			stars_lbl.modulate.a = 0.25 if int(Time.get_ticks_msec() / 240) % 2 == 0 else 1.0
+			stars_ctrl.modulate.a = 0.25 if int(Time.get_ticks_msec() / 240) % 2 == 0 else 1.0
 		else:
-			stars_lbl.modulate.a = 1.0
+			stars_ctrl.modulate.a = 1.0
+		stars_ctrl.queue_redraw()
 
 func _on_wanted_changed(stars: int, evading: bool) -> void:
 	_wanted = stars
 	_evading = evading
-	if stars_lbl:
-		stars_lbl.visible = (stars > 0)
-		if stars > 0:
-			var s := ""
-			for i in range(5):
-				s += "★" if i < stars else "☆"
-			stars_lbl.text = s
+	if stars_ctrl:
+		stars_ctrl.visible = (stars > 0)
+		stars_ctrl.queue_redraw()
 
 func _on_player_wasted() -> void:
 	if _sleeping:
@@ -647,7 +652,8 @@ func _input(event: InputEvent) -> void:
 				player.add_look_delta(event.relative.x, event.relative.y)
 
 func _reset_joy() -> void:
-	player.move_input = Vector2.ZERO
+	if player:
+		player.move_input = Vector2.ZERO
 	if joy_knob and joy_bg:
 		joy_knob.position = (joy_bg.size - joy_knob.size) * 0.5
 

@@ -9,6 +9,8 @@ var current_weapon_id := 0
 var ammo_mag := 30
 var ammo_res := 150
 var _hover_id := 0
+var _opened_msec := 0
+var _touch_started := false
 
 const GTA_BLUE := Color(0.294, 0.639, 0.890, 1.0)
 const WHEEL_R := 148.0
@@ -16,11 +18,12 @@ const INNER_R := 54.0
 
 func _ready() -> void:
 	visible = false
+	z_index = 35
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_sync_size()
 
 func _sync_size() -> void:
-	var vp := get_viewport_rect().size
+	var vp := get_viewport().get_visible_rect().size if get_viewport() else get_viewport_rect().size
 	if vp.x > 0 and vp.y > 0:
 		position = Vector2.ZERO
 		size = vp
@@ -32,12 +35,15 @@ func open_wheel(cur_id: int, mag: int, res: int) -> void:
 	_hover_id = cur_id
 	ammo_mag = mag
 	ammo_res = res
+	_opened_msec = Time.get_ticks_msec()
+	_touch_started = false
 	visible = true
 	Engine.time_scale = 0.25
 	queue_redraw()
 
 func close_wheel(confirm: bool = true) -> void:
 	Engine.time_scale = 1.0
+	_touch_started = false
 	if not visible:
 		return
 	visible = false
@@ -51,41 +57,50 @@ func _exit_tree() -> void:
 func _gui_input(event: InputEvent) -> void:
 	if not visible:
 		return
+	if Time.get_ticks_msec() - _opened_msec < 160:
+		accept_event()
+		return
 	_sync_size()
 	var center := size * 0.5
 	if event is InputEventScreenTouch:
 		var d := event.position - center
 		if event.pressed:
-			if d.length() > WHEEL_R + 48.0:
+			if d.length() > WHEEL_R + 52.0:
 				close_wheel(false)
 			else:
+				_touch_started = true
 				_update_hover(d)
 		else:
-			if d.length() <= WHEEL_R + 48.0:
-				_update_hover(d)
-				close_wheel(true)
-			else:
-				close_wheel(false)
+			if _touch_started:
+				if d.length() <= WHEEL_R + 52.0:
+					_update_hover(d)
+					close_wheel(true)
+				else:
+					close_wheel(false)
 		accept_event()
 	elif event is InputEventScreenDrag:
-		_update_hover(event.position - center)
+		if _touch_started:
+			_update_hover(event.position - center)
 		accept_event()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		var d := event.position - center
 		if event.pressed:
-			if d.length() > WHEEL_R + 48.0:
+			if d.length() > WHEEL_R + 52.0:
 				close_wheel(false)
 			else:
+				_touch_started = true
 				_update_hover(d)
 		else:
-			if d.length() <= WHEEL_R + 48.0:
-				_update_hover(d)
-				close_wheel(true)
-			else:
-				close_wheel(false)
+			if _touch_started:
+				if d.length() <= WHEEL_R + 52.0:
+					_update_hover(d)
+					close_wheel(true)
+				else:
+					close_wheel(false)
 		accept_event()
 	elif event is InputEventMouseMotion:
-		_update_hover(event.position - center)
+		if _touch_started:
+			_update_hover(event.position - center)
 
 func _update_hover(delta: Vector2) -> void:
 	if delta.length() < INNER_R * 0.45:

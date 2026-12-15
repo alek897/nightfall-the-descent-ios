@@ -1,7 +1,7 @@
 extends Node3D
 class_name PoliceCar
 
-signal arrived_and_deployed(car: PoliceCar, cops: Array[PoliceOfficer])
+signal arrived_and_deployed(car: PoliceCar, cops: Array)
 
 var target_pos := Vector3.ZERO
 var target_player: JasonController = null
@@ -108,7 +108,7 @@ func _deploy_cops() -> void:
 	if _deployed:
 		return
 	_deployed = true
-	var spawned: Array[PoliceOfficer] = []
+	var spawned: Array = []
 	var right_vec := global_transform.basis.x.normalized()
 	var offsets := [right_vec * 1.65, -right_vec * 1.65]
 	for i in range(2):

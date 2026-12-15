@@ -27,6 +27,17 @@ jobs:
       - name: Export iOS Xcode project
         run: |
           set -euo pipefail
+          python3 - << 'PYEOF'
+          from pathlib import Path
+          p = Path("export_presets.cfg")
+          if p.exists():
+              txt = p.read_text(encoding="utf-8")
+              if "application/export_project_only=" not in txt:
+                  txt += "\napplication/export_project_only=true\n"
+              else:
+                  txt = txt.replace("application/export_project_only=false", "application/export_project_only=true")
+              p.write_text(txt, encoding="utf-8")
+          PYEOF
           mkdir -p build/ios
           godot --headless --export-release "iOS" build/ios/Counterstand2.xcodeproj
           test -d build/ios/Counterstand2.xcodeproj

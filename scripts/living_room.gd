@@ -18,6 +18,7 @@ const PICKUP_DEFS := [
 ]
 
 func _ready() -> void:
+	GameSettings.set_stage("LivingRoom:_ready_start")
 	var r_scene: PackedScene = load("res://assets/models/living_room.glb")
 	if r_scene:
 		var r := r_scene.instantiate()
@@ -27,6 +28,7 @@ func _ready() -> void:
 	_setup_room_audio()
 	_spawn_cash_pickups()
 	_setup_polygon_door()
+	GameSettings.set_stage("LivingRoom:_ready_done")
 
 func _add_interior_collisions(root: Node) -> void:
 	for c in root.get_children():

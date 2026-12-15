@@ -89,6 +89,7 @@ var _punch_combo := 0
 var _combo_window := 0.0
 
 func _ready() -> void:
+	GameSettings.set_stage("Jason:_ready")
 	collision_layer = 2
 	if spring_arm:
 		spring_arm.collision_mask = 1
@@ -109,7 +110,9 @@ func _setup_combat_audio() -> void:
 
 func _make_sfx(path: String, vol: float) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
-	p.stream = load(path)
+	var st = load(path)
+	if st != null:
+		p.stream = st
 	p.volume_db = vol
 	add_child(p)
 	return p
@@ -422,7 +425,8 @@ func get_door_prompt() -> String:
 func enter_door() -> void:
 	if get_door_prompt() != "" and _door_scene != "":
 		Engine.time_scale = 1.0
-		get_tree().change_scene_to_file(_door_scene)
+		GameSettings.set_stage("Door -> " + _door_scene)
+		get_tree().call_deferred("change_scene_to_file", _door_scene)
 
 func toggle_crouch() -> void:
 	if is_sitting:

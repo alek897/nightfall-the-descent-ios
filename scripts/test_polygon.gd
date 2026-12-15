@@ -22,6 +22,7 @@ const DOOR_POS := Vector3(0.0, 0.0, -24.5)
 const EVADE_TIME := 16.0
 
 func _ready() -> void:
+	GameSettings.set_stage("TestPolygon:_ready_start")
 	_build_environment_geometry()
 	_setup_audio()
 	if jason:
@@ -29,6 +30,7 @@ func _ready() -> void:
 		jason.weapon_fired.connect(_on_player_weapon_fired)
 		jason.player_wasted.connect(_on_player_wasted)
 	_spawn_pedestrians(10)
+	GameSettings.set_stage("TestPolygon:_ready_done")
 
 func _setup_audio() -> void:
 	var city_stream: AudioStream = load("res://assets/audio/night_city_ambient.wav")

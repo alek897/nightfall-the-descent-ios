@@ -218,5 +218,6 @@ func _finish_loading() -> void:
 	var tw := create_tween()
 	tw.tween_property(fade_rect, "color:a", 1.0, 0.55)
 	tw.tween_callback(func():
-		get_tree().change_scene_to_file("res://scenes/LivingRoom.tscn")
+		GameSettings.set_stage("LoadingScreen -> LivingRoom.tscn")
+		get_tree().call_deferred("change_scene_to_file", "res://scenes/LivingRoom.tscn")
 	)

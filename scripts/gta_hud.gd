@@ -45,6 +45,7 @@ const JOY_RADIUS := 56.0
 const GTA_BLUE := Color(0.294, 0.639, 0.890, 1.0)
 
 func _ready() -> void:
+	GameSettings.set_stage("HUD:_ready_start")
 	if joy_zone:
 		joy_zone.offset_left = 244.0
 		joy_zone.offset_right = 410.0
@@ -71,6 +72,7 @@ func _ready() -> void:
 		player.combat_hit.connect(func(): _hit_flash = 0.16)
 		player.ammo_updated.connect(_on_ammo_updated)
 		player.player_wasted.connect(_on_player_wasted)
+	GameSettings.set_stage("HUD:_ready_done")
 
 func _make_gta_btn_style(bg: Color, border: Color, radius: int = 28) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()

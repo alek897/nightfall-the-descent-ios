@@ -46,10 +46,13 @@ func _ready() -> void:
 	_set_tab(0, false)
 	_highlight_row(0, false)
 
+	GameSettings.set_stage("OK")
 	# Smooth fade-in from KingStarSplash
 	fade_overlay.color = Color(0, 0, 0, 1)
 	var tw := create_tween()
 	tw.tween_property(fade_overlay, "color:a", 0.0, 0.5)
+	if GameSettings.pending_crash_report != "":
+		_show_crash_modal(GameSettings.pending_crash_report)
 
 func _process(delta: float) -> void:
 	if _launching:
@@ -485,3 +488,67 @@ func _launch_game() -> void:
 	tw.chain().tween_callback(func():
 		get_tree().change_scene_to_file("res://scenes/LoadingScreen.tscn")
 	)
+
+func _show_crash_modal(report_txt: String) -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 50
+	add_child(layer)
+
+	var bg := ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.0, 0.0, 0.0, 0.78)
+	layer.add_child(bg)
+
+	var panel := PanelContainer.new()
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.offset_left = -340
+	panel.offset_right = 340
+	panel.offset_top = -175
+	panel.offset_bottom = 175
+	panel.add_theme_stylebox_override("panel", _make_style(Color(0.06, 0.07, 0.10, 0.96), 4, 0, Color(0.95, 0.25, 0.25, 1.0)))
+	layer.add_child(panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 10)
+	panel.add_child(vb)
+
+	var title := Label.new()
+	title.text = "ОБНАРУЖЕН СБОЙ / ОШИБКА В ПРОШЛОМ ЗАПУСКЕ"
+	title.add_theme_font_size_override("font_size", 15)
+	title.add_theme_color_override("font_color", Color(1.0, 0.35, 0.35, 1.0))
+	vb.add_child(title)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_child(scroll)
+
+	var body := Label.new()
+	body.text = report_txt
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_theme_font_size_override("font_size", 12)
+	body.add_theme_color_override("font_color", WHITE_TEXT)
+	scroll.add_child(body)
+
+	var hb := HBoxContainer.new()
+	hb.alignment = BoxContainer.ALIGNMENT_END
+	hb.add_theme_constant_override("separation", 10)
+	vb.add_child(hb)
+
+	var btn_copy := Button.new()
+	btn_copy.text = "КОПИРОВАТЬ"
+	btn_copy.custom_minimum_size = Vector2(140, 38)
+	btn_copy.pressed.connect(func():
+		DisplayServer.clipboard_set(report_txt)
+		btn_copy.text = "СКОПИРОВАНО!"
+	)
+	hb.add_child(btn_copy)
+
+	var btn_close := Button.new()
+	btn_close.text = "ЗАКРЫТЬ"
+	btn_close.custom_minimum_size = Vector2(120, 38)
+	btn_close.pressed.connect(func():
+		GameSettings.clear_crash_report()
+		layer.queue_free()
+	)
+	hb.add_child(btn_close)

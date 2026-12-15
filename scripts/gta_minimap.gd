@@ -55,7 +55,7 @@ func _draw() -> void:
 	var map_rect := Rect2(4, 4, MAP_W, MAP_H)
 	draw_rect(map_rect, Color(0.07, 0.09, 0.13, 1.0), true)
 
-	if player == null:
+	if player == null or not is_instance_valid(player.model_pivot):
 		return
 
 	var px := player.global_position.x

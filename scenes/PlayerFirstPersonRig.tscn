@@ -1,0 +1,19 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://assets/models/weapons/m4_gucci.glb" id="1_m4"]
+[ext_resource type="PackedScene" path="res://assets/models/characters/ct_archie.glb" id="2_ct"]
+
+[node name="PlayerRig" type="Node3D"]
+
+[node name="FirstPersonCamera" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.62, 0)
+fov = 70.0
+near = 0.03
+
+[node name="ViewmodelAnchor" type="Node3D" parent="FirstPersonCamera"]
+transform = Transform3D(0.996195, -0.00304, -0.087103, 0, 0.999391, -0.034899, 0.087156, 0.034767, 0.995588, 0.23, -0.21, -0.44)
+
+[node name="M4_Gucci_FPV" parent="FirstPersonCamera/ViewmodelAnchor" instance=ExtResource("1_m4")]
+
+[node name="ThirdPersonBody" parent="." instance=ExtResource("2_ct")]
+visible = false

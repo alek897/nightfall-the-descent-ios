@@ -1,0 +1,21 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/match_manager.gd" id="1_mgr"]
+[ext_resource type="PackedScene" path="res://scenes/Standoff2Lighting.tscn" id="2_light"]
+[ext_resource type="PackedScene" path="res://assets/models/maps/sand_yards.glb" id="3_map"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_safety"]
+size = Vector3(240, 1, 240)
+
+[node name="SandYards" type="Node3D"]
+script = ExtResource("1_mgr")
+
+[node name="Standoff2Lighting" parent="." instance=ExtResource("2_light")]
+
+[node name="SandYardsMap" parent="." instance=ExtResource("3_map")]
+
+[node name="SafetyFloor" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1.5, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="SafetyFloor"]
+shape = SubResource("BoxShape3D_safety")

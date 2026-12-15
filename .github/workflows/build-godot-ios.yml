@@ -124,15 +124,19 @@ jobs:
           mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
           cp "$PROFILE" "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID.mobileprovision"
 
-          openssl pkcs12 -in "$CERT" -passin env:P12_PASSWORD -nodes -out "$PEM"
-          openssl pkcs12 -export -in "$PEM" -out "$COMPAT" -passout env:P12_PASSWORD -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1
+          if openssl pkcs12 -in "$CERT" -passin env:P12_PASSWORD -nodes -out "$PEM" 2>/dev/null || openssl pkcs12 -legacy -in "$CERT" -passin env:P12_PASSWORD -nodes -out "$PEM" 2>/dev/null; then
+            openssl pkcs12 -export -in "$PEM" -out "$COMPAT" -passout env:P12_PASSWORD -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1
+            IMPORT_P12="$COMPAT"
+          else
+            IMPORT_P12="$CERT"
+          fi
 
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
           security set-keychain-settings -lut 21600 "$KEYCHAIN"
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
           security list-keychains -d user -s "$KEYCHAIN" "$HOME/Library/Keychains/login.keychain-db"
           security default-keychain -d user -s "$KEYCHAIN"
-          security import "$COMPAT" -k "$KEYCHAIN" -P "$P12_PASSWORD" -f pkcs12 -A
+          security import "$IMPORT_P12" -k "$KEYCHAIN" -P "$P12_PASSWORD" -f pkcs12 -A
           security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
 
           IDENTITY_OUTPUT=$(security find-identity -v -p codesigning "$KEYCHAIN")

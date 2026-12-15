@@ -129,16 +129,22 @@ func _add_crosshair() -> void:
 	crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	crosshair.draw.connect(func():
 		var c := Vector2(20, 20)
-		var col := Color(1.0, 0.25, 0.25) if _hit_flash > 0.0 else Color(0.98, 0.98, 1.0, 0.95)
-		crosshair.draw_circle(c, 3.6, Color(0.0, 0.0, 0.0, 0.65))
-		crosshair.draw_circle(c, 2.2, col)
-		var show_ticks: bool = (player != null) and player.weapon_id == 1 and (player.is_aiming or player.is_firing or _hit_flash > 0.0)
+		var is_hit := _hit_flash > 0.0
+		var col := Color(1.0, 0.22, 0.22) if is_hit else Color(0.98, 0.99, 1.0, 0.96)
+		crosshair.draw_circle(c, 3.4, Color(0.0, 0.0, 0.0, 0.72))
+		crosshair.draw_circle(c, 2.1, col)
+		var show_ticks: bool = (player != null) and player.weapon_id == 1 and (player.is_aiming or player.is_firing or is_hit)
 		if show_ticks:
-			var sp := 7.0 + player._recoil_kick * 6.0
-			crosshair.draw_line(c + Vector2(-sp - 5, 0), c + Vector2(-sp, 0), col, 1.6)
-			crosshair.draw_line(c + Vector2(sp, 0), c + Vector2(sp + 5, 0), col, 1.6)
-			crosshair.draw_line(c + Vector2(0, -sp - 5), c + Vector2(0, -sp), col, 1.6)
-			crosshair.draw_line(c + Vector2(0, sp), c + Vector2(0, sp + 5), col, 1.6)
+			var sp := 6.0 + player._recoil_kick * 7.0
+			crosshair.draw_line(c + Vector2(-sp - 6, 0), c + Vector2(-sp, 0), col, 1.8)
+			crosshair.draw_line(c + Vector2(sp, 0), c + Vector2(sp + 6, 0), col, 1.8)
+			crosshair.draw_line(c + Vector2(0, -sp - 6), c + Vector2(0, -sp), col, 1.8)
+			crosshair.draw_line(c + Vector2(0, sp), c + Vector2(0, sp + 6), col, 1.8)
+		if is_hit:
+			crosshair.draw_line(c + Vector2(-6, -6), c + Vector2(-2, -2), Color(1.0, 0.2, 0.2), 2.0)
+			crosshair.draw_line(c + Vector2(2, 2), c + Vector2(6, 6), Color(1.0, 0.2, 0.2), 2.0)
+			crosshair.draw_line(c + Vector2(6, -6), c + Vector2(2, -2), Color(1.0, 0.2, 0.2), 2.0)
+			crosshair.draw_line(c + Vector2(-2, 2), c + Vector2(-6, 6), Color(1.0, 0.2, 0.2), 2.0)
 	)
 	add_child(crosshair)
 

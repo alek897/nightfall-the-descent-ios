@@ -94,6 +94,11 @@ var _combo_window := 0.0
 func _ready() -> void:
 	GameSettings.set_stage("Jason:_ready")
 	collision_layer = 2
+	if global_position.z < -10.0:
+		yaw = PI
+		target_yaw = PI
+		if model_pivot:
+			model_pivot.rotation.y = PI
 	if spring_arm:
 		spring_arm.collision_mask = 1
 		spring_arm.add_excluded_object(get_rid())
@@ -173,9 +178,9 @@ func _attach_sg553() -> void:
 	if r_scene:
 		rifle_node = r_scene.instantiate()
 		# Scaled to realistic ~0.82m rifle inside 2.77x jason_root
-		rifle_node.scale = Vector3.ONE * 0.032
-		rifle_node.position = Vector3(0.02, 0.015, -0.02)
-		rifle_node.rotation_degrees = Vector3(8.0, 180.0, -45.0)
+		rifle_node.scale = Vector3.ONE * 0.030
+		rifle_node.position = Vector3(0.055, 0.012, 0.015)
+		rifle_node.rotation_degrees = Vector3(-8.0, 90.0, -6.0)
 		rifle_node.visible = false
 		rifle_attach.add_child(rifle_node)
 
@@ -374,7 +379,7 @@ func _fire_rifle() -> void:
 			var col_obj = hit.get("collider")
 			if col_obj != null and col_obj.has_method("take_damage"):
 				var is_head: bool = end_pt.y > (col_obj.global_position.y + 1.42)
-				col_obj.take_damage(65.0 if is_head else 28.0, end_pt, true)
+				col_obj.take_damage(65.0 if is_head else 34.0, end_pt, true)
 				_spawn_impact(end_pt, Color(0.95, 0.14, 0.14))
 			else:
 				_spawn_impact(end_pt, Color(1.0, 0.72, 0.25))
@@ -642,7 +647,7 @@ func _physics_process(delta: float) -> void:
 		velocity.z = move_dir.z * target_spd
 	else:
 		if combat_aim:
-			model_pivot.rotation.y = lerp_angle(model_pivot.rotation.y, yaw, delta * 12.0)
+			model_pivot.rotation.y = lerp_angle(model_pivot.rotation.y, yaw, delta * 18.0)
 		stamina = minf(1.0, stamina + delta * 0.30)
 		velocity.x = move_toward(velocity.x, 0.0, 10.5 * delta)
 		velocity.z = move_toward(velocity.z, 0.0, 10.5 * delta)
@@ -658,10 +663,10 @@ func _update_gta_camera(delta: float) -> void:
 	cam_pivot.rotation = Vector3(pitch, yaw, 0.0)
 
 	var aim_cam := is_aiming or is_firing
-	var target_y := 0.96 if is_sitting else (1.16 if is_crouching else (1.64 if aim_cam else 1.56))
-	var desired_len := 1.82 if aim_cam else (2.20 if is_sitting else (2.75 if cur_speed < 0.2 else (2.95 if cur_speed < 2.2 else 3.25)))
-	var desired_x := 0.72 if aim_cam else 0.50
-	var desired_fov := 44.0 if aim_cam else 58.0
+	var target_y := 0.96 if is_sitting else (1.16 if is_crouching else (1.62 if aim_cam else 1.56))
+	var desired_len := 1.55 if aim_cam else (2.20 if is_sitting else (2.75 if cur_speed < 0.2 else (2.95 if cur_speed < 2.2 else 3.25)))
+	var desired_x := 0.58 if aim_cam else 0.46
+	var desired_fov := 45.0 if aim_cam else 58.0
 
 	if _intro_timer > 0.0:
 		cam_pivot.position.y = lerp(cam_pivot.position.y, target_y, delta * 3.2)
@@ -773,7 +778,7 @@ func _animate_jason(delta: float) -> void:
 		var p_prog := sin((_punch_timer / 0.36) * PI)
 		spine_twist = (-0.38 if _punch_combo == 0 else 0.45) * p_prog
 	elif weapon_id == 1 and (is_aiming or is_firing):
-		spine_twist = 0.22
+		spine_twist = 0.06
 
 	_set_bone("ValveBiped.Bip01_Pelvis_86", Vector3(sw * 0.04 if moving else 0.0, 0.0, 0.0), w)
 	_set_bone("ValveBiped.Bip01_Spine_54", Vector3(spine_twist - (sw * 0.05 if moving else 0.0), 0.0, -lean - _recoil_kick * 0.08), w)

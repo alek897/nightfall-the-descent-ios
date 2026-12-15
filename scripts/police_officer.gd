@@ -26,7 +26,7 @@ var _stagger_t := 0.0
 var _strafe_dir := 1.0
 var _strafe_timer := 2.0
 
-const CHASE_SPEED := 3.65
+const CHASE_SPEED := 4.35
 const GRAVITY := 18.0
 
 func _ready() -> void:
@@ -257,19 +257,22 @@ func _physics_process(delta: float) -> void:
 		var target_ang := atan2(dir.x, dir.z)
 		rotation.y = lerp_angle(rotation.y, target_ang, delta * 9.0)
 
-		if dist > 11.5 or not has_los:
+		if dist > 8.0 or not has_los:
 			velocity.x = dir.x * CHASE_SPEED
 			velocity.z = dir.z * CHASE_SPEED
 			moving = true
-		elif dist < 5.5:
+			aim_mode = has_los and dist < 14.0
+		elif dist < 5.0:
 			var side := Vector3(-dir.z, 0, dir.x) * _strafe_dir
-			velocity.x = side.x * 1.4
-			velocity.z = side.z * 1.4
+			velocity.x = side.x * 1.8
+			velocity.z = side.z * 1.8
 			moving = true
 			aim_mode = true
 		else:
-			velocity.x = move_toward(velocity.x, 0.0, 10.0 * delta)
-			velocity.z = move_toward(velocity.z, 0.0, 10.0 * delta)
+			var adv := dir * 1.45 + Vector3(-dir.z, 0, dir.x) * (_strafe_dir * 0.9)
+			velocity.x = adv.x
+			velocity.z = adv.z
+			moving = true
 			aim_mode = true
 
 		if has_los and dist <= 22.0:

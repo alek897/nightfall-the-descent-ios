@@ -123,6 +123,7 @@ func _make_sfx(path: String, vol: float) -> AudioStreamPlayer:
 func _load_jason() -> void:
 	var j_scene: PackedScene = load("res://assets/models/jason_duval.glb")
 	if j_scene == null:
+		_build_procedural_jason()
 		return
 	jason_root = j_scene.instantiate()
 	jason_root.scale = Vector3.ONE * 2.77
@@ -202,8 +203,37 @@ func _attach_sg553() -> void:
 func _bind_meshes(root: Node, sk: Skeleton3D) -> void:
 	for c in root.get_children():
 		if c is MeshInstance3D:
-			c.skeleton = c.get_path_to(sk)
+			if c.skeleton.is_empty():
+				c.skeleton = c.get_path_to(sk)
 		_bind_meshes(c, sk)
+
+func _build_procedural_jason() -> void:
+	jason_root = Node3D.new()
+	model_pivot.add_child(jason_root)
+	var m_skin := StandardMaterial3D.new()
+	m_skin.albedo_color = Color(0.84, 0.65, 0.52)
+	var m_shirt := StandardMaterial3D.new()
+	m_shirt.albedo_color = Color(0.16, 0.32, 0.28)
+	var m_pants := StandardMaterial3D.new()
+	m_pants.albedo_color = Color(0.14, 0.16, 0.24)
+	var m_hair := StandardMaterial3D.new()
+	m_hair.albedo_color = Color(0.10, 0.08, 0.07)
+	for part in [
+		[Vector3(0.38, 0.52, 0.22), Vector3(0, 1.15, 0), m_shirt],
+		[Vector3(0.20, 0.24, 0.21), Vector3(0, 1.56, 0), m_skin],
+		[Vector3(0.21, 0.10, 0.22), Vector3(0, 1.66, 0), m_hair],
+		[Vector3(0.14, 0.78, 0.14), Vector3(-0.11, 0.45, 0), m_pants],
+		[Vector3(0.14, 0.78, 0.14), Vector3(0.11, 0.45, 0), m_pants],
+		[Vector3(0.11, 0.56, 0.11), Vector3(-0.26, 1.12, 0), m_skin],
+		[Vector3(0.11, 0.56, 0.11), Vector3(0.26, 1.12, 0), m_skin]
+	]:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = part[0]
+		bm.material = part[2]
+		mi.mesh = bm
+		mi.position = part[1]
+		jason_root.add_child(mi)
 
 func _align_feet() -> void:
 	if _aligned or skel == null or jason_root == null:
@@ -211,7 +241,7 @@ func _align_feet() -> void:
 	var lf: int = bone_idx.get("ValveBiped.Bip01_L_Foot_1", -1)
 	if lf != -1:
 		var fg := skel.global_transform * skel.get_bone_global_pose(lf)
-		var dy := (global_position.y + 0.08) - fg.origin.y
+		var dy := clampf((global_position.y + 0.08) - fg.origin.y, -2.5, 2.5)
 		jason_root.global_position.y += dy
 	_aligned = true
 

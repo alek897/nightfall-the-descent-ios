@@ -117,15 +117,7 @@ func _add_minimap() -> void:
 	GameSettings.set_stage("HUD:3b_mm_add")
 	add_child(minimap)
 	GameSettings.set_stage("HUD:5_mm_anchors")
-	minimap.anchor_left = 0.0
-	minimap.anchor_top = 1.0
-	minimap.anchor_right = 0.0
-	minimap.anchor_bottom = 1.0
 	GameSettings.set_stage("HUD:5b_mm_offsets")
-	minimap.offset_left = 26.0
-	minimap.offset_top = -148.0
-	minimap.offset_right = 222.0
-	minimap.offset_bottom = -22.0
 
 func _add_crosshair() -> void:
 	crosshair = Control.new()

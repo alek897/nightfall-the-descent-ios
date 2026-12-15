@@ -11,10 +11,15 @@ var _first_draw := true
 func _ready() -> void:
 	GameSettings.set_stage("Minimap:_ready")
 	custom_minimum_size = Vector2(MAP_W + 8, MAP_H + 22)
+	size = Vector2(MAP_W + 8, MAP_H + 22)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	clip_contents = true
 
 func _process(delta: float) -> void:
+	var vp := get_viewport_rect().size
+	if vp.y > 0.0:
+		size = Vector2(MAP_W + 8, MAP_H + 22)
+		position = Vector2(26.0, vp.y - size.y - 22.0)
 	if player == null:
 		var p := get_parent()
 		if p and "player" in p:

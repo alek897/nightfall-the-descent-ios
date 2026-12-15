@@ -13,6 +13,10 @@ func _ready() -> void:
 	clip_contents = true
 
 func _process(delta: float) -> void:
+	if player == null:
+		var p := get_parent()
+		if p and "player" in p:
+			player = p.player
 	_pulse += delta * 3.5
 	queue_redraw()
 

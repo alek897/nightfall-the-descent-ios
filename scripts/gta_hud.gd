@@ -116,10 +116,9 @@ func _add_minimap() -> void:
 	minimap = LivingMinimapScript.new()
 	GameSettings.set_stage("HUD:3b_mm_add")
 	add_child(minimap)
-	GameSettings.set_stage("HUD:4_mm_player")
-	minimap.set("player", player)
 	GameSettings.set_stage("HUD:5_mm_anchors")
 	minimap.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	GameSettings.set_stage("HUD:5b_mm_offsets")
 	minimap.offset_left = 26.0
 	minimap.offset_top = -148.0
 	minimap.offset_right = 222.0

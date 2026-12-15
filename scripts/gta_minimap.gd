@@ -6,6 +6,7 @@ const MAP_SCALE := 22.0
 const MAP_W := 188.0
 const MAP_H := 104.0
 var _pulse := 0.0
+var _first_draw := true
 
 func _ready() -> void:
 	GameSettings.set_stage("Minimap:_ready")
@@ -14,6 +15,10 @@ func _ready() -> void:
 	clip_contents = true
 
 func _process(delta: float) -> void:
+	if player == null:
+		var p := get_parent()
+		if p and "player" in p:
+			player = p.player
 	_pulse += delta * 3.5
 	queue_redraw()
 
@@ -37,6 +42,8 @@ func _draw_room_rect(rx1: float, rz1: float, rx2: float, rz2: float, col: Color,
 		draw_polyline(line_pts, border, 1.5, true)
 
 func _draw() -> void:
+	if _first_draw:
+		GameSettings.set_stage("Minimap:_draw_start")
 	var frame_rect := Rect2(0, 0, MAP_W + 8, MAP_H + 22)
 	draw_rect(frame_rect, Color(0.03, 0.04, 0.06, 0.88), true)
 	var border_col := Color(0.294, 0.639, 0.890, 0.85) if (player and player.is_crouching) else Color(1.0, 1.0, 1.0, 0.24)
@@ -109,3 +116,6 @@ func _draw() -> void:
 	var st_x := 4.0 + w_hp + w_ar + 4.0
 	draw_rect(Rect2(st_x, bar_y, w_st, bar_h), Color(0.25, 0.22, 0.10, 0.9), true)
 	draw_rect(Rect2(st_x, bar_y, w_st * clampf(player.stamina, 0.0, 1.0), bar_h), Color(0.95, 0.75, 0.18, 0.95), true)
+	if _first_draw:
+		_first_draw = false
+		GameSettings.set_stage("Minimap:_draw_done")

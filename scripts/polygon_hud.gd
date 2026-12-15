@@ -114,7 +114,6 @@ func _apply_btn_active(btn: Button, active: bool, accent: Color = GTA_BLUE) -> v
 func _add_minimap() -> void:
 	minimap = PolyMinimapScript.new()
 	add_child(minimap)
-	minimap.set("player", player)
 	minimap.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	minimap.offset_left = 26.0
 	minimap.offset_top = -148.0

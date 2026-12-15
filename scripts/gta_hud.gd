@@ -51,19 +51,28 @@ func _ready() -> void:
 		joy_zone.offset_right = 410.0
 	if joy_bg:
 		_joy_center = joy_bg.global_position + joy_bg.size * 0.5
+	GameSettings.set_stage("HUD:1_sprint")
 	_style_sprint_btn()
+	GameSettings.set_stage("HUD:2_minimap")
 	_add_minimap()
+	GameSettings.set_stage("HUD:3_crosshair")
 	_add_crosshair()
+	GameSettings.set_stage("HUD:4_buttons")
 	_add_gta_action_buttons()
+	GameSettings.set_stage("HUD:5_topright")
 	_add_top_right_hud()
+	GameSettings.set_stage("HUD:6_wheel")
 	_add_weapon_wheel()
+	GameSettings.set_stage("HUD:7_overlay")
 	_add_sleep_overlay()
+	GameSettings.set_stage("HUD:8_banner")
 	var scene := get_parent()
 	if scene and scene.name == "TestPolygon":
 		_show_area_banner("NEW YORK CRIMES", "ТЕСТОВЫЙ ПОЛИГОН • NYC")
 	else:
 		_show_area_banner("NEW YORK CRIMES", "АПАРТАМЕНТЫ • NYC")
 
+	GameSettings.set_stage("HUD:9_signals")
 	if scene and scene.has_signal("wanted_changed"):
 		scene.wanted_changed.connect(_on_wanted_changed)
 

@@ -58,7 +58,11 @@ func _read_log_errors() -> String:
 				errs.append("  " + lines[i + 1].strip_edges())
 	if errs.size() > 12:
 		errs = errs.slice(errs.size() - 12, errs.size())
-	return "\n".join(errs)
+	var tail := lines.slice(maxi(0, lines.size() - 8), lines.size())
+	var tail_txt := "\n".join(tail).strip_edges()
+	if errs.is_empty():
+		return tail_txt
+	return "\n".join(errs) + "\n--- Хвост лога ---\n" + tail_txt
 
 func set_stage(stage: String) -> void:
 	var f := FileAccess.open(STAGE_PATH, FileAccess.WRITE)

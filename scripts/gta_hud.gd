@@ -19,8 +19,8 @@ var btn_reload: Button = null
 var btn_wheel: Button = null
 var btn_door: Button = null
 
-var weapon_wheel: GTAWeaponWheel = null
-var minimap: GTAMinimap = null
+var weapon_wheel: Control = null
+var minimap: Control = null
 var cash_lbl: Label = null
 var cash_delta_lbl: Label = null
 var clock_lbl: Label = null
@@ -43,6 +43,9 @@ var _hit_flash := 0.0
 
 const JOY_RADIUS := 56.0
 const GTA_BLUE := Color(0.294, 0.639, 0.890, 1.0)
+const LivingMinimapScript = preload("res://scripts/gta_minimap.gd")
+const PolyMinimapScript = preload("res://scripts/polygon_minimap.gd")
+const WeaponWheelScript = preload("res://scripts/gta_weapon_wheel.gd")
 
 func _ready() -> void:
 	GameSettings.set_stage("HUD:_ready_start")
@@ -122,13 +125,19 @@ func _apply_btn_active(btn: Button, active: bool, accent: Color = GTA_BLUE) -> v
 	btn.add_theme_color_override("font_pressed_color", Color(0.05, 0.06, 0.08, 1.0))
 
 func _add_minimap() -> void:
-	minimap = GTAMinimap.new()
+	GameSettings.set_stage("HUD:2a_check_scene")
+	var scene := get_parent()
+	var is_poly := scene != null and scene.name == "TestPolygon"
+	GameSettings.set_stage("HUD:2b_new_minimap")
+	minimap = PolyMinimapScript.new() if is_poly else LivingMinimapScript.new()
+	GameSettings.set_stage("HUD:2c_cfg_minimap")
 	minimap.player = player
 	minimap.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	minimap.offset_left = 26.0
 	minimap.offset_top = -148.0
 	minimap.offset_right = 222.0
 	minimap.offset_bottom = -22.0
+	GameSettings.set_stage("HUD:2d_add_minimap")
 	add_child(minimap)
 
 func _add_crosshair() -> void:
@@ -319,7 +328,7 @@ func _reset_touch_state() -> void:
 		player.stop_attack()
 
 func _add_weapon_wheel() -> void:
-	weapon_wheel = GTAWeaponWheel.new()
+	weapon_wheel = WeaponWheelScript.new()
 	weapon_wheel.weapon_selected.connect(func(wid: int):
 		if player:
 			player.equip_weapon(wid)

@@ -34,7 +34,7 @@ light_energy = 0.75
 shadow_enabled = true
 
 [node name="Jason" type="CharacterBody3D" parent="."]
-transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0.0, 0.0, -21.0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0, 0.0, -21.0)
 script = ExtResource("2_jason")
 
 [node name="Col" type="CollisionShape3D" parent="Jason"]

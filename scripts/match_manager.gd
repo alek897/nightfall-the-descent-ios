@@ -7,23 +7,23 @@ var _ct_score: int = 0
 var _t_score: int = 0
 
 var _ct_spawns: Array[Vector3] = [
-	Vector3(-20.0, 0.35, -25.0),
-	Vector3(-20.0, 0.35, -30.0),
-	Vector3(-15.0, 0.35, -30.0),
-	Vector3(-15.0, 0.25, -20.0),
+	Vector3(-27.0, 2.25, -4.0),
+	Vector3(-26.0, 2.25, -6.0),
+	Vector3(-25.0, 2.25, -2.0),
+	Vector3(-28.0, 2.25, -1.0),
 ]
 var _t_spawns: Array[Vector3] = [
-	Vector3(20.0, 0.25, -15.0),
-	Vector3(20.0, 0.25, -10.0),
-	Vector3(20.0, 0.25, -5.0),
-	Vector3(15.0, 0.25, 0.0),
+	Vector3(25.0, 0.25, -9.0),
+	Vector3(26.0, 0.25, -6.0),
+	Vector3(28.0, 0.25, -4.0),
+	Vector3(29.0, 0.25, -7.0),
 ]
 var _patrol_points: Array[Vector3] = [
-	Vector3(0.0, 0.25, -20.0),
-	Vector3(-5.0, 0.25, -25.0),
+	Vector3(-14.0, 0.25, -18.0),
+	Vector3(0.0, 0.25, -18.0),
+	Vector3(10.0, 0.25, -16.0),
+	Vector3(-5.0, 0.25, -24.0),
 	Vector3(5.0, 0.25, -15.0),
-	Vector3(10.0, 0.25, -15.0),
-	Vector3(15.0, 0.45, -5.0),
 ]
 
 const CT_NAMES: Array[String] = ["Archie", "Ghost", "Viper", "Specter"]
@@ -43,7 +43,7 @@ func _ready() -> void:
 	_player = PlayerFPS.new()
 	_player.add_to_group("combatants")
 	var p_spawns: Array[Vector3] = _ct_spawns if GameState.player_team == "CT" else _t_spawns
-	var p_yaw: float = -2.35 if GameState.player_team == "CT" else 0.78
+	var p_yaw: float = -2.05 if GameState.player_team == "CT" else 1.57
 	add_child(_player)
 	_player.global_position = p_spawns[0]
 	_player.rotation.y = p_yaw
@@ -103,7 +103,7 @@ func _on_player_died(killer_name: String, killer_team: String, is_headshot: bool
 	get_tree().create_timer(3.0).timeout.connect(func():
 		if is_instance_valid(_player):
 			var sp: Array[Vector3] = _ct_spawns if _player.team == "CT" else _t_spawns
-			_player.respawn_at(sp[randi() % sp.size()], -2.35 if _player.team == "CT" else 0.78)
+			_player.respawn_at(sp[randi() % sp.size()], -2.05 if _player.team == "CT" else 1.57)
 	)
 
 func _on_bot_killed(killer_name: String, killer_team: String, victim_name: String, victim_team: String, is_headshot: bool) -> void:

@@ -36,8 +36,8 @@ const WALK_SPEED: float = 5.4
 const CROUCH_SPEED: float = 2.9
 const JUMP_VEL: float = 5.2
 const GRAVITY: float = 16.0
-const VM_BASE_POS: Vector3 = Vector3(0.22, -0.20, -0.42)
-const VM_SCOPE_POS: Vector3 = Vector3(0.07, -0.145, -0.32)
+const VM_BASE_POS: Vector3 = Vector3(0.20, -0.19, -0.40)
+const VM_SCOPE_POS: Vector3 = Vector3(0.06, -0.135, -0.30)
 
 func _ready() -> void:
 	collision_layer = 2
@@ -93,46 +93,94 @@ func _ready() -> void:
 
 func _build_fpv_hands() -> void:
 	var glove_mat := StandardMaterial3D.new()
-	glove_mat.albedo_color = Color(0.14, 0.14, 0.16)
+	glove_mat.albedo_color = Color(0.13, 0.14, 0.16) if team == "CT" else Color(0.18, 0.15, 0.12)
 	glove_mat.roughness = 0.78
 
-	var sleeve_mat := StandardMaterial3D.new()
-	sleeve_mat.albedo_color = Color(0.16, 0.22, 0.34) if team == "CT" else Color(0.28, 0.18, 0.14)
-	sleeve_mat.roughness = 0.85
+	var skin_mat := StandardMaterial3D.new()
+	skin_mat.albedo_color = Color(0.76, 0.60, 0.48)
+	skin_mat.roughness = 0.72
 
-	# Left gloved hand + forearm cradling the M4 handguard (like Standoff 2 video)
+	var sleeve_mat := StandardMaterial3D.new()
+	sleeve_mat.albedo_color = Color(0.15, 0.21, 0.33) if team == "CT" else Color(0.36, 0.27, 0.18)
+	sleeve_mat.roughness = 0.88
+
+	# Left gloved hand + fingers cradling underneath the M4 handguard
 	left_arm_node = Node3D.new()
-	left_arm_node.position = Vector3(-0.04, -0.04, -0.18)
+	left_arm_node.position = Vector3(-0.005, -0.028, -0.17)
 	vm_anchor.add_child(left_arm_node)
 
-	var l_glove := MeshInstance3D.new()
-	var g_box := BoxMesh.new()
-	g_box.size = Vector3(0.075, 0.065, 0.11)
-	g_box.material = glove_mat
-	l_glove.mesh = g_box
-	l_glove.position = Vector3(0.0, 0.015, -0.02)
-	l_glove.rotation_degrees = Vector3(12, 18, -14)
-	left_arm_node.add_child(l_glove)
+	var l_palm := MeshInstance3D.new()
+	var lp_box := BoxMesh.new()
+	lp_box.size = Vector3(0.062, 0.032, 0.085)
+	lp_box.material = glove_mat
+	l_palm.mesh = lp_box
+	l_palm.position = Vector3(-0.008, -0.004, 0.0)
+	l_palm.rotation_degrees = Vector3(6, 12, -16)
+	left_arm_node.add_child(l_palm)
+
+	var l_fingers := MeshInstance3D.new()
+	var lf_box := BoxMesh.new()
+	lf_box.size = Vector3(0.022, 0.044, 0.072)
+	lf_box.material = glove_mat if team == "CT" else skin_mat
+	l_fingers.mesh = lf_box
+	l_fingers.position = Vector3(0.024, 0.016, 0.0)
+	l_fingers.rotation_degrees = Vector3(4, 10, 12)
+	left_arm_node.add_child(l_fingers)
+
+	var l_wrist := MeshInstance3D.new()
+	var lw_cyl := CylinderMesh.new()
+	lw_cyl.top_radius = 0.028
+	lw_cyl.bottom_radius = 0.034
+	lw_cyl.height = 0.10
+	lw_cyl.material = glove_mat
+	l_wrist.mesh = lw_cyl
+	l_wrist.position = Vector3(-0.042, -0.036, 0.068)
+	l_wrist.rotation_degrees = Vector3(58, -32, 22)
+	left_arm_node.add_child(l_wrist)
 
 	var l_sleeve := MeshInstance3D.new()
 	var s_cyl := CylinderMesh.new()
-	s_cyl.top_radius = 0.036
-	s_cyl.bottom_radius = 0.044
-	s_cyl.height = 0.30
+	s_cyl.top_radius = 0.038
+	s_cyl.bottom_radius = 0.048
+	s_cyl.height = 0.34
 	s_cyl.material = sleeve_mat
 	l_sleeve.mesh = s_cyl
-	l_sleeve.position = Vector3(-0.15, -0.14, 0.14)
-	l_sleeve.rotation_degrees = Vector3(68, -28, 12)
+	l_sleeve.position = Vector3(-0.155, -0.14, 0.195)
+	l_sleeve.rotation_degrees = Vector3(58, -34, 24)
 	left_arm_node.add_child(l_sleeve)
 
-	# Right gloved hand on pistol grip
-	var r_glove := MeshInstance3D.new()
-	var rg_box := BoxMesh.new()
-	rg_box.size = Vector3(0.065, 0.075, 0.085)
-	rg_box.material = glove_mat
-	r_glove.mesh = rg_box
-	r_glove.position = Vector3(0.01, -0.06, 0.14)
-	vm_anchor.add_child(r_glove)
+	# Right gloved hand + forearm gripping the M4 pistol grip
+	var r_arm := Node3D.new()
+	r_arm.position = Vector3(0.0, -0.068, 0.095)
+	vm_anchor.add_child(r_arm)
+
+	var r_palm := MeshInstance3D.new()
+	var rp_box := BoxMesh.new()
+	rp_box.size = Vector3(0.056, 0.068, 0.072)
+	rp_box.material = glove_mat
+	r_palm.mesh = rp_box
+	r_palm.rotation_degrees = Vector3(18, -6, 6)
+	r_arm.add_child(r_palm)
+
+	var r_thumb := MeshInstance3D.new()
+	var rt_box := BoxMesh.new()
+	rt_box.size = Vector3(0.022, 0.024, 0.056)
+	rt_box.material = glove_mat if team == "CT" else skin_mat
+	r_thumb.mesh = rt_box
+	r_thumb.position = Vector3(-0.026, 0.024, -0.015)
+	r_thumb.rotation_degrees = Vector3(12, 16, 0)
+	r_arm.add_child(r_thumb)
+
+	var r_sleeve := MeshInstance3D.new()
+	var rs_cyl := CylinderMesh.new()
+	rs_cyl.top_radius = 0.036
+	rs_cyl.bottom_radius = 0.048
+	rs_cyl.height = 0.32
+	rs_cyl.material = sleeve_mat
+	r_sleeve.mesh = rs_cyl
+	r_sleeve.position = Vector3(0.055, -0.095, 0.165)
+	r_sleeve.rotation_degrees = Vector3(56, 18, -14)
+	r_arm.add_child(r_sleeve)
 
 func bind_hud(h: HudSO2) -> void:
 	hud = h
@@ -150,7 +198,7 @@ func _play_equip_anim() -> void:
 	is_equipping = true
 	vm_anchor.position = VM_BASE_POS + Vector3(0.06, -0.24, 0.14)
 	vm_anchor.rotation_degrees = Vector3(-24.0, 28.0, 22.0)
-	left_arm_node.position = Vector3(-0.08, -0.14, 0.02)
+	left_arm_node.position = Vector3(-0.04, -0.11, 0.02)
 
 	var tw := create_tween()
 	# Lift M4 up into view

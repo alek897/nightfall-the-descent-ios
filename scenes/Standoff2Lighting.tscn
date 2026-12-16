@@ -1,12 +1,14 @@
 [gd_scene load_steps=4 format=3]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_so2"]
-sky_top_color = Color(0.24, 0.52, 0.86, 1)
-sky_horizon_color = Color(0.78, 0.84, 0.88, 1)
-ground_bottom_color = Color(0.38, 0.34, 0.28, 1)
-ground_horizon_color = Color(0.74, 0.68, 0.58, 1)
-sun_angle_max = 18.0
-sun_curve = 0.08
+sky_top_color = Color(0.16, 0.45, 0.86, 1)
+sky_horizon_color = Color(0.54, 0.76, 0.94, 1)
+sky_energy_multiplier = 0.72
+ground_bottom_color = Color(0.32, 0.28, 0.22, 1)
+ground_horizon_color = Color(0.56, 0.49, 0.39, 1)
+ground_energy_multiplier = 0.65
+sun_angle_max = 6.0
+sun_curve = 0.15
 
 [sub_resource type="Sky" id="Sky_so2"]
 sky_material = SubResource("ProceduralSkyMaterial_so2")
@@ -14,21 +16,14 @@ sky_material = SubResource("ProceduralSkyMaterial_so2")
 [sub_resource type="Environment" id="Environment_so2"]
 background_mode = 2
 sky = SubResource("Sky_so2")
-ambient_light_source = 3
-ambient_light_color = Color(0.86, 0.9, 0.96, 1)
-ambient_light_sky_contribution = 0.72
-ambient_light_energy = 1.15
+ambient_light_source = 2
+ambient_light_color = Color(0.74, 0.82, 0.92, 1)
+ambient_light_energy = 0.55
 tonemap_mode = 2
-tonemap_exposure = 1.08
-tonemap_white = 1.15
-glow_enabled = true
-glow_intensity = 0.28
-glow_strength = 0.72
-glow_bloom = 0.12
-glow_hdr_threshold = 1.05
-fog_enabled = true
-fog_light_color = Color(0.79, 0.81, 0.78, 1)
-fog_density = 0.0022
+tonemap_exposure = 0.88
+tonemap_white = 1.2
+glow_enabled = false
+fog_enabled = false
 
 [node name="Standoff2Lighting" type="Node3D"]
 
@@ -37,15 +32,9 @@ environment = SubResource("Environment_so2")
 
 [node name="SunLight" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.848048, -0.258819, 0.462092, 0, 0.872496, 0.488621, -0.529919, -0.414374, 0.739919, 0, 28, 0)
-light_color = Color(1, 0.945, 0.84, 1)
-light_energy = 1.65
+light_color = Color(1, 0.94, 0.82, 1)
+light_energy = 1.1
 shadow_enabled = true
-shadow_bias = 0.04
-directional_shadow_mode = 2
-directional_shadow_max_distance = 110.0
-
-[node name="BounceFillLight" type="DirectionalLight3D" parent="."]
-transform = Transform3D(-0.848048, 0.18, -0.498, 0, 0.94, 0.34, 0.529919, 0.288, -0.797, 0, 12, 0)
-light_color = Color(0.68, 0.82, 1, 1)
-light_energy = 0.35
-shadow_enabled = false
+shadow_bias = 0.05
+directional_shadow_mode = 0
+directional_shadow_max_distance = 45.0

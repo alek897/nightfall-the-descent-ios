@@ -93,9 +93,9 @@ func _ready() -> void:
 	if r_res:
 		rifle_fpv_node = r_res.instantiate() as Node3D
 		if rifle_fpv_node:
-			rifle_fpv_node.position = Vector3(0.0, -1.054, 0.0)
+			rifle_fpv_node.position = Vector3(0.10, -1.31, -0.12)
 			rifle_fpv_node.rotation_degrees = Vector3(0.0, 180.0, 0.0)
-			rifle_fpv_node.scale = Vector3(0.031, 0.031, 0.031)
+			rifle_fpv_node.scale = Vector3(0.038, 0.038, 0.038)
 			rifle_fpv_node.visible = false
 			cam.add_child(rifle_fpv_node)
 			rifle_anim = _find_anim(rifle_fpv_node)
@@ -112,9 +112,9 @@ func _ready() -> void:
 	if a_res:
 		akm_fpv_node = a_res.instantiate() as Node3D
 		if akm_fpv_node:
-			akm_fpv_node.position = Vector3(0.0, -0.02, -0.04)
-			akm_fpv_node.rotation_degrees = Vector3(0.0, 180.0, 0.0)
-			akm_fpv_node.scale = Vector3(0.011, 0.011, 0.011)
+			akm_fpv_node.position = Vector3(0.16, -0.20, -0.06)
+			akm_fpv_node.rotation_degrees = Vector3(0.0, 0.0, 0.0)
+			akm_fpv_node.scale = Vector3(1.0, 1.0, 1.0)
 			akm_fpv_node.visible = false
 			cam.add_child(akm_fpv_node)
 			akm_anim = _find_anim(akm_fpv_node)

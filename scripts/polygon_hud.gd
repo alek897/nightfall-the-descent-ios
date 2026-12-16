@@ -140,7 +140,7 @@ func _add_crosshair() -> void:
 		var col := Color(1.0, 0.22, 0.22) if is_hit else Color(0.98, 0.99, 1.0, 0.96)
 		crosshair.draw_circle(c, 3.4, Color(0.0, 0.0, 0.0, 0.72))
 		crosshair.draw_circle(c, 2.1, col)
-		var show_ticks: bool = (player != null) and player.weapon_id == 1 and (player.is_aiming or player.is_firing or is_hit)
+		var show_ticks: bool = (player != null) and (player.weapon_id == 1 or player.weapon_id == 2) and (player.is_aiming or player.is_firing or is_hit)
 		if show_ticks:
 			var sp := 6.0 + player._recoil_kick * 7.0
 			crosshair.draw_line(c + Vector2(-sp - 6, 0), c + Vector2(-sp, 0), col, 1.8)
@@ -371,7 +371,7 @@ func _on_vehicle_changed(veh: GTAVehicle) -> void:
 	if btn_attack: btn_attack.visible = not in_car
 	if btn_aim: btn_aim.visible = not in_car
 	if btn_wheel: btn_wheel.visible = not in_car
-	if btn_reload: btn_reload.visible = (not in_car) and (player != null and player.weapon_id == 1)
+	if btn_reload: btn_reload.visible = (not in_car) and (player != null and (player.weapon_id == 1 or player.weapon_id == 2))
 	if crosshair: crosshair.visible = not in_car
 
 	if btn_gas: btn_gas.visible = in_car
@@ -402,7 +402,7 @@ func _add_weapon_wheel() -> void:
 func _open_weapon_wheel() -> void:
 	if player and weapon_wheel and not _locked and player.driving_vehicle == null:
 		_reset_touch_state()
-		weapon_wheel.open_wheel(player.weapon_id, player.ammo_mag, player.ammo_reserve)
+		weapon_wheel.open_wheel(player.weapon_id, player.ammo_mag, player.ammo_reserve, player.pistol_mag, player.pistol_reserve)
 
 func _on_ammo_updated(mag: int, res: int, wid: int) -> void:
 	if btn_attack:
@@ -410,7 +410,7 @@ func _on_ammo_updated(mag: int, res: int, wid: int) -> void:
 	if btn_reload:
 		btn_reload.visible = (wid == 1) and (player == null or player.driving_vehicle == null)
 	if weapon_lbl:
-		weapon_lbl.text = "SG 553  %d / %d" % [mag, res] if wid == 1 else "КУЛАКИ"
+		weapon_lbl.text = "SG 553  %d / %d" % [mag, res] if wid == 1 else ("ПИСТОЛЕТ  %d / %d" % [mag, res] if wid == 2 else "КУЛАКИ")
 
 func _add_top_right_hud() -> void:
 	var vbox := VBoxContainer.new()

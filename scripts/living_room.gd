@@ -299,19 +299,20 @@ func _on_sleep_cutscene() -> void:
 		return
 	jason.cutscene_lock = true
 	jason.stop_attack()
-	jason.is_sitting = true
-	jason.is_lying = true
-	jason.global_position = Vector3(-1.90, -0.12, -2.05)
-	jason.rotation.y = -1.57
+	jason.global_position = Vector3(-1.35, -0.12, -2.05)
+	jason.model_pivot.rotation.y = -1.57
+	jason.start_sleep_sequence()
 
 	director.begin_cinema(hud, self, true)
 	var cam := director.cam
-	cam.global_position = Vector3(-0.35, 1.25, -1.20)
-	cam.look_at(Vector3(-1.85, 0.45, -2.05), Vector3.UP)
+	cam.global_position = Vector3(-0.20, 1.45, -1.05)
+	cam.look_at(Vector3(-1.85, 0.70, -2.05), Vector3.UP)
 
+	var tw_move := create_tween()
+	tw_move.tween_property(jason, "global_position", Vector3(-1.90, -0.12, -2.05), 1.15)
 	var tw_cam := create_tween()
-	tw_cam.tween_property(cam, "global_position", Vector3(0.45, 2.05, -2.45), 1.55)
-	await _wait_cutscene(1.55)
+	tw_cam.tween_property(cam, "global_position", Vector3(0.45, 2.05, -2.45), 2.80)
+	await _wait_cutscene(2.85)
 
 	var tw_fade := create_tween()
 	tw_fade.tween_property(director.fade_rect, "color:a", 1.0, 0.55)

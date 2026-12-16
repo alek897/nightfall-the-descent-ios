@@ -7,23 +7,23 @@ var _ct_score: int = 0
 var _t_score: int = 0
 
 var _ct_spawns: Array[Vector3] = [
-	Vector3(-18.0, 1.2, -16.0),
-	Vector3(-14.0, 1.2, -12.0),
-	Vector3(-22.0, 1.2, -14.0),
-	Vector3(-16.0, 1.2, -20.0),
+	Vector3(-20.0, 0.35, -25.0),
+	Vector3(-20.0, 0.35, -30.0),
+	Vector3(-15.0, 0.35, -30.0),
+	Vector3(-15.0, 0.25, -20.0),
 ]
 var _t_spawns: Array[Vector3] = [
-	Vector3(18.0, 1.2, 12.0),
-	Vector3(14.0, 1.2, 8.0),
-	Vector3(22.0, 1.2, 10.0),
-	Vector3(16.0, 1.2, 15.0),
+	Vector3(20.0, 0.25, -15.0),
+	Vector3(20.0, 0.25, -10.0),
+	Vector3(20.0, 0.25, -5.0),
+	Vector3(15.0, 0.25, 0.0),
 ]
 var _patrol_points: Array[Vector3] = [
-	Vector3(0.0, 1.2, 0.0),
-	Vector3(-8.0, 1.2, 4.0),
-	Vector3(8.0, 1.2, -4.0),
-	Vector3(-6.0, 1.2, -10.0),
-	Vector3(6.0, 1.2, 8.0),
+	Vector3(0.0, 0.25, -20.0),
+	Vector3(-5.0, 0.25, -25.0),
+	Vector3(5.0, 0.25, -15.0),
+	Vector3(10.0, 0.25, -15.0),
+	Vector3(15.0, 0.45, -5.0),
 ]
 
 const CT_NAMES: Array[String] = ["Archie", "Ghost", "Viper", "Specter"]

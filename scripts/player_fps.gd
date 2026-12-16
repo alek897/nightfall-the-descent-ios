@@ -116,12 +116,12 @@ func _build_fpv_hands() -> void:
 
 	var l_sleeve := MeshInstance3D.new()
 	var s_cyl := CylinderMesh.new()
-	s_cyl.top_radius = 0.045
-	s_cyl.bottom_radius = 0.056
-	s_cyl.height = 0.34
+	s_cyl.top_radius = 0.036
+	s_cyl.bottom_radius = 0.044
+	s_cyl.height = 0.30
 	s_cyl.material = sleeve_mat
 	l_sleeve.mesh = s_cyl
-	l_sleeve.position = Vector3(-0.11, -0.11, 0.12)
+	l_sleeve.position = Vector3(-0.15, -0.14, 0.14)
 	l_sleeve.rotation_degrees = Vector3(68, -28, 12)
 	left_arm_node.add_child(l_sleeve)
 

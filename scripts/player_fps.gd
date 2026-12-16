@@ -196,7 +196,6 @@ func _start_reload() -> void:
 		is_reloading = false
 		if hud:
 			hud.update_ammo(mag_ammo, reserve_ammo, false)
-	_play_equip_anim()
 	)
 
 func _physics_process(delta: float) -> void:
@@ -353,3 +352,4 @@ func respawn_at(pos: Vector3, yaw_rad: float) -> void:
 		hud.hide_death()
 		hud.update_vitals(hp, armor)
 		hud.update_ammo(mag_ammo, reserve_ammo, false)
+	_play_equip_anim()

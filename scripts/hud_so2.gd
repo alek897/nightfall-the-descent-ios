@@ -6,6 +6,8 @@ signal scope_toggled(scoped: bool)
 signal jump_pressed()
 signal crouch_toggled(crouching: bool)
 signal reload_pressed()
+signal inspect_pressed()
+signal buy_item_requested(item_id: String)
 signal pause_to_menu()
 
 var move_vec: Vector2 = Vector2.ZERO
@@ -18,12 +20,15 @@ var _look_touch_idx: int = -1
 var _scoped: bool = false
 var _crouching: bool = false
 var _paused: bool = false
+var _shop_open: bool = false
 
 var _joy_root: Control
 var _joy_knob: ColorRect
 var _ammo_label: Label
 var _hp_label: Label
 var _armor_label: Label
+var _money_lbl: Label
+var _shop_btn: Button
 var _ct_score_lbl: Label
 var _t_score_lbl: Label
 var _timer_lbl: Label
@@ -35,6 +40,9 @@ var _damage_flash: ColorRect
 var _respawn_panel: PanelContainer
 var _respawn_lbl: Label
 var _pause_panel: PanelContainer
+var _shop_panel: PanelContainer
+var _shop_balance_lbl: Label
+var _shop_item_btns: Dictionary = {}
 var _kill_badge_lbl: Label
 var _minimap: SO2Minimap
 
@@ -47,12 +55,9 @@ class SO2Minimap extends Control:
 	func _draw() -> void:
 		var c: Vector2 = size * 0.5
 		var r: float = minf(size.x, size.y) * 0.48
-		# Dark circular radar backing
 		draw_circle(c, r, Color(0.08, 0.10, 0.14, 0.76))
-		# Subtle inner rings & cross
 		draw_arc(c, r, 0.0, TAU, 48, Color(0.65, 0.72, 0.82, 0.55), 1.8)
 		draw_arc(c, r * 0.55, 0.0, TAU, 36, Color(0.45, 0.52, 0.62, 0.25), 1.0)
-		# Player FOV cone (pointing up in radar space)
 		var cone := PackedVector2Array([
 			c,
 			c + Vector2(-r * 0.42, -r * 0.82),
@@ -60,7 +65,6 @@ class SO2Minimap extends Control:
 		])
 		draw_colored_polygon(cone, Color(1.0, 1.0, 1.0, 0.18))
 
-		# World-to-radar transform (rotate by -player_yaw so forward is UP)
 		var scale_m: float = r / 42.0
 		var cy: float = cos(player_yaw)
 		var sy: float = sin(player_yaw)
@@ -75,7 +79,6 @@ class SO2Minimap extends Control:
 			var dot_col: Color = Color(0.28, 0.68, 1.0, 0.95) if is_ally else Color(1.0, 0.24, 0.22, 0.95)
 			draw_circle(c + pt, 4.2, dot_col)
 
-		# Center player dot
 		draw_circle(c, 4.6, Color(1.0, 1.0, 1.0, 1.0))
 
 func _ready() -> void:
@@ -114,7 +117,7 @@ func _build_ui() -> void:
 	_crosshair_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_crosshair_tex)
 
-	# TOP-LEFT: Killfeed (exact Standoff 2 placement from video!)
+	# TOP-LEFT: Killfeed + Money & Shop Button
 	_killfeed_box = VBoxContainer.new()
 	_killfeed_box.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	_killfeed_box.position = Vector2(18, 16)
@@ -122,6 +125,37 @@ func _build_ui() -> void:
 	_killfeed_box.add_theme_constant_override("separation", 4)
 	_killfeed_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_killfeed_box)
+
+	var shop_bar := HBoxContainer.new()
+	shop_bar.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	shop_bar.position = Vector2(18, 138)
+	shop_bar.add_theme_constant_override("separation", 10)
+	root.add_child(shop_bar)
+
+	_money_lbl = Label.new()
+	_money_lbl.text = "$ 16000"
+	_money_lbl.add_theme_font_size_override("font_size", 20)
+	_money_lbl.add_theme_color_override("font_color", Color(0.38, 0.95, 0.45))
+	var sb_m := StyleBoxFlat.new()
+	sb_m.bg_color = Color(0.06, 0.08, 0.12, 0.78)
+	sb_m.set_corner_radius_all(4)
+	sb_m.content_margin_left = 10
+	sb_m.content_margin_right = 10
+	sb_m.content_margin_top = 4
+	sb_m.content_margin_bottom = 4
+	_money_lbl.add_theme_stylebox_override("normal", sb_m)
+	shop_bar.add_child(_money_lbl)
+
+	_shop_btn = Button.new()
+	_shop_btn.text = "МАГАЗИН"
+	_shop_btn.custom_minimum_size = Vector2(118, 36)
+	_shop_btn.add_theme_font_size_override("font_size", 15)
+	var sb_sb := StyleBoxFlat.new()
+	sb_sb.bg_color = Color(0.18, 0.52, 0.88, 0.92)
+	sb_sb.set_corner_radius_all(4)
+	_shop_btn.add_theme_stylebox_override("normal", sb_sb)
+	_shop_btn.pressed.connect(_toggle_shop)
+	shop_bar.add_child(_shop_btn)
 
 	# TOP-CENTER: Team Avatars + Score + Timer
 	var top_bar := HBoxContainer.new()
@@ -133,7 +167,6 @@ func _build_ui() -> void:
 	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(top_bar)
 
-	# CT mini avatars
 	for i in range(3):
 		var av := ColorRect.new()
 		av.custom_minimum_size = Vector2(22, 26)
@@ -160,14 +193,13 @@ func _build_ui() -> void:
 	score_hb.add_child(_ct_score_lbl)
 	score_hb.add_child(_t_score_lbl)
 
-	# T mini avatars
 	for i in range(3):
 		var av_t := ColorRect.new()
 		av_t.custom_minimum_size = Vector2(22, 26)
 		av_t.color = Color(0.92, 0.56, 0.18, 0.85)
 		top_bar.add_child(av_t)
 
-	# TOP-RIGHT: Circular Minimap + Pause/Chat/Mic/Scoreboard + Secondary Pistol Slot
+	# TOP-RIGHT: Circular Minimap + Pause/Chat/Scoreboard + Secondary Pistol Slot
 	_minimap = SO2Minimap.new()
 	_minimap.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_minimap.position = Vector2(-188, 12)
@@ -235,7 +267,7 @@ func _build_ui() -> void:
 	_fps_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92, 0.72))
 	root.add_child(_fps_lbl)
 
-	# BOTTOM-CENTER: Kill Badge + HP/Armor + Ammo (exact Standoff 2 bottom bar!)
+	# BOTTOM-CENTER: Kill Badge + HP/Armor + Ammo
 	_kill_badge_lbl = Label.new()
 	_kill_badge_lbl.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	_kill_badge_lbl.offset_top = -92
@@ -274,7 +306,7 @@ func _build_ui() -> void:
 	_ammo_label.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
 	bottom_bar.add_child(_ammo_label)
 
-	# BOTTOM-RIGHT: Standoff 2 buttons + Primary M4 slot
+	# BOTTOM-RIGHT: Standoff 2 buttons + Primary M4 slot + Inspect button
 	var fire_main := _make_icon_btn("res://assets/hud/hud_fire_main.png", Vector2(114, 114))
 	fire_main.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	fire_main.position = Vector2(-280, -182)
@@ -319,6 +351,19 @@ func _build_ui() -> void:
 	reload_btn.pressed.connect(func(): reload_pressed.emit())
 	root.add_child(reload_btn)
 
+	var inspect_btn := Button.new()
+	inspect_btn.text = "ОСМОТР"
+	inspect_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	inspect_btn.position = Vector2(-336, -68)
+	inspect_btn.custom_minimum_size = Vector2(84, 34)
+	inspect_btn.add_theme_font_size_override("font_size", 12)
+	var sb_ins := StyleBoxFlat.new()
+	sb_ins.bg_color = Color(0.10, 0.14, 0.20, 0.72)
+	sb_ins.set_corner_radius_all(4)
+	inspect_btn.add_theme_stylebox_override("normal", sb_ins)
+	inspect_btn.pressed.connect(func(): inspect_pressed.emit())
+	root.add_child(inspect_btn)
+
 	var rifle_tex := TextureRect.new()
 	rifle_tex.texture = _tex("res://assets/hud/slot_primary_rifle.png")
 	rifle_tex.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -328,6 +373,9 @@ func _build_ui() -> void:
 	rifle_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	rifle_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(rifle_tex)
+
+	# In-Match Buy Menu Overlay
+	_build_shop_panel(root)
 
 	# Respawn banner
 	_respawn_panel = PanelContainer.new()
@@ -387,6 +435,114 @@ func _build_ui() -> void:
 	)
 	pv.add_child(btn_exit)
 
+func _build_shop_panel(root: Control) -> void:
+	_shop_panel = PanelContainer.new()
+	_shop_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_shop_panel.custom_minimum_size = Vector2(560, 395)
+	_shop_panel.position = Vector2(-280, -198)
+	_shop_panel.visible = false
+	var sb_sh := StyleBoxFlat.new()
+	sb_sh.bg_color = Color(0.07, 0.09, 0.13, 0.95)
+	sb_sh.border_color = Color(0.24, 0.62, 0.98, 0.92)
+	sb_sh.set_border_width_all(2)
+	sb_sh.set_corner_radius_all(8)
+	sb_sh.content_margin_left = 18
+	sb_sh.content_margin_right = 18
+	sb_sh.content_margin_top = 14
+	sb_sh.content_margin_bottom = 14
+	_shop_panel.add_theme_stylebox_override("panel", sb_sh)
+	root.add_child(_shop_panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 12)
+	_shop_panel.add_child(vb)
+
+	var hdr := HBoxContainer.new()
+	vb.add_child(hdr)
+
+	var title := Label.new()
+	title.text = "МАГАЗИН ОРУЖИЯ"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_color_override("font_color", Color.WHITE)
+	hdr.add_child(title)
+
+	_shop_balance_lbl = Label.new()
+	_shop_balance_lbl.text = "$ 16000"
+	_shop_balance_lbl.add_theme_font_size_override("font_size", 22)
+	_shop_balance_lbl.add_theme_color_override("font_color", Color(0.38, 0.95, 0.45))
+	hdr.add_child(_shop_balance_lbl)
+
+	var items := [
+		{"id": "m4_gucci", "name": "M4 \"Gucci\" (Анимированная)", "desc": "Штурмовая винтовка • 30/90", "price": 3100},
+		{"id": "rifle_fpv", "name": "Tactical Rifle (Тактическая)", "desc": "Перчатки + анимации • 30/90", "price": 3500},
+		{"id": "akm_fpv", "name": "AKM Assault Rifle (Анимированный)", "desc": "Мощный урон • 30/90", "price": 2700},
+		{"id": "armor", "name": "Бронежилет + Шлем (100)", "desc": "Полное восстановление брони", "price": 1000},
+		{"id": "ammo", "name": "Боезапас (30 / 90)", "desc": "Полные магазины для текущего оружия", "price": 300},
+	]
+	for it in items:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		vb.add_child(row)
+
+		var info := VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(info)
+
+		var nm := Label.new()
+		nm.text = it["name"]
+		nm.add_theme_font_size_override("font_size", 17)
+		nm.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
+		info.add_child(nm)
+
+		var ds := Label.new()
+		ds.text = it["desc"]
+		ds.add_theme_font_size_override("font_size", 13)
+		ds.add_theme_color_override("font_color", Color(0.65, 0.72, 0.82))
+		info.add_child(ds)
+
+		var btn := Button.new()
+		btn.text = "$ %d" % it["price"]
+		btn.custom_minimum_size = Vector2(140, 42)
+		btn.add_theme_font_size_override("font_size", 15)
+		var item_id: String = it["id"]
+		btn.pressed.connect(func(): buy_item_requested.emit(item_id))
+		row.add_child(btn)
+		_shop_item_btns[item_id] = btn
+
+	var close_btn := Button.new()
+	close_btn.text = "ЗАКРЫТЬ"
+	close_btn.custom_minimum_size = Vector2(0, 40)
+	close_btn.pressed.connect(_toggle_shop)
+	vb.add_child(close_btn)
+
+func _toggle_shop() -> void:
+	_shop_open = not _shop_open
+	_shop_panel.visible = _shop_open
+	if _shop_open:
+		move_vec = Vector2.ZERO
+		_joy_touch_idx = -1
+		_look_touch_idx = -1
+		fire_pressed.emit(false)
+
+func update_shop_state(money: int, current_weapon: String, owned: Dictionary) -> void:
+	_money_lbl.text = "$ %d" % money
+	_shop_balance_lbl.text = "$ %d" % money
+	var prices := {"m4_gucci": 3100, "rifle_fpv": 3500, "akm_fpv": 2700}
+	for wid in ["m4_gucci", "rifle_fpv", "akm_fpv"]:
+		if _shop_item_btns.has(wid):
+			var b: Button = _shop_item_btns[wid]
+			var p: int = prices[wid]
+			if current_weapon == wid:
+				b.text = "В РУКАХ"
+				b.disabled = true
+			elif owned.get(wid, false):
+				b.text = "ВЫБРАТЬ"
+				b.disabled = false
+			else:
+				b.text = "$ %d" % p
+				b.disabled = money < p
+
 func _process(delta: float) -> void:
 	_fps_lbl.text = "FPS %d" % Engine.get_frames_per_second()
 	_crosshair_spread = lerpf(_crosshair_spread, 1.0, delta * 12.0)
@@ -396,7 +552,7 @@ func pulse_crosshair() -> void:
 	_crosshair_spread = 1.55
 
 func show_kill_badge(is_headshot: bool) -> void:
-	_kill_badge_lbl.text = "☠ HEADSHOT" if is_headshot else "☠ SINGLE KILL"
+	_kill_badge_lbl.text = "☠ HEADSHOT (+$300)" if is_headshot else "☠ SINGLE KILL (+$300)"
 	_kill_badge_lbl.modulate.a = 1.0
 	var tw := create_tween()
 	tw.tween_interval(1.4)
@@ -435,7 +591,7 @@ func _toggle_pause() -> void:
 	_pause_panel.visible = _paused
 
 func _input(event: InputEvent) -> void:
-	if _paused:
+	if _paused or _shop_open:
 		return
 	var vp_w: float = get_viewport().get_visible_rect().size.x
 	if event is InputEventScreenTouch:

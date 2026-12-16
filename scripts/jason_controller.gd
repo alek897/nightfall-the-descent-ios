@@ -97,6 +97,8 @@ var _recoil_kick := 0.0
 var _cam_shake := 0.0
 var _draw_timer := 0.0
 var _punch_timer := 0.0
+var _punch_duration := 0.62
+var _punch_variant := 0
 var _punch_combo := 0
 var _combo_window := 0.0
 
@@ -346,14 +348,16 @@ func reload_weapon() -> void:
 		sfx_reload.play()
 
 func _trigger_punch() -> void:
-	if _punch_timer > 0.08:
+	if _punch_timer > 0.14:
 		return
 	if _combo_window <= 0.0:
 		_punch_combo = 0
 	else:
 		_punch_combo = (_punch_combo + 1) % 3
-	_punch_timer = 0.34 if _punch_combo < 2 else 0.44
-	_combo_window = 0.72
+	_punch_variant = randi() % 2
+	_punch_duration = AnimLibrary.BOXING_1_DURATION if _punch_variant == 0 else AnimLibrary.BOXING_2_DURATION
+	_punch_timer = _punch_duration
+	_combo_window = 0.85
 	is_sprinting = false
 	model_pivot.rotation.y = yaw
 	var fwd := Vector3(-sin(yaw), 0.0, -cos(yaw))
@@ -872,10 +876,13 @@ func _animate_jason(delta: float) -> void:
 
 	var hips_bob := 0.0
 	if moving and is_on_floor() and not is_crouching and not is_sitting and not is_lying:
-		var rate := lerpf(1.0, 1.85, run_ratio) / AnimLibrary.WALK_DURATION
+		var cycle_dur := lerpf(AnimLibrary.WALK_DURATION, AnimLibrary.RUN_DURATION, run_ratio)
+		var rate := lerpf(1.0, 1.15, run_ratio) / cycle_dur
 		_prev_walk_u = _walk_u
 		_walk_u = fmod(_walk_u + delta * rate, 1.0)
-		hips_bob = AnimLibrary.sample_float(AnimLibrary.JASON_WALK_HIPS_DY, _walk_u) * 0.65
+		var walk_bob := AnimLibrary.sample_float(AnimLibrary.JASON_WALK_HIPS_DY, _walk_u) * 0.65
+		var run_bob := AnimLibrary.sample_float(AnimLibrary.JASON_RUN_HIPS_DY, _walk_u) * 0.75
+		hips_bob = lerpf(walk_bob, run_bob, run_ratio)
 		if (_prev_walk_u < 0.08 and _walk_u >= 0.08) or (_prev_walk_u < 0.58 and _walk_u >= 0.58):
 			if step_audio:
 				step_audio.volume_db = -10.0
@@ -969,11 +976,16 @@ func _animate_jason(delta: float) -> void:
 			_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -0.64), w)
 			_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -0.64), w)
 	elif moving:
+		var run_blend := clampf((run_ratio - 0.12) / 0.55, 0.0, 1.0)
 		for bn in ["GLTF_created_0_rootJoint", "ValveBiped.Bip01_Spine_54", "ValveBiped.Bip01_Spine1_53", "ValveBiped.Bip01_Spine2_52", "ValveBiped.Bip01_Head1_29", "ValveBiped.Bip01_L_Clavicle_27", "ValveBiped.Bip01_R_Clavicle_50", "ValveBiped.Bip01_L_Thigh_3", "ValveBiped.Bip01_L_Calf_2", "ValveBiped.Bip01_L_Foot_1", "ValveBiped.Bip01_R_Thigh_7", "ValveBiped.Bip01_R_Calf_6", "ValveBiped.Bip01_R_Foot_5"]:
-			_set_bone_quat(bn, AnimLibrary.sample_quat(AnimLibrary.JASON_WALK, bn, _walk_u), w)
+			var qw := AnimLibrary.sample_quat(AnimLibrary.JASON_WALK, bn, _walk_u)
+			var qr := AnimLibrary.sample_quat(AnimLibrary.JASON_RUN, bn, _walk_u)
+			_set_bone_quat(bn, qw.slerp(qr, run_blend), w)
 		if not upper_combat:
 			for bn in ["ValveBiped.Bip01_L_UpperArm_26", "ValveBiped.Bip01_L_Forearm_25", "ValveBiped.Bip01_R_UpperArm_49", "ValveBiped.Bip01_R_Forearm_48"]:
-				_set_bone_quat(bn, AnimLibrary.sample_quat(AnimLibrary.JASON_WALK, bn, _walk_u), w)
+				var qw := AnimLibrary.sample_quat(AnimLibrary.JASON_WALK, bn, _walk_u)
+				var qr := AnimLibrary.sample_quat(AnimLibrary.JASON_RUN, bn, _walk_u)
+				_set_bone_quat(bn, qw.slerp(qr, run_blend), w)
 	elif _land_timer > 0.0:
 		var land_u := clampf(1.0 - (_land_timer / 0.26), 0.0, 1.0)
 		var lw := clampf(delta * 20.0, 0.0, 1.0)
@@ -1013,24 +1025,14 @@ func _animate_jason(delta: float) -> void:
 
 	if weapon_id == 0:
 		if _punch_timer > 0.0:
-			var p_prog := sin((_punch_timer / 0.36) * PI)
-			var spine_twist := (-0.42 if _punch_combo == 0 else 0.48) * p_prog
-			_set_bone("ValveBiped.Bip01_Spine_54", Vector3(spine_twist, 0.0, -0.08), 0.45)
-			if _punch_combo == 0:
-				_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.42, -1.48 * p_prog - 0.35), 0.45)
-				_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -0.15), 0.45)
-				_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.42, -0.65), 0.35)
-				_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -1.25), 0.35)
-			elif _punch_combo == 1:
-				_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.42, -1.55 * p_prog - 0.35), 0.45)
-				_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -0.12), 0.45)
-				_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.42, -0.65), 0.35)
-				_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -1.25), 0.35)
-			else:
-				_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.10, -1.38 * p_prog - 0.35), 0.48)
-				_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -1.05), 0.48)
-				_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.45, -0.55), 0.35)
-				_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -1.20), 0.35)
+			var punch_u := clampf(1.0 - (_punch_timer / maxf(0.05, _punch_duration)), 0.0, 1.0)
+			var punch_track := AnimLibrary.JASON_BOXING_1 if _punch_variant == 0 else AnimLibrary.JASON_BOXING_2
+			var pw := clampf(delta * 24.0, 0.0, 1.0)
+			for bn in ["ValveBiped.Bip01_Spine_54", "ValveBiped.Bip01_Spine1_53", "ValveBiped.Bip01_Spine2_52", "ValveBiped.Bip01_Head1_29", "ValveBiped.Bip01_L_Clavicle_27", "ValveBiped.Bip01_R_Clavicle_50", "ValveBiped.Bip01_L_UpperArm_26", "ValveBiped.Bip01_L_Forearm_25", "ValveBiped.Bip01_R_UpperArm_49", "ValveBiped.Bip01_R_Forearm_48"]:
+				_set_bone_quat(bn, AnimLibrary.sample_quat(punch_track, bn, punch_u), pw)
+			if not moving and is_on_floor() and not is_crouching:
+				for bn in ["GLTF_created_0_rootJoint", "ValveBiped.Bip01_L_Thigh_3", "ValveBiped.Bip01_L_Calf_2", "ValveBiped.Bip01_L_Foot_1", "ValveBiped.Bip01_R_Thigh_7", "ValveBiped.Bip01_R_Calf_6", "ValveBiped.Bip01_R_Foot_5"]:
+					_set_bone_quat(bn, AnimLibrary.sample_quat(punch_track, bn, punch_u), pw)
 		elif is_aiming:
 			_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.42, -0.82), w)
 			_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.42, -0.72), w)

@@ -13,6 +13,30 @@ var _t := 0.0
 var _pickups: Array[Dictionary] = []
 var _cash_audio: AudioStreamPlayer = null
 
+# Dual playable character & GTA-5 wardrobe state
+var girl: GirlCharacter = null
+var active_char := 0 # 0 = Jason, 1 = Girlfriend
+var _switching := false
+var _jason_ai_target := Vector3.ZERO
+var _jason_ai_timer := 4.5
+var _jason_ai_state := "idle" # "idle", "walk", "approach_girl"
+var _switch_layer: CanvasLayer = null
+var _btn_switch: Button = null
+var _btn_wardrobe: Button = null
+var _wardrobe_panel: PanelContainer = null
+var _girl_joy_dir := Vector2.ZERO
+var _girl_drag_id := -1
+var _girl_last_drag := Vector2.ZERO
+const JASON_DOOR_SPAWN := Vector3(1.95, -0.12, 2.55)
+const JASON_WANDER_POINTS := [
+	Vector3(0.25, -0.12, 1.15),
+	Vector3(1.35, -0.12, 0.85),
+	Vector3(-1.10, -0.12, -1.65),
+	Vector3(1.55, -0.12, -2.15),
+	Vector3(1.85, -0.12, 2.25),
+	Vector3(-0.65, -0.12, 0.95),
+]
+
 const PICKUP_DEFS := [
 	{"id": "cash_table", "pos": Vector3(-0.05, 0.65, -2.05), "amount": 500},
 	{"id": "cash_dj", "pos": Vector3(2.10, 0.92, -1.45), "amount": 750},
@@ -41,6 +65,7 @@ func _ready() -> void:
 	_spawn_shootable_props()
 	_setup_polygon_door()
 	_setup_cutscenes()
+	_setup_dual_characters()
 	GameSettings.set_stage("LivingRoom:_ready_done")
 
 func _enhance_interior_atmosphere() -> void:
@@ -374,3 +399,242 @@ func _wait_cutscene(sec: float) -> void:
 			return
 		await get_tree().process_frame
 		elapsed += get_process_delta_time()
+
+func _setup_dual_characters() -> void:
+	# Spawn Jason near the door
+	if jason:
+		jason.global_position = JASON_DOOR_SPAWN
+		jason.yaw = 0.25
+		jason.target_yaw = 0.25
+		if jason.model_pivot:
+			jason.model_pivot.rotation.y = 0.25
+
+	# Spawn Girlfriend sitting on the sofa watching TV
+	girl = GirlCharacter.new()
+	girl.name = "Girlfriend"
+	add_child(girl)
+	girl.sit_on_sofa_instant()
+	girl.set_active(false)
+
+	# Build compact switch & wardrobe HUD overlay
+	_build_switch_and_wardrobe_ui()
+
+func _build_switch_and_wardrobe_ui() -> void:
+	_switch_layer = CanvasLayer.new()
+	_switch_layer.layer = 12
+	add_child(_switch_layer)
+
+	# GTA-style Character Switch button (top-left under minimap area / clear side)
+	_btn_switch = Button.new()
+	_btn_switch.text = "ПЕРС: ДЖЕЙСОН"
+	_btn_switch.focus_mode = Control.FOCUS_NONE
+	_btn_switch.position = Vector2(16, 16)
+	_btn_switch.size = Vector2(148, 38)
+	_style_hud_btn(_btn_switch, Color(0.294, 0.639, 0.890, 0.92))
+	_btn_switch.pressed.connect(_on_switch_character_pressed)
+	_switch_layer.add_child(_btn_switch)
+
+	# Wardrobe button (visible when controlling Girlfriend)
+	_btn_wardrobe = Button.new()
+	_btn_wardrobe.text = "ОДЕЖДА"
+	_btn_wardrobe.focus_mode = Control.FOCUS_NONE
+	_btn_wardrobe.position = Vector2(174, 16)
+	_btn_wardrobe.size = Vector2(110, 38)
+	_btn_wardrobe.visible = false
+	_style_hud_btn(_btn_wardrobe, Color(0.92, 0.56, 0.22, 0.92))
+	_btn_wardrobe.pressed.connect(_toggle_wardrobe_panel)
+	_switch_layer.add_child(_btn_wardrobe)
+
+	# Sleek GTA-5 dark-glass Wardrobe Panel
+	_wardrobe_panel = PanelContainer.new()
+	_wardrobe_panel.visible = false
+	_wardrobe_panel.position = Vector2(16, 66)
+	_wardrobe_panel.size = Vector2(268, 250)
+	var psb := StyleBoxFlat.new()
+	psb.bg_color = Color(0.05, 0.06, 0.09, 0.88)
+	psb.border_color = Color(0.294, 0.639, 0.890, 0.90)
+	psb.border_width_left = 2
+	psb.border_width_top = 2
+	psb.border_width_right = 2
+	psb.border_width_bottom = 2
+	psb.corner_radius_top_left = 8
+	psb.corner_radius_top_right = 8
+	psb.corner_radius_bottom_left = 8
+	psb.corner_radius_bottom_right = 8
+	_wardrobe_panel.add_theme_stylebox_override("panel", psb)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 6)
+	var title := Label.new()
+	title.text = "ГАРДЕРОБ"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 14)
+	title.add_theme_color_override("font_color", Color(0.95, 0.96, 0.98))
+	vbox.add_child(title)
+
+	for i in range(GirlCharacter.OUTFITS.size()):
+		var b := Button.new()
+		b.text = String(GirlCharacter.OUTFITS[i]["name"])
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(244, 34)
+		_style_hud_btn(b, Color(0.18, 0.22, 0.30, 0.92))
+		var idx := i
+		b.pressed.connect(func():
+			if girl:
+				girl.set_outfit(idx)
+				if hud and hud.has_method("show_area_banner"):
+					hud.show_area_banner("ГАРДЕРОБ", String(GirlCharacter.OUTFITS[idx]["name"]))
+			_wardrobe_panel.visible = false
+		)
+		vbox.add_child(b)
+
+	var close_b := Button.new()
+	close_b.text = "ЗАКРЫТЬ"
+	close_b.focus_mode = Control.FOCUS_NONE
+	close_b.custom_minimum_size = Vector2(244, 30)
+	_style_hud_btn(close_b, Color(0.45, 0.16, 0.16, 0.92))
+	close_b.pressed.connect(func(): _wardrobe_panel.visible = false)
+	vbox.add_child(close_b)
+
+	_wardrobe_panel.add_child(vbox)
+	_switch_layer.add_child(_wardrobe_panel)
+
+func _style_hud_btn(b: Button, border_col: Color) -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.06, 0.08, 0.12, 0.84)
+	sb.border_color = border_col
+	sb.border_width_left = 2
+	sb.border_width_top = 2
+	sb.border_width_right = 2
+	sb.border_width_bottom = 2
+	sb.corner_radius_top_left = 6
+	sb.corner_radius_top_right = 6
+	sb.corner_radius_bottom_left = 6
+	sb.corner_radius_bottom_right = 6
+	b.add_theme_stylebox_override("normal", sb)
+	b.add_theme_stylebox_override("hover", sb)
+	b.add_theme_stylebox_override("pressed", sb)
+	b.add_theme_font_size_override("font_size", 12)
+	b.add_theme_color_override("font_color", Color(0.96, 0.97, 1.0))
+
+func _toggle_wardrobe_panel() -> void:
+	if _wardrobe_panel:
+		_wardrobe_panel.visible = not _wardrobe_panel.visible
+
+func _on_switch_character_pressed() -> void:
+	if _switching or jason == null or girl == null:
+		return
+	_switching = true
+	if _wardrobe_panel:
+		_wardrobe_panel.visible = false
+
+	var next_char := 1 if active_char == 0 else 0
+	var from_cam: Camera3D = jason.camera if active_char == 0 else girl.camera
+	var to_cam: Camera3D = girl.camera if next_char == 1 else jason.camera
+
+	# GTA-5-style smooth camera fly-over transition
+	var trans_cam := Camera3D.new()
+	trans_cam.fov = 58.0
+	add_child(trans_cam)
+	if from_cam:
+		trans_cam.global_transform = from_cam.global_transform
+	trans_cam.current = true
+
+	var target_pos := to_cam.global_position if to_cam else Vector3.ZERO
+	var mid_pos := (trans_cam.global_position + target_pos) * 0.5 + Vector3(0.0, 1.35, 0.0)
+	var tw := create_tween()
+	tw.tween_property(trans_cam, "global_position", mid_pos, 0.28).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(trans_cam, "global_position", target_pos, 0.30).set_trans(Tween.TRANS_SINE)
+	await tw.finished
+	trans_cam.queue_free()
+
+	active_char = next_char
+	GameSettings.active_character = active_char
+
+	if active_char == 1:
+		# Switching to Girlfriend: Jason walks over toward her!
+		jason.cutscene_lock = true
+		jason.stop_attack()
+		jason.set_move_input(Vector2.ZERO)
+		_jason_ai_state = "approach_girl"
+		_jason_ai_target = girl.global_position + Vector3(0.65, 0.0, 0.85)
+		_jason_ai_timer = 4.5
+		girl.set_active(true)
+		_btn_switch.text = "ПЕРС: ДЕВУШКА"
+		_btn_wardrobe.visible = true
+		if hud and hud.has_method("show_area_banner"):
+			hud.show_area_banner("ПЕРЕКЛЮЧЕНИЕ", "ДЕВУШКА • ГАРДЕРОБ ДОСТУПЕН")
+	else:
+		# Switching back to Jason: Girlfriend resumes natural AI
+		girl.set_active(false)
+		jason.cutscene_lock = false
+		if jason.camera:
+			jason.camera.current = true
+		_btn_switch.text = "ПЕРС: ДЖЕЙСОН"
+		_btn_wardrobe.visible = false
+		if hud and hud.has_method("show_area_banner"):
+			hud.show_area_banner("ПЕРЕКЛЮЧЕНИЕ", "ДЖЕЙСОН")
+
+	_switching = false
+
+func _input(event: InputEvent) -> void:
+	if active_char != 1 or girl == null or (_wardrobe_panel and _wardrobe_panel.visible):
+		return
+	if event is InputEventScreenTouch:
+		if event.pressed and event.position.x > 260.0 and _girl_drag_id == -1:
+			_girl_drag_id = event.index
+			_girl_last_drag = event.position
+		elif not event.pressed and event.index == _girl_drag_id:
+			_girl_drag_id = -1
+	elif event is InputEventScreenDrag and event.index == _girl_drag_id:
+		var d: Vector2 = event.position - _girl_last_drag
+		_girl_last_drag = event.position
+		girl.add_look_delta(d.x, d.y)
+
+func _physics_process(delta: float) -> void:
+	if active_char != 1 or jason == null or girl == null or _switching:
+		return
+
+	# Forward HUD joystick input to the girlfriend while she is active
+	if hud and hud.get("joy_vec") != null:
+		var jv: Vector2 = hud.get("joy_vec")
+		girl.move_input = Vector2(jv.x, -jv.y)
+
+	# Autonomous room AI for Jason when player controls the Girlfriend
+	_jason_ai_timer -= delta
+	if _jason_ai_state == "approach_girl":
+		_jason_ai_target = girl.global_position + Vector3(0.68, 0.0, 0.82)
+		var to_g := _jason_ai_target - jason.global_position
+		to_g.y = 0.0
+		if to_g.length() > 0.45 and _jason_ai_timer > 0.0:
+			var step := to_g.normalized() * 1.85 * delta
+			jason.global_position += step
+			jason.velocity = step / maxf(0.001, delta)
+			if jason.model_pivot:
+				jason.model_pivot.rotation.y = lerp_angle(jason.model_pivot.rotation.y, atan2(-step.x, -step.z), delta * 9.0)
+		else:
+			jason.velocity = Vector3.ZERO
+			_jason_ai_state = "idle"
+			_jason_ai_timer = randf_range(3.0, 6.0)
+	elif _jason_ai_state == "walk":
+		var to_t := _jason_ai_target - jason.global_position
+		to_t.y = 0.0
+		if to_t.length() > 0.35 and _jason_ai_timer > 0.0:
+			var step := to_t.normalized() * 1.65 * delta
+			jason.global_position += step
+			jason.velocity = step / maxf(0.001, delta)
+			if jason.model_pivot:
+				jason.model_pivot.rotation.y = lerp_angle(jason.model_pivot.rotation.y, atan2(-step.x, -step.z), delta * 9.0)
+		else:
+			jason.velocity = Vector3.ZERO
+			_jason_ai_state = "idle"
+			_jason_ai_timer = randf_range(2.5, 5.5)
+	else:
+		jason.velocity = Vector3.ZERO
+		if _jason_ai_timer <= 0.0:
+			if randf() < 0.35:
+				_jason_ai_state = "approach_girl"
+			else:
+				_jason_ai_state = "walk"
+				_jason_ai_target = JASON_WANDER_POINTS[randi() % JASON_WANDER_POINTS.size()]
+			_jason_ai_timer = randf_range(4.5, 8.5)

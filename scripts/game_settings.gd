@@ -9,6 +9,8 @@ const LOG_PATH := "user://logs/godot.log"
 var master_volume: float = 0.85
 var cam_sensitivity: float = 1.0
 var quality_high: bool = true
+var girl_outfit_idx: int = 0
+var active_character: int = 0
 
 var money: int = 2450
 var game_minutes: float = 23.0 * 60.0 + 42.0

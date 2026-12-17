@@ -284,8 +284,9 @@ func _process(delta: float) -> void:
 		win_r.light_color = win_col
 		win_r.light_energy = win_e
 
-	if jason:
-		var j_xz := Vector2(jason.global_position.x, jason.global_position.z)
+	var active_node: Node3D = girl if (active_char == 1 and girl != null) else jason
+	if active_node:
+		var j_xz := Vector2(active_node.global_position.x, active_node.global_position.z)
 		for i in range(_pickups.size() - 1, -1, -1):
 			var pk: Dictionary = _pickups[i]
 			var n: Node3D = pk["node"]
@@ -370,10 +371,11 @@ func _on_sleep_cutscene() -> void:
 		hud.show_area_banner("СОН ЗАВЕРШЁН (+8 ЧАСОВ)", "ИГРА СОХРАНЕНА  •  " + GameSettings.get_time_string())
 
 func _on_door_cutscene(target_scene: String) -> void:
-	if director == null or director.is_playing or jason == null:
+	var actor: Node3D = girl if (active_char == 1 and girl != null) else jason
+	if director == null or director.is_playing or actor == null:
 		return
-	jason.cutscene_lock = true
-	jason.stop_attack()
+	actor.cutscene_lock = true
+	actor.stop_attack()
 	director.begin_cinema(hud, self, true)
 	var cam := director.cam
 	var door_pos := Vector3(2.25, -0.12, 3.45)
@@ -381,7 +383,7 @@ func _on_door_cutscene(target_scene: String) -> void:
 	cam.look_at(door_pos + Vector3(0, 0.95, 0), Vector3.UP)
 
 	var tw_move := create_tween().set_parallel(true)
-	tw_move.tween_property(jason, "global_position", door_pos, 0.85)
+	tw_move.tween_property(actor, "global_position", door_pos, 0.85)
 	tw_move.tween_property(cam, "global_position", Vector3(1.25, 1.25, 2.25), 0.85)
 	await _wait_cutscene(0.75)
 
@@ -412,8 +414,12 @@ func _setup_dual_characters() -> void:
 	# Spawn Girlfriend sitting on the sofa watching TV
 	girl = GirlCharacter.new()
 	girl.name = "Girlfriend"
+	girl.companion_mode = "room"
+	girl.partner_target = jason
 	add_child(girl)
 	girl.sit_on_sofa_instant()
+	girl.set_door_portal(Vector3(2.25, -0.12, 3.45), "В ГОРОД", "res://scenes/CityWorld.tscn")
+	girl.door_requested.connect(_on_door_cutscene)
 	girl.set_active(false)
 
 	# Build compact switch & wardrobe HUD overlay
@@ -560,6 +566,8 @@ func _on_switch_character_pressed() -> void:
 		_jason_ai_target = girl.global_position + Vector3(0.65, 0.0, 0.85)
 		_jason_ai_timer = 4.5
 		girl.set_active(true)
+		if hud and hud.has_method("set_active_player"):
+			hud.set_active_player(girl)
 		_btn_switch.text = "ПЕРС: ДЕВУШКА"
 		_btn_wardrobe.visible = true
 		if hud and hud.has_method("show_area_banner"):
@@ -568,8 +576,11 @@ func _on_switch_character_pressed() -> void:
 		# Switching back to Jason: Girlfriend resumes natural AI
 		girl.set_active(false)
 		jason.cutscene_lock = false
+		jason.set_move_input(Vector2.ZERO)
 		if jason.camera:
 			jason.camera.current = true
+		if hud and hud.has_method("set_active_player"):
+			hud.set_active_player(jason)
 		_btn_switch.text = "ПЕРС: ДЖЕЙСОН"
 		_btn_wardrobe.visible = false
 		if hud and hud.has_method("show_area_banner"):
@@ -577,28 +588,9 @@ func _on_switch_character_pressed() -> void:
 
 	_switching = false
 
-func _input(event: InputEvent) -> void:
-	if active_char != 1 or girl == null or (_wardrobe_panel and _wardrobe_panel.visible):
-		return
-	if event is InputEventScreenTouch:
-		if event.pressed and event.position.x > 260.0 and _girl_drag_id == -1:
-			_girl_drag_id = event.index
-			_girl_last_drag = event.position
-		elif not event.pressed and event.index == _girl_drag_id:
-			_girl_drag_id = -1
-	elif event is InputEventScreenDrag and event.index == _girl_drag_id:
-		var d: Vector2 = event.position - _girl_last_drag
-		_girl_last_drag = event.position
-		girl.add_look_delta(d.x, d.y)
-
 func _physics_process(delta: float) -> void:
 	if active_char != 1 or jason == null or girl == null or _switching:
 		return
-
-	# Forward HUD joystick input to the girlfriend while she is active
-	if hud and hud.get("joy_vec") != null:
-		var jv: Vector2 = hud.get("joy_vec")
-		girl.move_input = Vector2(jv.x, -jv.y)
 
 	# Autonomous room AI for Jason when player controls the Girlfriend
 	_jason_ai_timer -= delta
@@ -607,11 +599,12 @@ func _physics_process(delta: float) -> void:
 		var to_g := _jason_ai_target - jason.global_position
 		to_g.y = 0.0
 		if to_g.length() > 0.45 and _jason_ai_timer > 0.0:
-			var step := to_g.normalized() * 1.85 * delta
-			jason.global_position += step
-			jason.velocity = step / maxf(0.001, delta)
+			var vel := to_g.normalized() * 1.85
+			jason.velocity.x = vel.x
+			jason.velocity.z = vel.z
+			jason.move_and_slide()
 			if jason.model_pivot:
-				jason.model_pivot.rotation.y = lerp_angle(jason.model_pivot.rotation.y, atan2(-step.x, -step.z), delta * 9.0)
+				jason.model_pivot.rotation.y = lerp_angle(jason.model_pivot.rotation.y, atan2(-jason.velocity.x, -jason.velocity.z), delta * 9.0)
 		else:
 			jason.velocity = Vector3.ZERO
 			_jason_ai_state = "idle"
@@ -620,11 +613,12 @@ func _physics_process(delta: float) -> void:
 		var to_t := _jason_ai_target - jason.global_position
 		to_t.y = 0.0
 		if to_t.length() > 0.35 and _jason_ai_timer > 0.0:
-			var step := to_t.normalized() * 1.65 * delta
-			jason.global_position += step
-			jason.velocity = step / maxf(0.001, delta)
+			var vel := to_t.normalized() * 1.65
+			jason.velocity.x = vel.x
+			jason.velocity.z = vel.z
+			jason.move_and_slide()
 			if jason.model_pivot:
-				jason.model_pivot.rotation.y = lerp_angle(jason.model_pivot.rotation.y, atan2(-step.x, -step.z), delta * 9.0)
+				jason.model_pivot.rotation.y = lerp_angle(jason.model_pivot.rotation.y, atan2(-jason.velocity.x, -jason.velocity.z), delta * 9.0)
 		else:
 			jason.velocity = Vector3.ZERO
 			_jason_ai_state = "idle"

@@ -3,7 +3,9 @@ extends CanvasLayer
 signal sleep_requested()
 
 @export var player_path: NodePath
-@onready var player: JasonController = get_node_or_null(player_path)
+@onready var player: Node = get_node_or_null(player_path)
+var _bound_hit_cb: Callable
+var _bound_ammo_cb: Callable
 
 @onready var joy_zone: Control = $JoyZone
 @onready var joy_bg: Control = $JoyZone/JoyBG
@@ -68,10 +70,44 @@ func _ready() -> void:
 	_show_area_banner("NEW YORK CRIMES", "АПАРТАМЕНТЫ • NYC")
 
 	GameSettings.money_changed.connect(_on_money_changed)
-	if player:
-		player.combat_hit.connect(func(): _hit_flash = 0.16)
-		player.ammo_updated.connect(_on_ammo_updated)
+	_bound_hit_cb = func(): _hit_flash = 0.16
+	_bound_ammo_cb = Callable(self, "_on_ammo_updated")
+	_bind_player_signals(player)
 	GameSettings.set_stage("HUD:_ready_done")
+
+func _bind_player_signals(p: Node) -> void:
+	if p == null:
+		return
+	if p.has_signal("combat_hit") and not p.combat_hit.is_connected(_bound_hit_cb):
+		p.combat_hit.connect(_bound_hit_cb)
+	if p.has_signal("ammo_updated") and not p.ammo_updated.is_connected(_bound_ammo_cb):
+		p.ammo_updated.connect(_bound_ammo_cb)
+
+func _unbind_player_signals(p: Node) -> void:
+	if p == null:
+		return
+	if p.has_signal("combat_hit") and p.combat_hit.is_connected(_bound_hit_cb):
+		p.combat_hit.disconnect(_bound_hit_cb)
+	if p.has_signal("ammo_updated") and p.ammo_updated.is_connected(_bound_ammo_cb):
+		p.ammo_updated.disconnect(_bound_ammo_cb)
+
+func set_active_player(new_player: Node) -> void:
+	if new_player == null or new_player == player:
+		return
+	_reset_touch_state()
+	_unbind_player_signals(player)
+	player = new_player
+	_bind_player_signals(player)
+	var wid := int(player.get("weapon_id")) if player.get("weapon_id") != null else 0
+	var mag := int(player.get("ammo_mag")) if wid == 1 else (int(player.get("pistol_mag")) if wid == 2 else 0)
+	var res := int(player.get("ammo_reserve")) if wid == 1 else (int(player.get("pistol_reserve")) if wid == 2 else 0)
+	_on_ammo_updated(mag, res, wid)
+	if btn_aim:
+		_apply_btn_active(btn_aim, bool(player.get("is_aiming")), GTA_BLUE)
+	if btn_crouch:
+		_apply_btn_active(btn_crouch, bool(player.get("is_crouching")), GTA_BLUE)
+	if btn_sprint:
+		_apply_btn_active(btn_sprint, bool(player.get("is_sprinting")), Color(0.95, 0.78, 0.22))
 
 func _make_gta_btn_style(bg: Color, border: Color, radius: int = 28) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
@@ -320,7 +356,7 @@ func _open_weapon_wheel() -> void:
 
 func _on_ammo_updated(mag: int, res: int, wid: int) -> void:
 	if btn_attack:
-		btn_attack.text = "ОГОНЬ" if wid == 1 else "УДАР"
+		btn_attack.text = "ОГОНЬ" if (wid == 1 or wid == 2) else "УДАР"
 	if btn_reload:
 		btn_reload.visible = (wid == 1 or wid == 2)
 	if weapon_lbl:

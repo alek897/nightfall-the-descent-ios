@@ -66,7 +66,7 @@ func _ready() -> void:
 		hud.show_area_banner("ЛЮДЕНДОРФ • СЕВЕРНЫЙ ЯНКТОН", "МИССИЯ 1: ПРОЛОГ")
 
 	_set_stage(0)
-	_show_subtitle("ТРЕВОР: Идём к двери хранилища, Джейсон! Ставь C4!", 4.2)
+	_show_subtitle("НАПАРНИЦА: Идём к двери хранилища, Джейсон! Я прикрою!", 4.2)
 	GameSettings.set_stage("Prologue:_ready_done")
 
 func _setup_winter_atmosphere() -> void:
@@ -260,27 +260,19 @@ func _setup_snowfall() -> void:
 	snow_fx.add_child(cp)
 
 func _spawn_partner() -> void:
-	partner = Node3D.new()
-	partner.position = Vector3(-1.8, 0.0, 4.0)
-	add_child(partner)
-	var m_coat := _make_mat(Color(0.24, 0.22, 0.20), 0.85)
-	var m_mask := _make_mat(Color(0.10, 0.10, 0.12), 0.9)
-	var m_pants := _make_mat(Color(0.14, 0.16, 0.22), 0.85)
-	for part in [
-		[Vector3(0.38, 0.54, 0.22), Vector3(0, 1.15, 0), m_coat],
-		[Vector3(0.21, 0.24, 0.21), Vector3(0, 1.56, 0), m_mask],
-		[Vector3(0.14, 0.78, 0.14), Vector3(-0.11, 0.45, 0), m_pants],
-		[Vector3(0.14, 0.78, 0.14), Vector3(0.11, 0.45, 0), m_pants],
-		[Vector3(0.11, 0.56, 0.11), Vector3(-0.26, 1.12, 0), m_coat],
-		[Vector3(0.11, 0.56, 0.11), Vector3(0.26, 1.12, 0), m_coat]
-	]:
-		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = part[0]
-		bm.material = part[2]
-		mi.mesh = bm
-		mi.position = part[1]
-		partner.add_child(mi)
+	var g := GirlCharacter.new()
+	g.name = "HeistPartner"
+	g.companion_mode = "partner"
+	g.partner_target = jason
+	g.partner_enemies_group = "police"
+	g.position = Vector3(-1.8, 0.0, 4.0)
+	add_child(g)
+	# Default to Heist outfit (index 1) for the bank robbery if player hasn't picked one
+	g.set_outfit(1)
+	g.equip_weapon(1)
+	g.is_sitting = false
+	g.set_active(false)
+	partner = g
 
 func _spawn_getaway_car() -> void:
 	getaway_car = GTAVehicle.new()

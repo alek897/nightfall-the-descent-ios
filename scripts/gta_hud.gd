@@ -98,9 +98,20 @@ func set_active_player(new_player: Node) -> void:
 	_unbind_player_signals(player)
 	player = new_player
 	_bind_player_signals(player)
-	var wid := int(player.get("weapon_id")) if player.get("weapon_id") != null else 0
-	var mag := int(player.get("ammo_mag")) if wid == 1 else (int(player.get("pistol_mag")) if wid == 2 else 0)
-	var res := int(player.get("ammo_reserve")) if wid == 1 else (int(player.get("pistol_reserve")) if wid == 2 else 0)
+	var wid_v = player.get("weapon_id")
+	var wid: int = int(wid_v) if wid_v != null else 0
+	var mag: int = 0
+	var res: int = 0
+	if wid == 1:
+		var m1 = player.get("ammo_mag")
+		var r1 = player.get("ammo_reserve")
+		mag = int(m1) if m1 != null else 0
+		res = int(r1) if r1 != null else 0
+	elif wid == 2:
+		var m2 = player.get("pistol_mag")
+		var r2 = player.get("pistol_reserve")
+		mag = int(m2) if m2 != null else 0
+		res = int(r2) if r2 != null else 0
 	_on_ammo_updated(mag, res, wid)
 	if btn_aim:
 		_apply_btn_active(btn_aim, bool(player.get("is_aiming")), GTA_BLUE)
@@ -169,9 +180,15 @@ func _add_crosshair() -> void:
 		var col := Color(1.0, 0.22, 0.22) if is_hit else Color(0.98, 0.99, 1.0, 0.96)
 		crosshair.draw_circle(c, 3.4, Color(0.0, 0.0, 0.0, 0.72))
 		crosshair.draw_circle(c, 2.1, col)
-		var show_ticks: bool = (player != null) and (player.weapon_id == 1 or player.weapon_id == 2) and (player.is_aiming or player.is_firing or is_hit)
+		var show_ticks: bool = false
+		if player != null:
+			var p_wid: int = int(player.get("weapon_id"))
+			var p_aim: bool = bool(player.get("is_aiming"))
+			var p_fire: bool = bool(player.get("is_firing"))
+			show_ticks = (p_wid == 1 or p_wid == 2) and (p_aim or p_fire or is_hit)
 		if show_ticks:
-			var sp := 6.0 + player._recoil_kick * 7.0
+			var kick_v = player.get("_recoil_kick")
+			var sp: float = 6.0 + (float(kick_v) if kick_v != null else 0.0) * 7.0
 			crosshair.draw_line(c + Vector2(-sp - 6, 0), c + Vector2(-sp, 0), col, 1.8)
 			crosshair.draw_line(c + Vector2(sp, 0), c + Vector2(sp + 6, 0), col, 1.8)
 			crosshair.draw_line(c + Vector2(0, -sp - 6), c + Vector2(0, -sp), col, 1.8)
@@ -537,14 +554,14 @@ func _process(delta: float) -> void:
 		clock_lbl.text = GameSettings.get_time_string() + "  •  NYC"
 	if player:
 		if btn_sit:
-			var lbl := player.get_nearby_seat_name()
+			var lbl: String = str(player.get_nearby_seat_name())
 			btn_sit.visible = (lbl != "")
 			if lbl != "":
 				btn_sit.text = "ВСТАТЬ" if player.is_sitting else "СЕСТЬ"
 		if btn_sleep:
 			btn_sleep.visible = player.can_sleep_here() and not _sleeping
 		if btn_door:
-			var dp := player.get_door_prompt()
+			var dp: String = str(player.get_door_prompt())
 			btn_door.visible = (dp != "") and not _sleeping
 			if dp != "":
 				btn_door.text = dp

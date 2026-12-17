@@ -56,6 +56,7 @@ func _ready() -> void:
 	_setup_cutscenes()
 
 	if jason:
+		jason.global_position = Vector3(0.0, 0.12, 4.5)
 		jason.equip_weapon(1)
 		jason.ammo_mag = 30
 		jason.ammo_reserve = 180
@@ -83,10 +84,10 @@ func _setup_winter_atmosphere() -> void:
 		env.background_mode = Environment.BG_SKY
 		env.sky = sky
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		env.ambient_light_energy = 0.95
+		env.ambient_light_energy = 1.25
 		env.fog_enabled = true
 		env.fog_light_color = Color(0.28, 0.34, 0.45)
-		env.fog_density = 0.0085
+		env.fog_density = 0.0035
 		env.fog_sky_affect = 0.55
 		env.tonemap_mode = Environment.TONE_MAPPER_ACES
 		env.tonemap_exposure = 1.15
@@ -146,7 +147,7 @@ func _build_ludendorff_bank_and_road() -> void:
 
 	# 2. Bobcat Security Bank (X: -11..11, Z: -17..12)
 	_add_box(Vector3(0, -0.20, -2.5), Vector3(22.0, 0.5, 29.0), m_floor)
-	_add_box(Vector3(0, 4.4, -2.5), Vector3(22.0, 0.4, 29.0), m_wall, false)
+	_add_box(Vector3(0, 5.4, -2.5), Vector3(22.0, 0.4, 29.0), m_wall, false)
 	# Side & Back Walls
 	_add_box(Vector3(-11.0, 2.2, -2.5), Vector3(0.8, 4.4, 29.0), m_wall)
 	_add_box(Vector3(11.0, 2.2, -2.5), Vector3(0.8, 4.4, 29.0), m_wall)
@@ -205,7 +206,7 @@ func _build_ludendorff_bank_and_road() -> void:
 		var l := OmniLight3D.new()
 		l.position = lpos
 		l.light_color = Color(0.95, 0.96, 1.0)
-		l.light_energy = 2.2
+		l.light_energy = 3.2
 		l.omni_range = 18.0
 		l.shadow_enabled = false
 		add_child(l)
@@ -265,7 +266,7 @@ func _spawn_partner() -> void:
 	g.companion_mode = "partner"
 	g.partner_target = jason
 	g.partner_enemies_group = "police"
-	g.position = Vector3(-1.8, 0.0, 4.0)
+	g.position = Vector3(-1.8, 0.12, 4.0)
 	add_child(g)
 	# Default to Heist outfit (index 1) for the bank robbery if player hasn't picked one
 	g.set_outfit(1)
@@ -430,7 +431,7 @@ func _detonate_vault_door() -> void:
 		tw.tween_property(vault_door, "position", Vector3(3.4, 1.8, -6.4), 0.45)
 		tw.tween_property(vault_door, "rotation_degrees:y", 72.0, 0.45)
 	_set_stage(1)
-	_show_subtitle("ТРЕВОР: Отлично! Забирай наличку из хранилища!", 3.5)
+	_show_subtitle("НАПАРНИЦА: Отлично! Забирай наличку из хранилища!", 3.5)
 
 func _trigger_bank_ambush() -> void:
 	_alarm_on = true
@@ -464,7 +465,7 @@ func _trigger_bank_ambush() -> void:
 		_cars.append(rb_car)
 
 	_set_stage(2)
-	_show_subtitle("ТРЕВОР: Сигнализация! Копы снаружи — бегом к машине!", 4.5)
+	_show_subtitle("НАПАРНИЦА: Сигнализация! Копы снаружи — бегом к машине!", 4.5)
 
 func _complete_mission() -> void:
 	_set_stage(4)
@@ -500,17 +501,9 @@ func _process(delta: float) -> void:
 	if _alarm_on and alarm_light:
 		alarm_light.light_energy = 3.2 if sin(_t * 10.0) > 0.0 else 0.2
 
-	# Partner follows Jason
-	if partner and jason and jason.driving_vehicle == null:
-		var target_p := jason.global_position + Vector3(-1.6, 0.0, -1.2)
-		var d := partner.global_position.distance_to(target_p)
-		if d > 1.8:
-			partner.global_position = partner.global_position.lerp(target_p, delta * 2.4)
-			var look_p := Vector3(jason.global_position.x, 0.0, jason.global_position.z)
-			if partner.global_position.distance_to(look_p) > 0.3:
-				partner.look_at(look_p, Vector3.UP)
-	elif partner and jason and jason.driving_vehicle != null:
-		partner.visible = false
+	# Partner AI runs inside GirlCharacter; hide when Jason gets in getaway vehicle
+	if partner and jason:
+		partner.visible = (jason.driving_vehicle == null)
 
 	if _stage == 0 and jason and btn_detonate:
 		var dist_v := jason.global_position.distance_to(VAULT_DOOR_POS)
@@ -536,7 +529,7 @@ func _process(delta: float) -> void:
 
 	if _stage == 2 and jason and jason.driving_vehicle == getaway_car:
 		_set_stage(3)
-		_show_subtitle("ТРЕВОР: Гони по трассе на юг! Прорывайся через блокпост!", 4.2)
+		_show_subtitle("НАПАРНИЦА: Гони по трассе на юг! Прорывайся через блокпост!", 4.2)
 
 	if _stage == 3 and jason:
 		if jason.global_position.z >= FARM_GOAL_POS.z - 4.0:

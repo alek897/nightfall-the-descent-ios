@@ -578,6 +578,9 @@ func _physics_process(delta: float) -> void:
 		velocity.x = lerpf(velocity.x, move_dir.x * spd_target, delta * 10.0)
 		velocity.z = lerpf(velocity.z, move_dir.z * spd_target, delta * 10.0)
 		move_and_slide()
+		if global_position.y < -3.0:
+			global_position.y = 0.25
+			velocity.y = 0.0
 
 	_cur_speed = Vector2(velocity.x, velocity.z).length()
 	if model_pivot:

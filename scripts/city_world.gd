@@ -12,9 +12,8 @@ var _evading := false
 var _cop_spawn_timer := 8.0
 var _amb_audio: AudioStreamPlayer = null
 
-var _cops: Array[PoliceOfficer] = []
+var _cops: Array[FemalePoliceOfficer] = []
 var _peds: Array[PedestrianNPC] = []
-var _police_cars: Array[PoliceCar] = []
 var _parked_car: GTAVehicle = null
 
 # Cached shared materials for ultra-low draw calls on iPhone 11
@@ -484,8 +483,7 @@ func _spawn_police_patrols() -> void:
 		[Vector3(-22.0, 0.12,  8.5), false],
 	]
 	for cs in cop_spots:
-		var cop := PoliceOfficer.new()
-		cop.is_female = cs[1]
+		var cop := FemalePoliceOfficer.new()
 		cop.position = cs[0]
 		cop.target_player = jason
 		cop.stand_down = true
@@ -493,14 +491,6 @@ func _spawn_police_patrols() -> void:
 		add_child(cop)
 		_cops.append(cop)
 
-	# One active patrol cruiser stationed up 5th Ave
-	var pcar := PoliceCar.new()
-	pcar.position = Vector3(3.6, 0.06, -24.0)
-	pcar.target_pos = Vector3(3.6, 0.06, -12.0)
-	pcar.target_player = jason
-	pcar.turn_off_siren()
-	add_child(pcar)
-	_police_cars.append(pcar)
 
 func _setup_ambient_audio() -> void:
 	var stream := load("res://assets/audio/night_city_ambient.wav")
@@ -534,7 +524,7 @@ func _on_ped_died(_npc: PedestrianNPC, by_player: bool) -> void:
 	if by_player:
 		_add_wanted(1)
 
-func _on_cop_died(_cop: PoliceOfficer, by_player: bool) -> void:
+func _on_cop_died(_cop: FemalePoliceOfficer, by_player: bool) -> void:
 	if by_player:
 		_add_wanted(1)
 
@@ -574,8 +564,7 @@ func _process(delta: float) -> void:
 		if _cop_spawn_timer <= 0.0 and alive_cops < mini(4, 1 + _wanted):
 			_cop_spawn_timer = 12.0
 			var spawn_p := Vector3(3.6, 0.12, -38.0 if jason.global_position.z > 0.0 else 38.0)
-			var cop := PoliceOfficer.new()
-			cop.is_female = (alive_cops % 2 == 1)
+			var cop := FemalePoliceOfficer.new()
 			cop.position = spawn_p
 			cop.target_player = jason
 			cop.stand_down = false

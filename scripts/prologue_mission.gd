@@ -18,8 +18,7 @@ var _stage := 0
 var _t := 0.0
 var _loot_collected := 0
 var _loot_items: Array[Dictionary] = []
-var _cops: Array[PoliceOfficer] = []
-var _cars: Array[PoliceCar] = []
+var _cops: Array[FemalePoliceOfficer] = []
 
 var vault_door: Node3D = null
 var rear_shutter: Node3D = null
@@ -447,22 +446,13 @@ func _trigger_bank_ambush() -> void:
 
 	# Spawn 4 cops rushing the rear exit + 2 police cars outside
 	for i in range(4):
-		var cop := PoliceOfficer.new()
-		cop.is_female = (i % 2 == 1)
+		var cop := FemalePoliceOfficer.new()
+		cop.stand_down = false
 		cop.target_player = jason
 		add_child(cop)
 		cop.global_position = Vector3(-3.0 + float(i) * 2.0, 0.0, 15.5 + float(i % 2) * 2.5)
 		_cops.append(cop)
 
-	# Roadblock at Z = 72
-	for x_rb in [-4.5, 4.5]:
-		var rb_car := PoliceCar.new()
-		rb_car.target_pos = Vector3(x_rb, 0.0, 72.0)
-		rb_car.target_player = jason
-		add_child(rb_car)
-		rb_car.global_position = Vector3(x_rb, 0.0, 72.0)
-		rb_car.rotation_degrees.y = 82.0 if x_rb < 0 else -82.0
-		_cars.append(rb_car)
 
 	_set_stage(2)
 	_show_subtitle("НАПАРНИЦА: Сигнализация! Копы снаружи — бегом к машине!", 4.5)
@@ -473,9 +463,6 @@ func _complete_mission() -> void:
 	if _sfx_alarm and _sfx_alarm.playing:
 		_sfx_alarm.stop()
 	emit_signal("wanted_changed", 0, false)
-	for car in _cars:
-		if is_instance_valid(car):
-			car.turn_off_siren()
 	if hud and hud.has_method("show_area_banner"):
 		hud.show_area_banner("МИССИЯ ПРОЙДЕНА • ПРОЛОГ", "НАГРАДА +$2,500")
 	GameSettings.add_money(2500)

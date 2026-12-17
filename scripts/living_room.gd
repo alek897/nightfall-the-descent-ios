@@ -498,6 +498,15 @@ func _build_switch_and_wardrobe_ui() -> void:
 	)
 	_switch_layer.add_child(_btn_shop)
 
+	var btn_nh := Button.new()
+	btn_nh.text = "НОВЫЙ ДОМ"
+	btn_nh.focus_mode = Control.FOCUS_NONE
+	btn_nh.position = Vector2(142, 62)
+	btn_nh.size = Vector2(118, 34)
+	_style_hud_btn(btn_nh, Color(0.65, 0.45, 0.95, 0.92))
+	btn_nh.pressed.connect(func(): _on_door_cutscene("res://scenes/NewHome.tscn"))
+	_switch_layer.add_child(btn_nh)
+
 	# Compact Hunger / Thirst / Buff pill indicator (top-left under Магазин)
 	var stats_box := VBoxContainer.new()
 	stats_box.position = Vector2(16, 102)

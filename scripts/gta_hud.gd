@@ -145,18 +145,73 @@ func _style_sprint_btn() -> void:
 	btn_sprint.offset_bottom = -24.0
 	btn_sprint.add_theme_font_size_override("font_size", 12)
 	_apply_btn_active(btn_sprint, false)
+	_attach_icon(btn_sprint, "sprint")
 
 func _apply_btn_active(btn: Button, active: bool, accent: Color = GTA_BLUE) -> void:
-	var bg := Color(0.95, 0.96, 0.99, 0.92) if active else Color(0.05, 0.06, 0.09, 0.78)
-	var bd := accent if active else Color(1.0, 1.0, 1.0, 0.32)
-	var tc := Color(0.05, 0.06, 0.08, 1.0) if active else Color(0.95, 0.96, 0.98, 1.0)
-	var st := _make_gta_btn_style(bg, bd, 34)
+	var bg := Color(accent.r, accent.g, accent.b, 0.32) if active else Color(0.0, 0.0, 0.0, 0.24)
+	var bd := Color(1.0, 1.0, 1.0, 0.95) if active else Color(0.05, 0.05, 0.08, 0.85)
+	var st := _make_gta_btn_style(bg, bd, 46)
 	btn.add_theme_stylebox_override("normal", st)
 	btn.add_theme_stylebox_override("hover", st)
-	btn.add_theme_stylebox_override("pressed", _make_gta_btn_style(Color(1, 1, 1, 0.95), accent, 34))
-	btn.add_theme_color_override("font_color", tc)
-	btn.add_theme_color_override("font_hover_color", tc)
-	btn.add_theme_color_override("font_pressed_color", Color(0.05, 0.06, 0.08, 1.0))
+	btn.add_theme_stylebox_override("pressed", _make_gta_btn_style(Color(1, 1, 1, 0.35), Color.WHITE, 46))
+	btn.add_theme_color_override("font_color", Color(0.98, 0.99, 1.0, 0.96))
+	btn.add_theme_color_override("font_hover_color", Color(1, 1, 1, 1))
+	btn.add_theme_color_override("font_pressed_color", Color(1, 1, 1, 1))
+
+var _attack_wid := 0
+func _attach_icon(btn: Button, kind: String) -> void:
+	if btn == null: return
+	var ic := Control.new()
+	ic.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ic.draw.connect(func():
+		var c := ic.size * 0.5
+		var r := minf(ic.size.x, ic.size.y) * 0.28
+		var w := Color(1.0, 1.0, 1.0, 0.94)
+		if kind == "attack":
+			if _attack_wid == 1 or _attack_wid == 2:
+				# Bullet icon (like GTA Mobile)
+				ic.draw_line(c + Vector2(-r*0.7, r*0.7), c + Vector2(r*0.45, -r*0.45), w, 6.0)
+				ic.draw_circle(c + Vector2(r*0.52, -r*0.52), 3.6, w)
+				ic.draw_line(c + Vector2(-r*0.9, r*0.9), c + Vector2(-r*0.45, r*0.95), w, 2.0)
+				ic.draw_line(c + Vector2(-r*0.95, r*0.45), c + Vector2(-r*0.9, r*0.9), w, 2.0)
+			else:
+				# Fist / Punch icon
+				ic.draw_rect(Rect2(c - Vector2(r*0.65, r*0.45), Vector2(r*1.3, r*1.0)), w, true)
+				ic.draw_rect(Rect2(c - Vector2(r*0.65, r*0.72), Vector2(r*0.30, r*0.30)), w, true)
+				ic.draw_rect(Rect2(c - Vector2(r*0.28, r*0.72), Vector2(r*0.30, r*0.30)), w, true)
+				ic.draw_rect(Rect2(c + Vector2(r*0.09, r*0.72)*Vector2(1,-1), Vector2(r*0.30, r*0.30)), w, true)
+		elif kind == "aim":
+			ic.draw_arc(c, r*0.78, 0.0, TAU, 24, w, 2.4)
+			ic.draw_line(c + Vector2(-r*1.15, 0), c + Vector2(-r*0.4, 0), w, 2.4)
+			ic.draw_line(c + Vector2(r*0.4, 0), c + Vector2(r*1.15, 0), w, 2.4)
+			ic.draw_line(c + Vector2(0, -r*1.15), c + Vector2(0, -r*0.4), w, 2.4)
+			ic.draw_line(c + Vector2(0, r*0.4), c + Vector2(0, r*1.15), w, 2.4)
+			ic.draw_circle(c, 2.5, w)
+		elif kind == "reload":
+			ic.draw_arc(c, r*0.78, 0.4, TAU - 0.5, 24, w, 2.8)
+			ic.draw_line(c + Vector2(r*0.55, -r*0.65), c + Vector2(r*0.95, -r*0.20), w, 2.6)
+			ic.draw_line(c + Vector2(r*0.55, -r*0.65), c + Vector2(r*0.18, -r*0.35), w, 2.6)
+		elif kind == "jump":
+			ic.draw_line(c + Vector2(-r*0.75, r*0.25), c + Vector2(0, -r*0.55), w, 3.2)
+			ic.draw_line(c + Vector2(0, -r*0.55), c + Vector2(r*0.75, r*0.25), w, 3.2)
+			ic.draw_line(c + Vector2(-r*0.55, r*0.72), c + Vector2(0, r*0.15), w, 2.4)
+			ic.draw_line(c + Vector2(0, r*0.15), c + Vector2(r*0.55, r*0.72), w, 2.4)
+		elif kind == "crouch":
+			ic.draw_line(c + Vector2(-r*0.75, -r*0.25), c + Vector2(0, r*0.55), w, 3.2)
+			ic.draw_line(c + Vector2(0, r*0.55), c + Vector2(r*0.75, -r*0.25), w, 3.2)
+		elif kind == "sprint":
+			ic.draw_line(c + Vector2(-r*0.55, -r*0.7), c + Vector2(r*0.15, -r*0.7), w, 2.8)
+			ic.draw_line(c + Vector2(r*0.15, -r*0.7), c + Vector2(-r*0.15, 0.0), w, 2.8)
+			ic.draw_line(c + Vector2(-r*0.15, 0.0), c + Vector2(r*0.55, 0.0), w, 2.8)
+			ic.draw_line(c + Vector2(r*0.55, 0.0), c + Vector2(-r*0.25, r*0.8), w, 2.8)
+		elif kind == "wheel":
+			for ix in [-0.45, 0.0, 0.45]:
+				for iy in [-0.45, 0.0, 0.45]:
+					ic.draw_circle(c + Vector2(ix*r*1.45, iy*r*1.45), 2.5, w)
+	)
+	btn.text = ""
+	btn.add_child(ic)
 
 func _add_minimap() -> void:
 	GameSettings.set_stage("HUD:3a_mm_new")
@@ -212,6 +267,7 @@ func _add_gta_action_buttons() -> void:
 	btn_attack.offset_bottom = -24.0
 	btn_attack.add_theme_font_size_override("font_size", 14)
 	_apply_btn_active(btn_attack, false, Color(0.95, 0.30, 0.25))
+	_attach_icon(btn_attack, "attack")
 	btn_attack.button_down.connect(func():
 		if player and not _sleeping: player.start_attack()
 	)
@@ -230,6 +286,8 @@ func _add_gta_action_buttons() -> void:
 	btn_aim.offset_bottom = -124.0
 	btn_aim.add_theme_font_size_override("font_size", 12)
 	_apply_btn_active(btn_aim, false)
+	btn_aim.visible = false
+	_attach_icon(btn_aim, "aim")
 	btn_aim.pressed.connect(func():
 		if player and not _sleeping:
 			player.toggle_aim()
@@ -248,6 +306,7 @@ func _add_gta_action_buttons() -> void:
 	btn_jump.offset_bottom = -112.0
 	btn_jump.add_theme_font_size_override("font_size", 11)
 	_apply_btn_active(btn_jump, false)
+	_attach_icon(btn_jump, "jump")
 	btn_jump.button_down.connect(func():
 		if player and not _sleeping: player.jump()
 	)
@@ -263,6 +322,7 @@ func _add_gta_action_buttons() -> void:
 	btn_crouch.offset_bottom = -24.0
 	btn_crouch.add_theme_font_size_override("font_size", 11)
 	_apply_btn_active(btn_crouch, false)
+	_attach_icon(btn_crouch, "crouch")
 	btn_crouch.pressed.connect(func():
 		if player and not _sleeping:
 			player.toggle_crouch()
@@ -282,6 +342,7 @@ func _add_gta_action_buttons() -> void:
 	btn_reload.offset_bottom = -112.0
 	btn_reload.add_theme_font_size_override("font_size", 11)
 	_apply_btn_active(btn_reload, false)
+	_attach_icon(btn_reload, "reload")
 	btn_reload.pressed.connect(func():
 		if player and not _sleeping: player.reload_weapon()
 	)
@@ -297,6 +358,7 @@ func _add_gta_action_buttons() -> void:
 	btn_wheel.offset_bottom = -208.0
 	btn_wheel.add_theme_font_size_override("font_size", 11)
 	_apply_btn_active(btn_wheel, false, GTA_BLUE)
+	_attach_icon(btn_wheel, "wheel")
 	btn_wheel.pressed.connect(_open_weapon_wheel)
 	add_child(btn_wheel)
 
@@ -372,10 +434,16 @@ func _open_weapon_wheel() -> void:
 		weapon_wheel.open_wheel(player.weapon_id, player.ammo_mag, player.ammo_reserve, player.pistol_mag, player.pistol_reserve)
 
 func _on_ammo_updated(mag: int, res: int, wid: int) -> void:
+	_attack_wid = wid
+	var armed := (wid == 1 or wid == 2)
 	if btn_attack:
-		btn_attack.text = "ОГОНЬ" if (wid == 1 or wid == 2) else "УДАР"
+		btn_attack.text = ""
+		for ch in btn_attack.get_children():
+			if ch is Control: ch.queue_redraw()
+	if btn_aim:
+		btn_aim.visible = armed
 	if btn_reload:
-		btn_reload.visible = (wid == 1 or wid == 2)
+		btn_reload.visible = armed
 	if weapon_lbl:
 		weapon_lbl.text = "SG 553  %d / %d" % [mag, res] if wid == 1 else ("ПИСТОЛЕТ  %d / %d" % [mag, res] if wid == 2 else "КУЛАКИ")
 

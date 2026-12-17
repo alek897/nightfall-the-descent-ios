@@ -15,8 +15,7 @@ var _kills_count := 0
 var _t := 0.0
 var _played_police_intro := false
 
-var _cops: Array[PoliceOfficer] = []
-var _cars: Array[PoliceCar] = []
+var _cops: Array[FemalePoliceOfficer] = []
 var _peds: Array[PedestrianNPC] = []
 var _pickups: Array[Dictionary] = []
 var _cash_audio: AudioStreamPlayer = null
@@ -38,6 +37,7 @@ func _ready() -> void:
 		if jason.has_signal("door_requested"):
 			jason.door_requested.connect(_on_door_cutscene)
 	_spawn_pedestrians(10)
+	_spawn_female_police_patrols()
 	GameSettings.set_stage("TestPolygon:_ready_done")
 
 func _setup_gta_atmosphere() -> void:
@@ -223,7 +223,7 @@ func _on_ped_died(npc: PedestrianNPC, by_player: bool) -> void:
 		var target_stars := 1 if _kills_count < 2 else (2 if _kills_count < 4 else 3)
 		_set_wanted(maxi(wanted_level, target_stars))
 
-func _on_cop_died(cop: PoliceOfficer, by_player: bool) -> void:
+func _on_cop_died(cop: FemalePoliceOfficer, by_player: bool) -> void:
 	if by_player:
 		_kills_count += 1
 		_spawn_cash_drop(cop.global_position + Vector3(0, 0.12, 0), randi_range(180, 420))
@@ -252,61 +252,44 @@ func _spawn_cash_drop(pos: Vector3, amount: int) -> void:
 	holder.add_child(mi)
 	_pickups.append({"node": holder, "base_y": pos.y, "amount": amount})
 
+func _spawn_female_police_patrols() -> void:
+	var routes := [
+		[Vector3(-12.0, 0.0, -10.0), Vector3(-4.0, 0.0, -10.0), Vector3(-4.0, 0.0, -2.0), Vector3(-12.0, 0.0, -2.0)],
+		[Vector3(10.0, 0.0, -12.0), Vector3(16.0, 0.0, -12.0), Vector3(16.0, 0.0, -3.0), Vector3(10.0, 0.0, -3.0)],
+		[Vector3(-14.0, 0.0, 10.0), Vector3(-5.0, 0.0, 10.0), Vector3(-5.0, 0.0, 17.0), Vector3(-14.0, 0.0, 17.0)],
+		[Vector3(8.0, 0.0, 8.0), Vector3(16.0, 0.0, 8.0), Vector3(16.0, 0.0, 16.0), Vector3(8.0, 0.0, 16.0)],
+	]
+	for r in routes:
+		var cop := FemalePoliceOfficer.new()
+		var pts: Array[Vector3] = []
+		for wp in r:
+			pts.append(wp as Vector3)
+		cop.patrol_points = pts
+		cop.patrol_speed = randf_range(1.25, 1.52)
+		cop.target_player = jason
+		cop.stand_down = true
+		cop.position = pts[0]
+		cop.died.connect(_on_cop_died)
+		add_child(cop)
+		_cops.append(cop)
+
 func _spawn_police_unit() -> void:
 	if jason == null:
 		return
 	var spawn_edges := [
-		Vector3(-19.5, 0, 2.5),
-		Vector3(19.5, 0, -2.5),
-		Vector3(2.5, 0, 19.5),
-		Vector3(-2.5, 0, -15.5)
+		Vector3(-19.5, 0.0, 2.5),
+		Vector3(19.5, 0.0, -2.5),
+		Vector3(2.5, 0.0, 19.5),
+		Vector3(-2.5, 0.0, -15.5)
 	]
 	var sp: Vector3 = spawn_edges[randi() % spawn_edges.size()]
-	var dir_to_p := (jason.global_position - sp)
-	dir_to_p.y = 0.0
-	if dir_to_p.length() < 1.0:
-		dir_to_p = Vector3(1, 0, 0)
-	var stop_pos := jason.global_position - dir_to_p.normalized() * randf_range(9.5, 13.5)
-	stop_pos.x = clampf(stop_pos.x, -22.0, 22.0)
-	stop_pos.z = clampf(stop_pos.z, -22.0, 22.0)
-	stop_pos.y = 0.0
-
-	var car := PoliceCar.new()
-	car.target_pos = stop_pos
-	car.target_player = jason
-	add_child(car)
-	car.global_position = sp
-	car.arrived_and_deployed.connect(func(_c: PoliceCar, cops: Array):
-		for cp in cops:
-			cp.died.connect(_on_cop_died)
-			_cops.append(cp)
-	)
-	_cars.append(car)
-	if not _played_police_intro and director and not director.is_playing:
-		_played_police_intro = true
-		_play_police_arrival_cutscene(car)
-
-func _play_police_arrival_cutscene(car: PoliceCar) -> void:
-	if director == null or jason == null or not is_instance_valid(car):
-		return
-	jason.cutscene_lock = true
-	jason.stop_attack()
-	director.begin_cinema(hud, self, true)
-	var cam := director.cam
-	var mid := car.global_position.lerp(jason.global_position, 0.35)
-	cam.global_position = mid + Vector3(2.6, 0.95, 2.6)
-	cam.look_at(car.global_position + Vector3(0, 0.7, 0), Vector3.UP)
-
-	var elapsed := 0.0
-	while elapsed < 1.55:
-		if director == null or director.is_skipped() or not is_inside_tree() or not is_instance_valid(car):
-			break
-		cam.look_at(car.global_position + Vector3(0, 0.7, 0), Vector3.UP)
-		await get_tree().process_frame
-		elapsed += get_process_delta_time()
-
-	director.end_cinema(hud, jason.camera)
-	jason.cutscene_lock = false
+	var cop := FemalePoliceOfficer.new()
+	cop.position = sp
+	cop.target_player = jason
+	cop.stand_down = false
+	cop.died.connect(_on_cop_died)
+	add_child(cop)
+	_cops.append(cop)
 
 func _on_player_wasted() -> void:
 	wanted_level = 0
@@ -316,9 +299,6 @@ func _on_player_wasted() -> void:
 	for c in _cops:
 		if is_instance_valid(c) and not c.is_dead:
 			c.stand_down = true
-	for car in _cars:
-		if is_instance_valid(car):
-			car.turn_off_siren()
 	GameSettings.spend_money(mini(250, GameSettings.money))
 	if hud == null or not hud.has_signal("wasted_sequence_done"):
 		if jason:
@@ -399,7 +379,6 @@ func _process(delta: float) -> void:
 
 		var desired_cops := mini(6, wanted_level * 2)
 		_spawn_cd -= delta
-		if live_cops < desired_cops and _cars.size() < 3 and _spawn_cd <= 0.0:
 			_spawn_police_unit()
 			_spawn_cd = 4.5
 
@@ -411,9 +390,6 @@ func _process(delta: float) -> void:
 			_evade_timer -= delta
 			if _evade_timer <= 0.0:
 				_set_wanted(0)
-				for car in _cars:
-					if is_instance_valid(car):
-						car.turn_off_siren()
 				for c in _cops:
 					if is_instance_valid(c) and not c.is_dead:
 						c.stand_down = true

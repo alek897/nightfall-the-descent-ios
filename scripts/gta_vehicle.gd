@@ -71,6 +71,7 @@ func _build_visual_body() -> void:
 	if raptor_scene:
 		_build_ford_f150_raptor(raptor_scene)
 	else:
+		push_warning("assets/models/ford_f150_raptor.glb missing! Upload it to GitHub.")
 		_build_sports_coupe()
 
 func _build_ford_f150_raptor(raptor_scene: PackedScene) -> void:

@@ -202,7 +202,8 @@ func _attach_sg553() -> void:
 	if skel == null:
 		return
 	rifle_attach = BoneAttachment3D.new()
-	rifle_attach.bone_name = "ValveBiped.Bip01_R_Hand_47"
+	# Attach to R_Forearm_48 (identity rest rotation) so wrist -90X twist never flips weapons!
+	rifle_attach.bone_name = "ValveBiped.Bip01_R_Forearm_48"
 	skel.add_child(rifle_attach)
 
 	var r_scene: PackedScene = load("res://assets/models/sg553.glb")
@@ -211,7 +212,7 @@ func _attach_sg553() -> void:
 		# In sg553.glb: barrel is at -Z (-4.41), buttstock is at +Z (+4.96).
 		# Rotate 180 deg around grip-up axis so STOCK sits in Jason's shoulder and BARREL points forward!
 		rifle_node.scale = Vector3.ONE * 0.092
-		rifle_node.position = Vector3(0.65, -0.35, 0.25)
+		rifle_node.position = Vector3(10.2, 0.0, 0.0)
 		rifle_node.rotation_degrees = Vector3(0.0, -90.0, 90.0)
 		rifle_node.visible = false
 		rifle_attach.add_child(rifle_node)
@@ -243,7 +244,7 @@ func _attach_sg553() -> void:
 		pistol_node = p_scene.instantiate()
 		# R_Hand bone space is ~cm with jason_root.scale=2.77 -> scale ~45 makes 0.20m pistol ~0.25m in world space!
 		pistol_node.scale = Vector3.ONE * 42.0
-		pistol_node.position = Vector3(0.85, -0.35, 0.0)
+		pistol_node.position = Vector3(10.6, 0.0, 0.0)
 		pistol_node.rotation_degrees = Vector3(0.0, 90.0, -90.0)
 		pistol_node.visible = false
 		rifle_attach.add_child(pistol_node)
@@ -608,7 +609,7 @@ func _finish_enter_vehicle(veh: GTAVehicle) -> void:
 	visible = true
 	if model_pivot:
 		model_pivot.scale = Vector3.ONE * 0.84
-		model_pivot.position = Vector3(0.0, -0.30, 0.0)
+		model_pivot.position = Vector3(0.0, -0.44, 0.0)
 		model_pivot.rotation = Vector3(0.0, PI, 0.0)
 	global_transform = veh.get_driver_seat_transform()
 	if col_shape:
@@ -852,7 +853,7 @@ func _physics_process(delta: float) -> void:
 			velocity = Vector3.ZERO
 			if model_pivot:
 				model_pivot.scale = Vector3.ONE * 0.84
-				model_pivot.position = Vector3(0.0, -0.30, 0.0)
+				model_pivot.position = Vector3(0.0, -0.44, 0.0)
 				model_pivot.rotation = Vector3(0.0, PI, 0.0)
 			var dw := clampf(delta * 14.0, 0.0, 1.0)
 			var st := driving_vehicle._steer_angle

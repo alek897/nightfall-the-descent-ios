@@ -26,6 +26,8 @@ var _unstuck_dir: Vector3 = Vector3.ZERO
 var _model_root: Node3D
 var _anim: AnimationPlayer
 var _col_shape: CollisionShape3D
+var _muzzle_flash: MeshInstance3D
+var _death_tween: Tween
 var _muzzle_pos: Vector3 = Vector3(0.12, 1.36, -0.72)
 
 const BOT_SPEED: float = 4.2
@@ -91,18 +93,31 @@ func _attach_rifle_to_hand() -> void:
 	var gun_holder := Node3D.new()
 	gun_holder.name = "GunHolder"
 	if team == "CT":
-		gun_holder.quaternion = Quaternion(0.4710, -0.0115, 0.8780, -0.0844).normalized()
+		gun_holder.quaternion = Quaternion(0.1214, 0.0865, 0.9888, 0.0106).normalized()
 	else:
-		gun_holder.quaternion = Quaternion(0.2485, -0.5390, -0.6555, 0.4669).normalized()
+		gun_holder.quaternion = Quaternion(0.5987, -0.2483, -0.4702, 0.5990).normalized()
 	ba.add_child(gun_holder)
 
-	var gun_res: PackedScene = load("res://assets/models/weapons/m4_gucci.glb") as PackedScene
+	var gun_res: PackedScene = load("res://assets/models/weapons/akm_world.glb") as PackedScene
 	if gun_res:
 		var gun: Node3D = gun_res.instantiate() as Node3D
 		if gun:
-			gun.position = Vector3(0.0, 0.04, -0.09)
-			gun.scale = Vector3(0.88, 0.88, 0.88)
+			gun.position = Vector3.ZERO
+			gun.scale = Vector3(0.95, 0.95, 0.95)
 			gun_holder.add_child(gun)
+
+			_muzzle_flash = MeshInstance3D.new()
+			var mf_mesh := SphereMesh.new()
+			mf_mesh.radius = 0.06
+			mf_mesh.height = 0.12
+			var mf_mat := StandardMaterial3D.new()
+			mf_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mf_mat.albedo_color = Color(1.0, 0.82, 0.28)
+			mf_mesh.material = mf_mat
+			_muzzle_flash.mesh = mf_mesh
+			_muzzle_flash.position = Vector3(0.0, 0.07, -0.74)
+			_muzzle_flash.visible = false
+			gun.add_child(_muzzle_flash)
 
 func _find_skeleton(node: Node) -> Skeleton3D:
 	if node is Skeleton3D:
@@ -300,8 +315,14 @@ func _shoot_at(target: Node3D) -> void:
 		return
 	_mag -= 1
 	_fire_cd = randf_range(0.24, 0.42)
-	_fire_anim_t = 0.42
+	_fire_anim_t = 0.28
 	_play_anim("Fire", true)
+	if _muzzle_flash:
+		_muzzle_flash.visible = true
+		get_tree().create_timer(0.045).timeout.connect(func():
+			if is_instance_valid(_muzzle_flash):
+				_muzzle_flash.visible = false
+		)
 
 	var origin: Vector3 = global_position + Vector3(0, 1.42, 0)
 	var aim: Vector3 = target.global_position + Vector3(0, 1.32, 0)
@@ -323,7 +344,8 @@ func _shoot_at(target: Node3D) -> void:
 			var ob: BotAI = col as BotAI
 			if ob.team != team and not ob.is_dead:
 				ob.take_damage(dmg, bot_name, team, is_hs)
-	_spawn_tracer(to_global(_muzzle_pos), end_pos)
+	var muzzle_origin: Vector3 = _muzzle_flash.global_position if is_instance_valid(_muzzle_flash) else to_global(_muzzle_pos)
+	_spawn_tracer(muzzle_origin, end_pos)
 
 func _start_reload() -> void:
 	if _reloading:
@@ -366,12 +388,20 @@ func take_damage(amount: int, killer_name: String, killer_team: String, is_heads
 		_reloading = false
 		_fire_anim_t = 0.0
 		_col_shape.set_deferred("disabled", true)
+		if _muzzle_flash:
+			_muzzle_flash.visible = false
+		if _death_tween and _death_tween.is_valid():
+			_death_tween.kill()
 		if _anim and _anim.has_animation("Death"):
 			_cur_anim = "Death"
 			_anim.play("Death", 0.08)
+			if _model_root:
+				_death_tween = create_tween()
+				_death_tween.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+				_death_tween.tween_property(_model_root, "position:y", -0.72, 0.72)
 		elif _model_root:
-			var tw := create_tween()
-			tw.tween_property(_model_root, "rotation_degrees:x", -88.0, 0.28)
+			_death_tween = create_tween()
+			_death_tween.tween_property(_model_root, "rotation_degrees:x", -88.0, 0.28)
 		bot_killed.emit(killer_name, killer_team, bot_name, team, is_headshot)
 		return true
 	return false
@@ -388,6 +418,10 @@ func respawn_at(pos: Vector3) -> void:
 	_fire_anim_t = 0.0
 	is_dead = false
 	_col_shape.set_deferred("disabled", false)
+	if _death_tween and _death_tween.is_valid():
+		_death_tween.kill()
+	if _muzzle_flash:
+		_muzzle_flash.visible = false
 	if _model_root:
 		_model_root.rotation_degrees = Vector3(0, 180, 0)
 		_model_root.position = Vector3.ZERO

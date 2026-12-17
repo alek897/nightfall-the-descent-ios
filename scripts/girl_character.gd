@@ -46,6 +46,7 @@ var _recoil_kick := 0.0
 var _fire_cd := 0.0
 var _reload_timer := 0.0
 var _punch_timer := 0.0
+var _open_anim_timer := 0.0
 var _punch_combo := 0
 var _death_timer := 0.0
 
@@ -100,9 +101,9 @@ var _ai_state := "sit" # "sit", "walk", "idle", "approach_jason"
 var _ai_timer := 6.5
 var _ai_target := Vector3.ZERO
 var _ai_shoot_cd := 0.0
-var _sofa_pos := Vector3(0.0, -0.12, -0.18)
-var _sofa_rot := 0.0
-var _sofa_exit := Vector3(0.0, -0.12, 0.78)
+var _sofa_pos := Vector3(1.80, -0.12, -3.55)
+var _sofa_rot := 2.35
+var _sofa_exit := Vector3(1.15, -0.12, -2.95)
 var _wander_points: Array[Vector3] = [
 	Vector3(0.0, -0.12, 0.85),
 	Vector3(1.15, -0.12, 1.35),
@@ -295,9 +296,9 @@ func toggle_sit() -> void:
 
 func get_nearby_seat_name() -> String:
 	if is_sitting:
-		return "ДИВАН"
+		return "КРЕСЛО"
 	if companion_mode == "room" and global_position.distance_to(_sofa_pos) < 1.65:
-		return "ДИВАН"
+		return "КРЕСЛО"
 	return ""
 
 func can_sleep_here() -> bool:
@@ -489,6 +490,9 @@ func set_active(active: bool) -> void:
 		is_sprinting = false
 		_ai_timer = randf_range(3.5, 7.0)
 
+func play_open_anim() -> void:
+	_open_anim_timer = 1.6
+
 func jump() -> void:
 	if is_dead or cutscene_lock:
 		return
@@ -510,6 +514,8 @@ func _physics_process(delta: float) -> void:
 		_fire_cd -= delta
 	if _punch_timer > 0.0:
 		_punch_timer -= delta
+	if _open_anim_timer > 0.0:
+		_open_anim_timer -= delta
 	if _muzzle_t > 0.0:
 		_muzzle_t -= delta
 		if _muzzle_t <= 0.0 and muzzle_light:
@@ -560,7 +566,7 @@ func _physics_process(delta: float) -> void:
 			if is_crouching:
 				spd_target = CROUCH_SPEED * inp.length()
 			else:
-				spd_target = (RUN_SPEED if is_sprinting else WALK_SPEED) * inp.length()
+				spd_target = (RUN_SPEED if is_sprinting else WALK_SPEED) * inp.length() * GameSettings.get_speed_mult(1)
 	elif not cutscene_lock:
 		if companion_mode == "partner":
 			move_dir = _update_partner_ai(delta)
@@ -770,6 +776,12 @@ func _animate_girl(delta: float) -> void:
 		var ju := clampf(_jump_timer / maxf(0.1, FemaleAnimLibrary.JUMP_DURATION * 0.72), 0.0, 1.0)
 		if skel:
 			_apply_safe_track(FemaleAnimLibrary.JUMP, ju, clampf(delta * 14.0, 0.0, 1.0))
+		return
+
+	# 3b. Opening fridge door (Opening 2.fbx)
+	if _open_anim_timer > 0.0 and skel:
+		var ou: float = clampf(1.0 - (_open_anim_timer / 1.6), 0.0, 1.0)
+		_apply_safe_track(OpenAnimLibrary.OPENING_DOOR, ou, w)
 		return
 
 	# 4. Melee punch swing

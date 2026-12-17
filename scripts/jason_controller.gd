@@ -115,11 +115,15 @@ var _muzzle_timer := 0.0
 var _recoil_kick := 0.0
 var _cam_shake := 0.0
 var _draw_timer := 0.0
+var _open_anim_timer := 0.0
 var _punch_timer := 0.0
 var _punch_duration := 0.62
 var _punch_variant := 0
 var _punch_combo := 0
 var _combo_window := 0.0
+
+func play_open_anim() -> void:
+	_open_anim_timer = 1.6
 
 func _ready() -> void:
 	GameSettings.set_stage("Jason:_ready")
@@ -1037,8 +1041,9 @@ func _physics_process(delta: float) -> void:
 
 		var target_ang := yaw if combat_aim else atan2(-move_dir.x, -move_dir.z)
 		model_pivot.rotation.y = lerp_angle(model_pivot.rotation.y, target_ang, delta * 12.0)
-		velocity.x = move_dir.x * target_spd
-		velocity.z = move_dir.z * target_spd
+		var _spd_mult: float = GameSettings.get_speed_mult(0)
+		velocity.x = move_dir.x * target_spd * _spd_mult
+		velocity.z = move_dir.z * target_spd * _spd_mult
 	else:
 		if combat_aim:
 			model_pivot.rotation.y = lerp_angle(model_pivot.rotation.y, yaw, delta * 18.0)

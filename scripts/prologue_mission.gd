@@ -130,7 +130,7 @@ func _build_ludendorff_bank_and_road() -> void:
 	var m_road := _make_mat(Color(0.14, 0.16, 0.20), 0.55, 0.08)
 	var m_floor := _make_mat(Color(0.28, 0.27, 0.26), 0.72)
 	var m_wall := _make_mat(Color(0.32, 0.30, 0.28), 0.88)
-	var m_vault := _make_mat(Color(0.22, 0.25, 0.30), 0.35, 0.85)
+	var m_vault := _make_mat(Color(0.52, 0.56, 0.62), 0.78, 0.12)
 	var m_wood := _make_mat(Color(0.28, 0.18, 0.12), 0.78)
 	var m_gold := _make_mat(Color(0.95, 0.78, 0.18), 0.25, 0.5, Color(0.95, 0.78, 0.18), 1.8)
 	var m_pine := _make_mat(Color(0.09, 0.24, 0.12), 0.9)
@@ -149,21 +149,21 @@ func _build_ludendorff_bank_and_road() -> void:
 	_add_box(Vector3(0, -0.20, -2.5), Vector3(22.0, 0.5, 29.0), m_floor)
 	_add_box(Vector3(0, 5.4, -2.5), Vector3(22.0, 0.4, 29.0), m_wall, false)
 	# Side & Back Walls
-	_add_box(Vector3(-11.0, 2.2, -2.5), Vector3(0.8, 4.4, 29.0), m_wall)
-	_add_box(Vector3(11.0, 2.2, -2.5), Vector3(0.8, 4.4, 29.0), m_wall)
-	_add_box(Vector3(0, 2.2, -17.0), Vector3(22.0, 4.4, 0.8), m_wall)
+	_add_box(Vector3(-11.0, 2.7, -2.5), Vector3(0.8, 5.4, 29.0), m_wall)
+	_add_box(Vector3(11.0, 2.7, -2.5), Vector3(0.8, 5.4, 29.0), m_wall)
+	_add_box(Vector3(0, 2.7, -17.0), Vector3(22.0, 5.4, 0.8), m_wall)
 	# Rear exit wall with doorway gap (-3.5..3.5)
-	_add_box(Vector3(-7.2, 2.2, 12.0), Vector3(7.6, 4.4, 0.8), m_wall)
-	_add_box(Vector3(7.2, 2.2, 12.0), Vector3(7.6, 4.4, 0.8), m_wall)
+	_add_box(Vector3(-7.2, 2.7, 12.0), Vector3(7.6, 5.4, 0.8), m_wall)
+	_add_box(Vector3(7.2, 2.7, 12.0), Vector3(7.6, 5.4, 0.8), m_wall)
 	# Vault dividing wall at Z = -5.5 (gap -2.2..2.2 for Vault Door)
-	_add_box(Vector3(-6.6, 2.2, -5.5), Vector3(8.8, 4.4, 0.8), m_vault)
-	_add_box(Vector3(6.6, 2.2, -5.5), Vector3(8.8, 4.4, 0.8), m_vault)
+	_add_box(Vector3(-7.4, 2.7, -5.5), Vector3(7.2, 5.4, 0.8), m_vault)
+	_add_box(Vector3(7.4, 2.7, -5.5), Vector3(7.2, 5.4, 0.8), m_vault)
 
 	# Lobby Teller Counter & Tactical Pillars
 	_add_box(Vector3(-6.0, 0.55, 2.0), Vector3(6.0, 1.1, 1.2), m_wood)
 	_add_box(Vector3(6.0, 0.55, 2.0), Vector3(6.0, 1.1, 1.2), m_wood)
-	_add_box(Vector3(-5.0, 2.2, 7.0), Vector3(1.2, 4.4, 1.2), m_wall)
-	_add_box(Vector3(5.0, 2.2, 7.0), Vector3(1.2, 4.4, 1.2), m_wall)
+	_add_box(Vector3(-5.0, 2.7, 7.0), Vector3(1.2, 5.4, 1.2), m_wall)
+	_add_box(Vector3(5.0, 2.7, 7.0), Vector3(1.2, 5.4, 1.2), m_wall)
 
 	# Steel Vault Door (animates open on C4 detonation)
 	var vd_body := StaticBody3D.new()
@@ -171,7 +171,7 @@ func _build_ludendorff_bank_and_road() -> void:
 	vd_body.position = Vector3(0, 1.8, -5.5)
 	var vd_mi := MeshInstance3D.new()
 	var vd_bm := BoxMesh.new()
-	vd_bm.size = Vector3(4.2, 3.6, 0.5)
+	vd_bm.size = Vector3(4.0, 3.6, 0.32)
 	vd_bm.material = m_vault
 	vd_mi.mesh = vd_bm
 	vd_body.add_child(vd_mi)

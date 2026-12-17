@@ -27,7 +27,22 @@ var _wardrobe_panel: PanelContainer = null
 var _girl_joy_dir := Vector2.ZERO
 var _girl_drag_id := -1
 var _girl_last_drag := Vector2.ZERO
-const JASON_DOOR_SPAWN := Vector3(1.95, -0.12, 2.55)
+# ZIL Fridge & Grocery Store / Nutrition UI
+var _fridge_root: Node3D = null
+var _fridge_anim: AnimationPlayer = null
+var _fridge_anim_name := ""
+var _fridge_shelf_holder: Node3D = null
+var _fridge_open := false
+var _btn_fridge: Button = null
+var _btn_shop: Button = null
+var _fridge_panel: PanelContainer = null
+var _fridge_vbox: VBoxContainer = null
+var _hunger_bar: ProgressBar = null
+var _thirst_bar: ProgressBar = null
+var _buff_lbl: Label = null
+const FRIDGE_POS := Vector3(2.15, -0.12, 2.65)
+
+const JASON_DOOR_SPAWN := Vector3(-1.55, -0.12, 2.55)
 const JASON_WANDER_POINTS := [
 	Vector3(0.25, -0.12, 1.15),
 	Vector3(1.35, -0.12, 0.85),
@@ -66,6 +81,7 @@ func _ready() -> void:
 	_setup_polygon_door()
 	_setup_cutscenes()
 	_setup_dual_characters()
+	_setup_zil_fridge()
 	GameSettings.set_stage("LivingRoom:_ready_done")
 
 func _enhance_interior_atmosphere() -> void:
@@ -300,9 +316,26 @@ func _process(delta: float) -> void:
 					_cash_audio.play()
 				n.queue_free()
 				_pickups.remove_at(i)
+		if _btn_fridge and _fridge_root:
+			var d_f: float = active_node.global_position.distance_to(_fridge_root.global_position)
+			_btn_fridge.visible = (d_f < 2.15) or _fridge_open
+			_btn_fridge.text = "ЗАКРЫТЬ ХОЛОД." if _fridge_open else "ХОЛОДИЛЬНИК"
+	if _hunger_bar and _thirst_bar:
+		var st: Dictionary = GameSettings.char_stats[clampi(active_char, 0, 1)]
+		_hunger_bar.value = float(st["hunger"])
+		_thirst_bar.value = float(st["thirst"])
+		if _buff_lbl:
+			var bt: float = float(st["boost_timer"])
+			var tt: float = float(st["tipsy_timer"])
+			if bt > 0.1:
+				_buff_lbl.text = "СКОРОСТЬ x1.38 • %dс" % int(ceil(bt))
+			elif tt > 0.1:
+				_buff_lbl.text = "ХМЕЛЬ • %dс" % int(ceil(tt))
+			else:
+				_buff_lbl.text = "" 
 
 func _setup_polygon_door() -> void:
-	var door_pos := Vector3(2.25, -0.12, 3.45)
+	var door_pos := Vector3(-1.95, -0.12, 2.85)
 	var ring := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = 0.62
@@ -378,14 +411,17 @@ func _on_door_cutscene(target_scene: String) -> void:
 	actor.stop_attack()
 	director.begin_cinema(hud, self, true)
 	var cam := director.cam
-	var door_pos := Vector3(2.25, -0.12, 3.45)
-	cam.global_position = Vector3(0.95, 1.35, 1.85)
+	var door_pos := Vector3(-1.95, -0.12, 2.85)
+	cam.global_position = Vector3(-0.35, 1.40, 1.65)
 	cam.look_at(door_pos + Vector3(0, 0.95, 0), Vector3.UP)
 
 	var tw_move := create_tween().set_parallel(true)
-	tw_move.tween_property(actor, "global_position", door_pos, 0.85)
-	tw_move.tween_property(cam, "global_position", Vector3(1.25, 1.25, 2.25), 0.85)
-	await _wait_cutscene(0.75)
+	tw_move.tween_property(actor, "global_position", door_pos, 0.65)
+	tw_move.tween_property(cam, "global_position", Vector3(-0.55, 1.32, 1.95), 0.65)
+	await _wait_cutscene(0.55)
+	if actor.has_method("play_open_anim"):
+		actor.play_open_anim()
+	await _wait_cutscene(0.95)
 
 	var tw_fade := create_tween()
 	tw_fade.tween_property(director.fade_rect, "color:a", 1.0, 0.45)
@@ -418,7 +454,7 @@ func _setup_dual_characters() -> void:
 	girl.partner_target = jason
 	add_child(girl)
 	girl.sit_on_sofa_instant()
-	girl.set_door_portal(Vector3(2.25, -0.12, 3.45), "В ГОРОД", "res://scenes/CityWorld.tscn")
+	girl.set_door_portal(Vector3(-1.95, -0.12, 2.85), "В ГОРОД", "res://scenes/CityWorld.tscn")
 	girl.door_requested.connect(_on_door_cutscene)
 	girl.set_active(false)
 
@@ -450,6 +486,43 @@ func _build_switch_and_wardrobe_ui() -> void:
 	_style_hud_btn(_btn_wardrobe, Color(0.92, 0.56, 0.22, 0.92))
 	_btn_wardrobe.pressed.connect(_toggle_wardrobe_panel)
 	_switch_layer.add_child(_btn_wardrobe)
+
+	_btn_shop = Button.new()
+	_btn_shop.text = "МАГАЗИН"
+	_btn_shop.focus_mode = Control.FOCUS_NONE
+	_btn_shop.position = Vector2(16, 62)
+	_btn_shop.size = Vector2(118, 34)
+	_style_hud_btn(_btn_shop, Color(0.28, 0.92, 0.45, 0.92))
+	_btn_shop.pressed.connect(func():
+		_on_door_cutscene("res://scenes/GroceryShop.tscn")
+	)
+	_switch_layer.add_child(_btn_shop)
+
+	# Compact Hunger / Thirst / Buff pill indicator (top-left under Магазин)
+	var stats_box := VBoxContainer.new()
+	stats_box.position = Vector2(16, 102)
+	stats_box.size = Vector2(132, 42)
+	stats_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hunger_bar = ProgressBar.new()
+	_hunger_bar.min_value = 0; _hunger_bar.max_value = 100; _hunger_bar.value = 82
+	_hunger_bar.show_percentage = false
+	_hunger_bar.custom_minimum_size = Vector2(132, 10)
+	var hb_fill := StyleBoxFlat.new(); hb_fill.bg_color = Color(0.95, 0.62, 0.18)
+	_hunger_bar.add_theme_stylebox_override("fill", hb_fill)
+	stats_box.add_child(_hunger_bar)
+	_thirst_bar = ProgressBar.new()
+	_thirst_bar.min_value = 0; _thirst_bar.max_value = 100; _thirst_bar.value = 78
+	_thirst_bar.show_percentage = false
+	_thirst_bar.custom_minimum_size = Vector2(132, 10)
+	var tb_fill := StyleBoxFlat.new(); tb_fill.bg_color = Color(0.22, 0.72, 1.0)
+	_thirst_bar.add_theme_stylebox_override("fill", tb_fill)
+	stats_box.add_child(_thirst_bar)
+	_buff_lbl = Label.new()
+	_buff_lbl.text = ""
+	_buff_lbl.add_theme_font_size_override("font_size", 11)
+	_buff_lbl.add_theme_color_override("font_color", Color(0.35, 1.0, 0.55))
+	stats_box.add_child(_buff_lbl)
+	_switch_layer.add_child(stats_box)
 
 	# Sleek GTA-5 dark-glass Wardrobe Panel
 	_wardrobe_panel = PanelContainer.new()
@@ -632,3 +705,178 @@ func _physics_process(delta: float) -> void:
 				_jason_ai_state = "walk"
 				_jason_ai_target = JASON_WANDER_POINTS[randi() % JASON_WANDER_POINTS.size()]
 			_jason_ai_timer = randf_range(4.5, 8.5)
+
+
+func _setup_zil_fridge() -> void:
+	_fridge_root = Node3D.new()
+	_fridge_root.name = "FridgeZIL"
+	_fridge_root.position = FRIDGE_POS
+	_fridge_root.rotation_degrees.y = -90.0
+	add_child(_fridge_root)
+
+	var sc: PackedScene = load("res://assets/models/fridge_zil.glb")
+	if sc:
+		var inst := sc.instantiate()
+		inst.scale = Vector3.ONE * 0.0135
+		_fridge_root.add_child(inst)
+		_fridge_anim = inst.find_child("AnimationPlayer", true, false)
+		if _fridge_anim:
+			var list := _fridge_anim.get_animation_list()
+			if list.size() > 0:
+				_fridge_anim_name = list[0]
+				_fridge_anim.play(_fridge_anim_name)
+				_fridge_anim.seek(0.0, true)
+				_fridge_anim.pause()
+
+	# Simple solid box collider so characters don't walk through fridge
+	var sb := StaticBody3D.new()
+	sb.collision_layer = 1
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(0.75, 1.80, 0.72)
+	cs.shape = bs
+	cs.position = Vector3(0.0, 0.90, 0.0)
+	sb.add_child(cs)
+	_fridge_root.add_child(sb)
+
+	# Shelf holder displaying 3D bought groceries inside the fridge
+	_fridge_shelf_holder = Node3D.new()
+	_fridge_shelf_holder.position = Vector3(0.0, 0.85, 0.14)
+	_fridge_root.add_child(_fridge_shelf_holder)
+	_refresh_fridge_shelves()
+	GameSettings.fridge_changed.connect(_refresh_fridge_shelves)
+	GameSettings.fridge_changed.connect(_rebuild_fridge_panel_items)
+
+	# Interactive Fridge button (bottom center-right when standing near fridge)
+	_btn_fridge = Button.new()
+	_btn_fridge.text = "ХОЛОДИЛЬНИК"
+	_btn_fridge.visible = false
+	_btn_fridge.focus_mode = Control.FOCUS_NONE
+	_btn_fridge.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_btn_fridge.offset_left = -100.0
+	_btn_fridge.offset_top = -124.0
+	_btn_fridge.offset_right = 100.0
+	_btn_fridge.offset_bottom = -80.0
+	_style_hud_btn(_btn_fridge, Color(0.28, 0.78, 1.0, 0.95))
+	_btn_fridge.pressed.connect(_toggle_fridge)
+	_switch_layer.add_child(_btn_fridge)
+
+	# Sleek GTA 6 Fridge Inventory Panel
+	_fridge_panel = PanelContainer.new()
+	_fridge_panel.visible = false
+	_fridge_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_fridge_panel.offset_left = -170.0
+	_fridge_panel.offset_top = -140.0
+	_fridge_panel.offset_right = 170.0
+	_fridge_panel.offset_bottom = 140.0
+	var psb := StyleBoxFlat.new()
+	psb.bg_color = Color(0.05, 0.07, 0.11, 0.92)
+	psb.border_color = Color(0.28, 0.78, 1.0, 0.95)
+	psb.border_width_left = 2; psb.border_width_right = 2
+	psb.border_width_top = 2; psb.border_width_bottom = 2
+	psb.corner_radius_top_left = 10; psb.corner_radius_top_right = 10
+	psb.corner_radius_bottom_left = 10; psb.corner_radius_bottom_right = 10
+	_fridge_panel.add_theme_stylebox_override("panel", psb)
+
+	_fridge_vbox = VBoxContainer.new()
+	_fridge_vbox.add_theme_constant_override("separation", 6)
+	_fridge_panel.add_child(_fridge_vbox)
+	_switch_layer.add_child(_fridge_panel)
+	_rebuild_fridge_panel_items()
+
+func _refresh_fridge_shelves() -> void:
+	if _fridge_shelf_holder == null:
+		return
+	for c in _fridge_shelf_holder.get_children():
+		c.queue_free()
+	var slot := 0
+	for item_id in GameSettings.ITEM_ORDER:
+		var cnt: int = int(GameSettings.fridge_items.get(item_id, 0))
+		if cnt <= 0:
+			continue
+		var it: Dictionary = GameSettings.ITEMS[item_id]
+		var sc: PackedScene = load(String(it["model"]))
+		if sc:
+			var m := sc.instantiate()
+			m.scale = Vector3.ONE * float(it["scale"]) * 0.95
+			var col_i := slot % 3
+			var row_i := slot / 3
+			m.position = Vector3(-0.18 + float(col_i) * 0.18, float(row_i) * 0.34, 0.0)
+			_fridge_shelf_holder.add_child(m)
+		slot += 1
+
+func _toggle_fridge() -> void:
+	_fridge_open = not _fridge_open
+	var actor: Node = girl if (active_char == 1 and girl != null) else jason
+	if _fridge_open:
+		if actor and actor.has_method("play_open_anim"):
+			actor.play_open_anim()
+		if _fridge_anim and _fridge_anim_name != "":
+			_fridge_anim.play(_fridge_anim_name, -1.0, 1.4, false)
+		_rebuild_fridge_panel_items()
+		if _fridge_panel: _fridge_panel.visible = true
+	else:
+		if _fridge_anim and _fridge_anim_name != "":
+			_fridge_anim.play_backwards(_fridge_anim_name)
+		if _fridge_panel: _fridge_panel.visible = false
+
+func _rebuild_fridge_panel_items() -> void:
+	if _fridge_vbox == null:
+		return
+	for c in _fridge_vbox.get_children():
+		c.queue_free()
+	var title := Label.new()
+	title.text = "ХОЛОДИЛЬНИК ЗИЛ"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 15)
+	title.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
+	_fridge_vbox.add_child(title)
+
+	var has_any := false
+	for item_id in GameSettings.ITEM_ORDER:
+		var cnt: int = int(GameSettings.fridge_items.get(item_id, 0))
+		if cnt <= 0:
+			continue
+		has_any = true
+		var it: Dictionary = GameSettings.ITEMS[item_id]
+		var b := Button.new()
+		b.text = "%s (%d) • %s" % [String(it["name"]), cnt, String(it["desc"])]
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(316, 36)
+		_style_hud_btn(b, Color(0.28, 0.92, 0.45, 0.9))
+		var iid: String = item_id
+		b.pressed.connect(func():
+			var res: Dictionary = GameSettings.consume_from_fridge(active_char, iid)
+			if not res.is_empty():
+				var actor: Node = girl if (active_char == 1 and girl != null) else jason
+				if actor and float(res["hp"]) > 0.0:
+					var cur_hp: float = float(actor.get("hp"))
+					var m_hp: float = float(actor.get("max_hp"))
+					actor.set("hp", minf(m_hp, cur_hp + float(res["hp"])))
+				if actor and float(res["stamina"]) > 0.0:
+					var cur_st: float = float(actor.get("stamina"))
+					actor.set("stamina", minf(1.0, cur_st + float(res["stamina"])))
+				if hud and hud.has_method("show_area_banner"):
+					var who := "ДЕВУШКА" if active_char == 1 else "ДЖЕЙСОН"
+					hud.show_area_banner(who + " • " + String(res["name"]), String(res["desc"]))
+		)
+		_fridge_vbox.add_child(b)
+
+	if not has_any:
+		var empty_lbl := Label.new()
+		empty_lbl.text = "Пусто — сходите в МАГАЗИН!"
+		empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		empty_lbl.add_theme_font_size_override("font_size", 13)
+		empty_lbl.add_theme_color_override("font_color", Color(0.75, 0.80, 0.88))
+		_fridge_vbox.add_child(empty_lbl)
+
+	var close_b := Button.new()
+	close_b.text = "ЗАКРЫТЬ"
+	close_b.focus_mode = Control.FOCUS_NONE
+	close_b.custom_minimum_size = Vector2(316, 32)
+	_style_hud_btn(close_b, Color(0.85, 0.25, 0.25, 0.92))
+	close_b.pressed.connect(func():
+		if _fridge_open:
+			_toggle_fridge()
+	)
+	_fridge_vbox.add_child(close_b)

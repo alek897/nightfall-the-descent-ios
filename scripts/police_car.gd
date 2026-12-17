@@ -9,6 +9,7 @@ var _arrived := false
 var _deployed := false
 var _ai_speed := 12.5
 var _siren_t := 0.0
+var _drive_timer := 0.0
 
 var red_light: OmniLight3D = null
 var blue_light: OmniLight3D = null
@@ -113,10 +114,11 @@ func _physics_process(delta: float) -> void:
 		super._physics_process(delta)
 		return
 
+	_drive_timer += delta
 	var to_t := target_pos - global_position
 	to_t.y = 0.0
 	var dist := to_t.length()
-	if dist < 1.2:
+	if dist < 1.6 or _drive_timer > 4.2:
 		_arrived = true
 		velocity = Vector3.ZERO
 		_deploy_cops()

@@ -237,7 +237,7 @@ func _set_wanted(stars: int) -> void:
 		is_evading = false
 		_evade_timer = EVADE_TIME
 		if prev == 0:
-			_spawn_cd = 0.4
+			_spawn_cd = 0.05
 	emit_signal("wanted_changed", wanted_level, is_evading)
 
 func _spawn_cash_drop(pos: Vector3, amount: int) -> void:
@@ -256,10 +256,10 @@ func _spawn_police_unit() -> void:
 	if jason == null:
 		return
 	var spawn_edges := [
-		Vector3(-25.0, 0, 2.5),
-		Vector3(25.0, 0, -2.5),
-		Vector3(2.5, 0, 25.0),
-		Vector3(-2.5, 0, -18.0)
+		Vector3(-19.5, 0, 2.5),
+		Vector3(19.5, 0, -2.5),
+		Vector3(2.5, 0, 19.5),
+		Vector3(-2.5, 0, -15.5)
 	]
 	var sp: Vector3 = spawn_edges[randi() % spawn_edges.size()]
 	var dir_to_p := (jason.global_position - sp)

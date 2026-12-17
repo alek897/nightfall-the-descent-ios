@@ -315,7 +315,7 @@ func _physics_process(delta: float) -> void:
 			_set_bone("Head", Vector3(0.45, _rag_head, 0.35), rw_v)
 			_set_bone("Spine", Vector3(0.32, 0.0, 0.15), rw_v)
 			return
-		_death_t = minf(1.0, _death_t + delta * 5.0)
+		_death_t = minf(1.0, _death_t + delta / maxf(0.05, AnimLibrary.DEATH_DURATION))
 		if not is_on_floor():
 			velocity.y -= GRAVITY * delta
 		else:
@@ -324,19 +324,16 @@ func _physics_process(delta: float) -> void:
 		velocity.z = move_toward(velocity.z, 0.0, 9.0 * delta)
 		move_and_slide()
 		if model_root:
-			model_root.rotation.x = lerpf(0.0, _rag_pitch, _death_t)
-			model_root.rotation.z = lerpf(0.0, _rag_roll, _death_t)
-			model_root.position.y = lerpf(0.0, 0.14, _death_t)
-		var rw := clampf(delta * 14.0, 0.0, 1.0)
-		_set_bone("L_Thigh", Vector3(-0.25, 0.0, 0.18), rw)
-		_set_bone("R_Thigh", Vector3(0.28, 0.0, -0.18), rw)
-		_set_bone("L_Calf", Vector3(_rag_knee_l, 0.0, 0.0), rw)
-		_set_bone("R_Calf", Vector3(_rag_knee_r, 0.0, 0.0), rw)
-		_set_bone("L_UpperArm", Vector3(_rag_arm_l, 0.0, 0.55), rw)
-		_set_bone("R_UpperArm", Vector3(_rag_arm_r, 0.0, -0.55), rw)
-		_set_bone("L_Forearm", Vector3(-0.65, 0.0, 0.0), rw)
-		_set_bone("R_Forearm", Vector3(-0.55, 0.0, 0.0), rw)
-		_set_bone("Head", Vector3(0.25, _rag_head, 0.22), rw)
+			model_root.rotation.x = lerpf(model_root.rotation.x, 0.0, delta * 12.0)
+			model_root.rotation.z = lerpf(model_root.rotation.z, 0.0, delta * 12.0)
+			var dy := AnimLibrary.sample_float(AnimLibrary.POLICE_DEATH_HIPS_DY, _death_t)
+			if absf(dy) < 0.01:
+				var fall_u := smoothstep(0.22, 0.78, _death_t)
+				dy = -0.72 * fall_u
+			model_root.position.y = lerpf(model_root.position.y, dy, delta * 14.0)
+		var dw := clampf(delta * 16.0, 0.0, 1.0)
+		for bn in AnimLibrary.POLICE_DEATH.keys():
+			_set_bone_quat(bn, AnimLibrary.sample_quat(AnimLibrary.POLICE_DEATH, bn, _death_t), dw)
 		return
 
 	if in_vehicle:

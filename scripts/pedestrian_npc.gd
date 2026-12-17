@@ -158,7 +158,7 @@ func take_damage(amount: float, _hit_pos: Vector3, from_player: bool = true) -> 
 
 func _physics_process(delta: float) -> void:
 	if is_dead:
-		_death_t = minf(1.0, _death_t + delta * 5.2)
+		_death_t = minf(1.0, _death_t + delta / maxf(0.05, AnimLibrary.DEATH_DURATION))
 		if not is_on_floor():
 			velocity.y -= GRAVITY * delta
 		else:
@@ -166,20 +166,18 @@ func _physics_process(delta: float) -> void:
 		velocity.x = move_toward(velocity.x, 0.0, 9.0 * delta)
 		velocity.z = move_toward(velocity.z, 0.0, 9.0 * delta)
 		move_and_slide()
-		body_pivot.rotation.x = lerpf(0.0, _rag_pitch, _death_t)
-		body_pivot.rotation.z = lerpf(0.0, _rag_roll, _death_t)
-		body_pivot.position.y = lerpf(0.0, 0.15, _death_t)
-		if bones.has("l_leg"):
-			var w := clampf(delta * 14.0, 0.0, 1.0)
-			bones["l_leg"].rotation.x = lerpf(bones["l_leg"].rotation.x, -0.25, w)
-			bones["r_leg"].rotation.x = lerpf(bones["r_leg"].rotation.x, 0.30, w)
-			bones["l_leg_calf"].rotation.x = lerpf(bones["l_leg_calf"].rotation.x, _rag_knee_l, w)
-			bones["r_leg_calf"].rotation.x = lerpf(bones["r_leg_calf"].rotation.x, _rag_knee_r, w)
-			bones["l_arm"].rotation.x = lerpf(bones["l_arm"].rotation.x, _rag_arm_l, w)
-			bones["r_arm"].rotation.x = lerpf(bones["r_arm"].rotation.x, _rag_arm_r, w)
-			bones["l_arm"].rotation.z = lerpf(bones["l_arm"].rotation.z, 0.55, w)
-			bones["r_arm"].rotation.z = lerpf(bones["r_arm"].rotation.z, -0.55, w)
-			bones["head"].rotation.y = lerpf(bones["head"].rotation.y, _rag_head, w)
+		body_pivot.rotation.x = lerpf(body_pivot.rotation.x, 0.0, delta * 12.0)
+		body_pivot.rotation.z = lerpf(body_pivot.rotation.z, 0.0, delta * 12.0)
+		var dy := AnimLibrary.sample_float(AnimLibrary.PED_DEATH_HIPS_DY, _death_t)
+		if absf(dy) < 0.01:
+			var fall_u := smoothstep(0.22, 0.78, _death_t)
+			dy = -0.72 * fall_u
+		body_pivot.position.y = lerpf(body_pivot.position.y, dy, delta * 14.0)
+		var w := clampf(delta * 16.0, 0.0, 1.0)
+		for bn in AnimLibrary.PED_DEATH.keys():
+			if bones.has(bn):
+				var nd: Node3D = bones[bn]
+				nd.quaternion = nd.quaternion.slerp(AnimLibrary.sample_quat(AnimLibrary.PED_DEATH, bn, _death_t), w)
 		return
 
 	if not is_on_floor():

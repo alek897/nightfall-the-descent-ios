@@ -292,7 +292,7 @@ func _setup_polygon_door() -> void:
 	ring.position = door_pos + Vector3(0, 0.03, 0)
 	add_child(ring)
 	if jason:
-		jason.set_door_portal(door_pos, "НА ПОЛИГОН", "res://scenes/TestPolygon.tscn")
+		jason.set_door_portal(door_pos, "В ГОРОД", "res://scenes/CityWorld.tscn")
 
 func _on_sleep_cutscene() -> void:
 	if director == null or director.is_playing or jason == null:

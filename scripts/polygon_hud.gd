@@ -408,7 +408,7 @@ func _on_ammo_updated(mag: int, res: int, wid: int) -> void:
 	if btn_attack:
 		btn_attack.text = "ОГОНЬ" if wid == 1 else "УДАР"
 	if btn_reload:
-		btn_reload.visible = (wid == 1) and (player == null or player.driving_vehicle == null)
+		btn_reload.visible = (wid == 1 or wid == 2) and (player == null or player.driving_vehicle == null)
 	if weapon_lbl:
 		weapon_lbl.text = "SG 553  %d / %d" % [mag, res] if wid == 1 else ("ПИСТОЛЕТ  %d / %d" % [mag, res] if wid == 2 else "КУЛАКИ")
 

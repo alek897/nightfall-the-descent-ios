@@ -150,9 +150,29 @@ func set_seated_in_vehicle(seated: bool) -> void:
 	in_vehicle = seated
 	var col := get_node_or_null("Col") as CollisionShape3D
 	if col:
-		col.disabled = seated
+		col.disabled = false
+		var cap := col.shape as CapsuleShape3D
+		if cap:
+			if seated:
+				cap.radius = 0.24
+				cap.height = 0.78
+				col.position.y = 0.72
+			else:
+				cap.radius = 0.30
+				cap.height = 1.80
+				col.position.y = 0.90
 	if model_root:
-		model_root.position.y = -0.32 if seated else 0.0
+		model_root.position.y = -0.58 if seated else 0.0
+		model_root.scale = Vector3.ONE * (0.86 if seated else 1.0)
+	if seated and skel:
+		# Snap seated pose immediately so head never pokes through car roof on spawn
+		_set_bone("L_Thigh", Vector3(-1.46, 0.0, 0.0), 1.0)
+		_set_bone("R_Thigh", Vector3(-1.46, 0.0, 0.0), 1.0)
+		_set_bone("L_Calf", Vector3(1.44, 0.0, 0.0), 1.0)
+		_set_bone("R_Calf", Vector3(1.44, 0.0, 0.0), 1.0)
+		_set_bone("Spine", Vector3(0.08, 0.0, 0.0), 1.0)
+		_set_bone("Chest", Vector3(0.08, 0.0, 0.0), 1.0)
+		_set_bone("Head", Vector3(0.06, 0.0, 0.0), 1.0)
 
 func start_vehicle_exit(target_exit: Vector3, world_parent: Node) -> void:
 	var g_pos := global_position
@@ -165,6 +185,7 @@ func start_vehicle_exit(target_exit: Vector3, world_parent: Node) -> void:
 	in_vehicle = false
 	if model_root:
 		model_root.position.y = 0.0
+		model_root.scale = Vector3.ONE
 	_exiting_vehicle = true
 	_exit_t = 0.0
 	_exit_start = g_pos
@@ -172,7 +193,7 @@ func start_vehicle_exit(target_exit: Vector3, world_parent: Node) -> void:
 	_exit_end.y = 0.0
 
 func take_damage(amount: float, _hit_pos: Vector3, from_player: bool = true) -> void:
-	if is_dead or in_vehicle:
+	if is_dead:
 		return
 	hp -= amount
 	_stagger_t = 0.22
@@ -284,6 +305,16 @@ func _physics_process(delta: float) -> void:
 			if muzzle_mesh: muzzle_mesh.visible = false
 
 	if is_dead:
+		if in_vehicle:
+			_death_t = minf(1.0, _death_t + delta * 5.0)
+			if model_root:
+				model_root.rotation.x = lerpf(0.0, 0.42, _death_t)
+				model_root.rotation.z = lerpf(0.0, _rag_roll * 0.65, _death_t)
+				model_root.position.y = lerpf(-0.58, -0.72, _death_t)
+			var rw_v := clampf(delta * 10.0, 0.0, 1.0)
+			_set_bone("Head", Vector3(0.45, _rag_head, 0.35), rw_v)
+			_set_bone("Spine", Vector3(0.32, 0.0, 0.15), rw_v)
+			return
 		_death_t = minf(1.0, _death_t + delta * 5.0)
 		if not is_on_floor():
 			velocity.y -= GRAVITY * delta

@@ -78,7 +78,7 @@ func _make_beacon(pos: Vector3, col: Color) -> MeshInstance3D:
 	return mi
 
 func _spawn_cabin_cops() -> void:
-	var seat_offsets := [Vector3(-0.34, -0.28, 0.14), Vector3(0.34, -0.28, 0.14)]
+	var seat_offsets := [Vector3(-0.36, -0.44, 0.08), Vector3(0.36, -0.44, 0.08)]
 	for i in range(2):
 		var cop := PoliceOfficer.new()
 		cop.is_female = (i == 1)
@@ -131,6 +131,20 @@ func _physics_process(delta: float) -> void:
 	velocity.y = 0.0
 	move_and_slide()
 
+func damage_cabin_cop(world_pos: Vector3, dmg: float) -> bool:
+	var best_cop: PoliceOfficer = null
+	var best_d := 2.4
+	for c in _cabin_cops:
+		if is_instance_valid(c) and c.in_vehicle and not c.is_dead:
+			var d := c.global_position.distance_to(world_pos)
+			if d < best_d:
+				best_d = d
+				best_cop = c
+	if best_cop:
+		best_cop.take_damage(dmg, world_pos, true)
+		return true
+	return false
+
 func _deploy_cops() -> void:
 	if _deployed:
 		return
@@ -139,7 +153,7 @@ func _deploy_cops() -> void:
 	var offsets := [-right_vec * 1.60, right_vec * 1.60]
 	for i in range(_cabin_cops.size()):
 		var cop: PoliceOfficer = _cabin_cops[i]
-		if is_instance_valid(cop):
+		if is_instance_valid(cop) and not cop.is_dead:
 			cop.target_player = target_player
 			cop.start_vehicle_exit(global_position + offsets[i % 2], get_parent())
 	emit_signal("arrived_and_deployed", self, _cabin_cops)

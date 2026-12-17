@@ -17,6 +17,9 @@ var _cam_yaw := 0.0
 var _cam_pitch := -0.18
 
 var body_pivot: Node3D = null
+var driver_door_pivot: Node3D = null
+var _door_target_ang := 0.0
+var _bullet_holes: Array[Node3D] = []
 var wheels: Array[Node3D] = []
 var brake_lights: Array[MeshInstance3D] = []
 var cam_pivot: Node3D = null
@@ -32,6 +35,7 @@ func _ready() -> void:
 	_build_collision()
 	_build_visual_body()
 	_build_chase_camera()
+	_build_door_pivot()
 
 func _build_collision() -> void:
 	var cs := CollisionShape3D.new()
@@ -118,6 +122,85 @@ func _build_sports_coupe() -> void:
 		w_root.add_child(ri)
 		wheels.append(w_root)
 
+func _build_door_pivot() -> void:
+	driver_door_pivot = Node3D.new()
+	driver_door_pivot.position = Vector3(-0.96, 0.65, 0.68)
+	add_child(driver_door_pivot)
+	if not is_police:
+		var panel := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.06, 0.56, 1.08)
+		bm.material = _make_car_mat(Color(0.08, 0.22, 0.48), 0.18, 0.85)
+		panel.mesh = bm
+		panel.position = Vector3(0.0, 0.0, -0.54)
+		driver_door_pivot.add_child(panel)
+
+func set_door_open(open: bool) -> void:
+	_door_target_ang = 1.02 if open else 0.0
+
+func get_door_approach_position() -> Vector3:
+	var left_dir := -global_transform.basis.x.normalized()
+	var fwd_dir := global_transform.basis.z.normalized()
+	return global_position + left_dir * 1.48 + fwd_dir * 0.15
+
+func add_glass_bullet_hole(world_pos: Vector3, world_normal: Vector3) -> void:
+	if _bullet_holes.size() > 28:
+		var old = _bullet_holes.pop_front()
+		if is_instance_valid(old):
+			old.queue_free()
+	var hole := Node3D.new()
+	add_child(hole)
+	hole.global_position = world_pos + world_normal * 0.015
+	var n := world_normal.normalized()
+	var up_ref := Vector3.UP if absf(n.y) < 0.9 else Vector3.RIGHT
+	hole.look_at(hole.global_position + n, up_ref)
+
+	# Dark bullet puncture core
+	var core := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.022
+	cm.bottom_radius = 0.022
+	cm.height = 0.008
+	var cmat := StandardMaterial3D.new()
+	cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cmat.albedo_color = Color(0.04, 0.05, 0.07, 0.95)
+	cmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	cm.material = cmat
+	core.mesh = cm
+	core.rotation_degrees.x = 90.0
+	hole.add_child(core)
+
+	# White cracked glass ring
+	var ring := MeshInstance3D.new()
+	var rm := CylinderMesh.new()
+	rm.top_radius = 0.062
+	rm.bottom_radius = 0.062
+	rm.height = 0.004
+	var rmat := StandardMaterial3D.new()
+	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rmat.albedo_color = Color(0.86, 0.92, 0.98, 0.58)
+	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rm.material = rmat
+	ring.mesh = rm
+	ring.rotation_degrees.x = 90.0
+	ring.position.z = -0.002
+	hole.add_child(ring)
+
+	# 4 radial spiderweb cracks
+	for i in range(4):
+		var crack := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.007, 0.14 + (i % 2) * 0.05, 0.004)
+		bm.material = rmat
+		crack.mesh = bm
+		crack.rotation.z = float(i) * 0.785 + randf_range(-0.22, 0.22)
+		hole.add_child(crack)
+
+	_bullet_holes.append(hole)
+
+func damage_cabin_cop(_world_pos: Vector3, _dmg: float) -> bool:
+	return false
+
 func _build_chase_camera() -> void:
 	cam_pivot = Node3D.new()
 	cam_pivot.position = Vector3(0, 1.85, 0)
@@ -160,6 +243,8 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.y = 0.0
 
+	if driver_door_pivot:
+		driver_door_pivot.rotation.y = lerpf(driver_door_pivot.rotation.y, _door_target_ang, delta * 9.0)
 	if driver != null:
 		_process_driving(delta)
 	else:

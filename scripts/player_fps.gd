@@ -28,6 +28,7 @@ var _recoil_pitch: float = 0.0
 var _bob_t: float = 0.0
 var _pitch: float = 0.0
 var _yaw: float = 0.0
+var _wall_push: float = 0.0
 
 var cam: Camera3D
 var vm_anchor: Node3D
@@ -40,6 +41,9 @@ var akm_fpv_node: Node3D
 var akm_anim: AnimationPlayer
 var muzzle_light: OmniLight3D
 var muzzle_flash: MeshInstance3D
+var muzzle_m4: Marker3D
+var muzzle_rifle: Marker3D
+var muzzle_akm: Marker3D
 var col_shape: CollisionShape3D
 var hud: HudSO2
 
@@ -49,6 +53,8 @@ const JUMP_VEL: float = 5.2
 const GRAVITY: float = 16.0
 const VM_BASE_POS: Vector3 = Vector3(0.20, -0.19, -0.40)
 const VM_SCOPE_POS: Vector3 = Vector3(0.06, -0.135, -0.30)
+const RIFLE_BASE_POS: Vector3 = Vector3(0.10, -1.31, -0.12)
+const AKM_BASE_POS: Vector3 = Vector3(0.16, -0.20, -0.06)
 
 func _ready() -> void:
 	collision_layer = 2
@@ -58,7 +64,7 @@ func _ready() -> void:
 
 	col_shape = CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
-	cap.radius = 0.34
+	cap.radius = 0.48
 	cap.height = 1.76
 	col_shape.shape = cap
 	col_shape.position = Vector3(0, 0.88, 0)
@@ -85,6 +91,11 @@ func _ready() -> void:
 		var m4 := m4_res.instantiate()
 		vm_anim_node.add_child(m4)
 
+	muzzle_m4 = Marker3D.new()
+	muzzle_m4.name = "MuzzleM4"
+	muzzle_m4.position = Vector3(0.0, 0.04, -0.48)
+	vm_anim_node.add_child(muzzle_m4)
+
 	_build_fpv_hands()
 	_build_m4_animations()
 
@@ -93,11 +104,15 @@ func _ready() -> void:
 	if r_res:
 		rifle_fpv_node = r_res.instantiate() as Node3D
 		if rifle_fpv_node:
-			rifle_fpv_node.position = Vector3(0.10, -1.31, -0.12)
+			rifle_fpv_node.position = RIFLE_BASE_POS
 			rifle_fpv_node.rotation_degrees = Vector3(0.0, 180.0, 0.0)
 			rifle_fpv_node.scale = Vector3(0.038, 0.038, 0.038)
 			rifle_fpv_node.visible = false
 			cam.add_child(rifle_fpv_node)
+			muzzle_rifle = Marker3D.new()
+			muzzle_rifle.name = "MuzzleRifle"
+			muzzle_rifle.position = Vector3(-0.3, 31.8, 17.5)
+			rifle_fpv_node.add_child(muzzle_rifle)
 			rifle_anim = _find_anim(rifle_fpv_node)
 			if rifle_anim:
 				if rifle_anim.has_animation("Idle"):
@@ -112,11 +127,15 @@ func _ready() -> void:
 	if a_res:
 		akm_fpv_node = a_res.instantiate() as Node3D
 		if akm_fpv_node:
-			akm_fpv_node.position = Vector3(0.16, -0.20, -0.06)
+			akm_fpv_node.position = AKM_BASE_POS
 			akm_fpv_node.rotation_degrees = Vector3(0.0, 0.0, 0.0)
 			akm_fpv_node.scale = Vector3(1.0, 1.0, 1.0)
 			akm_fpv_node.visible = false
 			cam.add_child(akm_fpv_node)
+			muzzle_akm = Marker3D.new()
+			muzzle_akm.name = "MuzzleAKM"
+			muzzle_akm.position = Vector3(-0.02, 0.075, -0.75)
+			akm_fpv_node.add_child(muzzle_akm)
 			akm_anim = _find_anim(akm_fpv_node)
 			if akm_anim:
 				if akm_anim.has_animation("Idle"):
@@ -530,20 +549,53 @@ func _physics_process(delta: float) -> void:
 
 	_recoil_pitch = lerpf(_recoil_pitch, 0.0, delta * 11.0)
 	cam.rotation.x = _pitch + _recoil_pitch
+
+	# Pull viewmodel back when facing a wall so hands/gun never clip through geometry
+	var w_space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	var w_origin: Vector3 = cam.global_position
+	var w_fwd: Vector3 = -cam.global_transform.basis.z
+	var w_query := PhysicsRayQueryParameters3D.create(w_origin, w_origin + w_fwd * 0.95, 1, [get_rid()])
+	var w_hit: Dictionary = w_space.intersect_ray(w_query)
+	var target_push: float = 0.0
+	if not w_hit.is_empty():
+		var w_dist: float = w_origin.distance_to(w_hit["position"])
+		target_push = clampf((0.85 - w_dist) / 0.65, 0.0, 1.0)
+	_wall_push = lerpf(_wall_push, target_push, delta * 14.0)
+
 	if current_weapon == "m4_gucci":
-		vm_anchor.rotation_degrees = vm_anchor.rotation_degrees.lerp(Vector3(2.0, 5.5, -2.5), delta * 14.0)
+		var target_m4_rot := Vector3(2.0 + 18.0 * _wall_push, 5.5, -2.5)
+		vm_anchor.rotation_degrees = vm_anchor.rotation_degrees.lerp(target_m4_rot, delta * 14.0)
 		var horiz_spd: float = Vector2(velocity.x, velocity.z).length()
 		if is_on_floor() and horiz_spd > 0.3:
 			_bob_t += delta * (9.5 if not is_crouching else 6.0)
 		var target_vm: Vector3 = VM_SCOPE_POS if is_scoped else VM_BASE_POS
 		target_vm.x += sin(_bob_t) * 0.008 * minf(horiz_spd / WALK_SPEED, 1.0)
 		target_vm.y += absf(cos(_bob_t)) * 0.009 * minf(horiz_spd / WALK_SPEED, 1.0)
+		target_vm.y -= 0.08 * _wall_push
+		target_vm.z += 0.34 * _wall_push
 		vm_anchor.position = vm_anchor.position.lerp(target_vm, delta * 15.0)
+	elif current_weapon == "rifle_fpv" and rifle_fpv_node:
+		var target_rf := RIFLE_BASE_POS + Vector3(0.0, -0.12 * _wall_push, 0.36 * _wall_push)
+		rifle_fpv_node.position = rifle_fpv_node.position.lerp(target_rf, delta * 15.0)
+		rifle_fpv_node.rotation_degrees = rifle_fpv_node.rotation_degrees.lerp(Vector3(16.0 * _wall_push, 180.0, 0.0), delta * 14.0)
+	elif current_weapon == "akm_fpv" and akm_fpv_node:
+		var target_ak := AKM_BASE_POS + Vector3(0.0, -0.10 * _wall_push, 0.34 * _wall_push)
+		akm_fpv_node.position = akm_fpv_node.position.lerp(target_ak, delta * 15.0)
+		akm_fpv_node.rotation_degrees = akm_fpv_node.rotation_degrees.lerp(Vector3(16.0 * _wall_push, 0.0, 0.0), delta * 14.0)
 
 	if _fire_cd > 0.0:
 		_fire_cd -= delta
 	if is_firing and _fire_cd <= 0.0 and not is_reloading and not is_equipping:
 		_fire_shot()
+
+func _get_muzzle_global_pos() -> Vector3:
+	if current_weapon == "rifle_fpv" and is_instance_valid(muzzle_rifle):
+		return muzzle_rifle.global_position
+	if current_weapon == "akm_fpv" and is_instance_valid(muzzle_akm):
+		return muzzle_akm.global_position
+	if is_instance_valid(muzzle_m4):
+		return muzzle_m4.global_position
+	return cam.global_position + cam.global_transform.basis.x * 0.14 - cam.global_transform.basis.y * 0.12 - cam.global_transform.basis.z * 0.80
 
 func _fire_shot() -> void:
 	if mag_ammo <= 0:
@@ -561,6 +613,9 @@ func _fire_shot() -> void:
 	if current_weapon == "m4_gucci":
 		vm_anchor.position.z += 0.032
 		vm_anchor.rotation_degrees.x += 2.2
+	var muzzle_pos: Vector3 = _get_muzzle_global_pos()
+	muzzle_light.global_position = muzzle_pos
+	muzzle_flash.global_position = muzzle_pos
 	muzzle_light.light_energy = 2.6
 	muzzle_flash.visible = true
 	get_tree().create_timer(0.042).timeout.connect(func():
@@ -592,26 +647,37 @@ func _fire_shot() -> void:
 						hud.show_kill_badge(is_hs)
 						hud.update_shop_state(money, current_weapon, owned_weapons)
 					kill_scored.emit(bot.bot_name, bot.team, is_hs)
-	_spawn_tracer(cam.global_position + cam.global_transform.basis.x * 0.12 - cam.global_transform.basis.z * 0.75, end_pos)
+	if (end_pos - muzzle_pos).dot(forward) > 0.15:
+		_spawn_tracer(muzzle_pos, end_pos)
 
 func _spawn_tracer(a: Vector3, b: Vector3) -> void:
 	var dist: float = a.distance_to(b)
-	if dist < 0.3:
+	if dist < 0.25:
 		return
+	var dir: Vector3 = (b - a).normalized()
+	var bolt_len: float = clampf(dist * 0.55, 0.35, 3.0)
+	var start_mid: Vector3 = a + dir * (bolt_len * 0.5)
+	var end_mid: Vector3 = b - dir * (bolt_len * 0.5)
+	var fly_time: float = clampf(dist / 135.0, 0.035, 0.16)
+
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
-	bm.size = Vector3(0.014, 0.014, dist)
+	bm.size = Vector3(0.012, 0.012, bolt_len)
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(1.0, 0.90, 0.45, 0.85)
+	mat.albedo_color = Color(1.0, 0.90, 0.42, 0.92)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	bm.material = mat
 	mi.mesh = bm
 	get_tree().current_scene.add_child(mi)
-	mi.global_position = (a + b) * 0.5
+	mi.global_position = start_mid
 	mi.look_at(b, Vector3.UP)
-	get_tree().create_timer(0.06).timeout.connect(func():
-		if is_instance_valid(mi): mi.queue_free()
+
+	var tw := mi.create_tween()
+	tw.tween_property(mi, "global_position", end_mid, fly_time)
+	tw.finished.connect(func():
+		if is_instance_valid(mi):
+			mi.queue_free()
 	)
 
 func take_damage(amount: int, attacker_name: String, attacker_team: String, is_headshot: bool) -> void:

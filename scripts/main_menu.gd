@@ -175,7 +175,7 @@ func _build_ui() -> void:
 
 	var rows := [
 		["ИГРАТЬ", "ВХОД В АПАРТАМЕНТЫ"],
-		["ПОЛИГОН", "ПОЛИЦИЯ И РОЗЫСК"],
+		["ПОЛИГОН", "FORD F-150 RAPTOR • ТЕСТЫ"],
 		["ПРОЛОГ: БАНК", "МИССИЯ #1 • GTA 5"],
 		["УПРАВЛЕНИЕ", "СЕНСОР И КАМЕРА"],
 		["НАСТРОЙКИ", "ЗВУК И ГРАФИКА"],
@@ -461,7 +461,7 @@ func _on_menu_row_pressed(idx: int) -> void:
 	if idx == 0:
 		_launch_game("res://scenes/LivingRoom.tscn")
 	elif idx == 1:
-		_launch_game("res://scenes/LivingRoom.tscn")
+		_launch_game("res://scenes/TestPolygon.tscn")
 	elif idx == 2:
 		_launch_game("res://scenes/LivingRoom.tscn")
 	elif idx == 3:

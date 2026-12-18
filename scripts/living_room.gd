@@ -469,7 +469,7 @@ func _setup_iphone() -> void:
 		if jason:
 			jason.cutscene_lock = opened
 		if _phone_3d:
-			_phone_3d.visible = opened
+			_phone_3d.visible = false
 	)
 	_phone.tv_toggle_requested.connect(_toggle_tv)
 	_phone.sleep_requested.connect(_on_sleep_cutscene)

@@ -1,0 +1,82 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://scripts/main_menu.gd" id="1_menu"]
+[ext_resource type="Texture2D" path="res://assets/textures/menu_bg.jpg" id="2_bg"]
+[ext_resource type="AudioStream" path="res://assets/audio/menu_ambient.wav" id="3_amb"]
+[ext_resource type="AudioStream" path="res://assets/audio/ui_hover.wav" id="4_hov"]
+[ext_resource type="AudioStream" path="res://assets/audio/ui_select.wav" id="5_sel"]
+[ext_resource type="AudioStream" path="res://assets/audio/ui_back.wav" id="6_back"]
+[ext_resource type="AudioStream" path="res://assets/audio/ui_play_start.wav" id="7_play"]
+
+[node name="MainMenu" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_menu")
+
+[node name="BgRoot" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+clip_contents = true
+mouse_filter = 2
+
+[node name="BgArt" type="TextureRect" parent="BgRoot"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("2_bg")
+expand_mode = 1
+stretch_mode = 6
+
+[node name="Scrim" type="TextureRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+expand_mode = 1
+
+[node name="FadeOverlay" type="ColorRect" parent="."]
+z_index = 50
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0, 0, 0, 1)
+
+[node name="AmbientPlayer" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("3_amb")
+volume_db = -11.0
+autoplay = true
+
+[node name="SfxHover" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("4_hov")
+volume_db = -5.0
+
+[node name="SfxSelect" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("5_sel")
+volume_db = -3.0
+
+[node name="SfxBack" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("6_back")
+volume_db = -4.0
+
+[node name="SfxPlay" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("7_play")
+volume_db = -1.0

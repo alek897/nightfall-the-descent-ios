@@ -504,7 +504,7 @@ func _add_top_right_hud() -> void:
 	sb.border_width_top = 3
 	sb.border_color = GTA_BLUE
 	btn_menu.add_theme_stylebox_override("normal", sb)
-	var sb_p := sb.duplicate()
+	var sb_p: StyleBoxFlat = sb.duplicate() as StyleBoxFlat
 	sb_p.bg_color = Color(0.96, 0.97, 1.0, 1.0)
 	btn_menu.add_theme_stylebox_override("hover", sb_p)
 	btn_menu.add_theme_stylebox_override("pressed", sb_p)

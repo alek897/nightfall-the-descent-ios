@@ -34,6 +34,9 @@ var _tv_mat: StandardMaterial3D = null
 var _tv_on := true
 var _has_tv_video := false
 var _btn_tv: Button = null
+var _phone: IPhoneOS = null
+var _phone_3d: Node3D = null
+var _notif_sent := false
 
 const JASON_DOOR_SPAWN := Vector3(0.45, -0.12, 1.35)
 
@@ -56,6 +59,7 @@ func _ready() -> void:
 	_setup_jason()
 	_setup_zil_fridge()
 	_setup_wall_tv()
+	_setup_iphone()
 	GameSettings.set_stage("LivingRoom:_ready_done")
 
 func _enhance_interior_atmosphere() -> void:
@@ -411,6 +415,9 @@ func _toggle_tv() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	if not _notif_sent and _t > 4.5 and _phone != null:
+		_notif_sent = true
+		_phone.show_notification("Ширли", "Зацени телик над камином и напиши мне 😉", "shirley")
 	if fireplace_light:
 		fireplace_light.light_energy = 2.55 + sin(_t * 11.3) * 0.28 + sin(_t * 23.7) * 0.16
 	if tv_light and _tv_on:
@@ -455,3 +462,25 @@ func _process(delta: float) -> void:
 		if _btn_tv:
 			_btn_tv.visible = (d_tv < 3.6) and not _fridge_open
 			_btn_tv.text = "ТВ: ВЫКЛ" if _tv_on else "ТВ: ВКЛ"
+
+func _setup_iphone() -> void:
+	_phone = IPhoneOS.new()
+	_phone.phone_toggled.connect(func(opened: bool) -> void:
+		if jason:
+			jason.cutscene_lock = opened
+		if _phone_3d:
+			_phone_3d.visible = opened
+	)
+	_phone.tv_toggle_requested.connect(_toggle_tv)
+	_phone.sleep_requested.connect(_on_sleep_cutscene)
+	add_child(_phone)
+
+	# Attach 3D iPhone 14 Pro prop near Jason when holding phone
+	var packed: PackedScene = load("res://assets/models/iphone_14_pro.glb")
+	if packed and jason:
+		_phone_3d = packed.instantiate()
+		_phone_3d.scale = Vector3.ONE * 0.14
+		_phone_3d.position = Vector3(0.22, 1.32, -0.34)
+		_phone_3d.rotation_degrees = Vector3(-18.0, 180.0, 0.0)
+		_phone_3d.visible = false
+		jason.add_child(_phone_3d)

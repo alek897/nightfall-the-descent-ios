@@ -330,7 +330,7 @@ func add_look_delta(dx: float, dy: float) -> void:
 	if driving_vehicle != null:
 		driving_vehicle.add_look_delta(dx, dy)
 		return
-	var sens := GameSettings.cam_sensitivity if get_node_or_null("/root/GameSettings") != null else 1.0
+	var sens: float = GameSettings.cam_sensitivity if get_node_or_null("/root/GameSettings") != null else 1.0
 	var mult := 0.65 if is_aiming else 1.0
 	target_yaw -= dx * 0.0046 * sens * mult
 	target_pitch = clamp(target_pitch - dy * 0.0042 * sens * mult, -0.55, 0.45)
@@ -642,7 +642,7 @@ func enter_vehicle(veh: Node) -> void:
 func exit_vehicle() -> void:
 	if driving_vehicle == null:
 		return
-	var veh := driving_vehicle
+	var veh: Node = driving_vehicle
 	veh.set_door_open(true)
 	var exit_pos: Vector3 = veh.get_door_approach_position()
 	var old_yaw: float = veh.rotation.y + PI
@@ -860,7 +860,7 @@ func _physics_process(delta: float) -> void:
 				model_pivot.position = Vector3(0.0, -0.44, 0.0)
 				model_pivot.rotation = Vector3(0.0, PI, 0.0)
 			var dw := clampf(delta * 14.0, 0.0, 1.0)
-			var st := driving_vehicle._steer_angle
+			var st: float = float(driving_vehicle.get("_steer_angle")) if driving_vehicle.get("_steer_angle") != null else 0.0
 			_set_bone_quat("GLTF_created_0_rootJoint", rest_rot.get("GLTF_created_0_rootJoint", Quaternion.IDENTITY), dw)
 			_set_bone_quat("ValveBiped.Bip01_L_Clavicle_27", rest_rot.get("ValveBiped.Bip01_L_Clavicle_27", Quaternion.IDENTITY), dw)
 			_set_bone_quat("ValveBiped.Bip01_R_Clavicle_50", rest_rot.get("ValveBiped.Bip01_R_Clavicle_50", Quaternion.IDENTITY), dw)

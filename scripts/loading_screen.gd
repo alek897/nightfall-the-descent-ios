@@ -1,12 +1,13 @@
 extends Control
 
 const GTA_BLUE := Color(0.294, 0.639, 0.890, 1.0)
-const SLIDE_DUR := 3.2
+const SLIDE_DUR := 5.5
+const LOAD_MIN_DURATION := 60.0
 
 const TIPS := [
-	"Нажмите кнопку оружия справа, чтобы открыть колесо и достать винтовку SG 553 или пистолет.",
-	"Подойдите к холодильнику ЗИЛ, чтобы выпить воду или энергетик Monster для ускорения.",
-	"Используйте присед для скрытности — радар подсветит ваш статус синим."
+	"Подойдите к настенному телевизору в гостиной, чтобы включить или выключить видео.",
+	"Откройте холодильник ЗИЛ — дверца работает с полноценной 3D-анимацией.",
+	"Удерживайте кнопку оружия справа, чтобы достать винтовку SG 553 или пистолет."
 ]
 
 @onready var bg_a: TextureRect = $BgRoot/SlideA
@@ -34,8 +35,7 @@ func _ready() -> void:
 	Engine.time_scale = 1.0
 	for p in [
 		"res://assets/textures/loading_bg_1.jpg",
-		"res://assets/textures/loading_bg_2.jpg",
-		"res://assets/textures/menu_bg.jpg"
+		"res://assets/textures/loading_bg_2.jpg"
 	]:
 		var tex: Texture2D = load(p)
 		if tex:
@@ -64,7 +64,7 @@ func _ready() -> void:
 	if _target_path == "":
 		_target_path = "res://scenes/LivingRoom.tscn"
 	GameSettings.set_stage("LoadingScreen:threaded_req " + _target_path)
-	var err := ResourceLoader.load_threaded_request(_target_path)
+	var err := ResourceLoader.load_threaded_request(_target_path, "", true)
 	if err == OK:
 		_load_started = true
 	else:
@@ -177,21 +177,23 @@ func _process(delta: float) -> void:
 	if _finishing:
 		return
 
-	if not _load_started:
-		if _elapsed > 0.6:
-			_finish_with_scene(null)
-		return
-
-	var status := ResourceLoader.load_threaded_get_status(_target_path, _load_progress)
-	var raw_pct: float = float(_load_progress[0]) * 100.0 if _load_progress.size() > 0 else 0.0
-	_display_pct = lerpf(_display_pct, minf(92.0, raw_pct * 0.92), delta * 6.0)
+	var t_pct: float = clampf(_elapsed / LOAD_MIN_DURATION, 0.0, 1.0)
+	_display_pct = minf(99.0, t_pct * 100.0)
 	if pct_lbl:
 		pct_lbl.text = "ЗАГРУЗКА СЦЕНЫ  %d%%" % int(_display_pct)
 
+	if _elapsed < LOAD_MIN_DURATION:
+		return
+
+	if not _load_started:
+		_finish_with_scene(null)
+		return
+
+	var status := ResourceLoader.load_threaded_get_status(_target_path, _load_progress)
 	if status == ResourceLoader.THREAD_LOAD_LOADED:
 		var packed := ResourceLoader.load_threaded_get(_target_path) as PackedScene
 		_finish_with_scene(packed)
-	elif status == ResourceLoader.THREAD_LOAD_FAILED or status == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+	elif status == ResourceLoader.THREAD_LOAD_FAILED or status == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE or _elapsed >= LOAD_MIN_DURATION + 3.0:
 		_finish_with_scene(null)
 
 func _next_slide() -> void:

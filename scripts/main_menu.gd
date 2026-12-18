@@ -461,9 +461,9 @@ func _on_menu_row_pressed(idx: int) -> void:
 	if idx == 0:
 		_launch_game("res://scenes/LivingRoom.tscn")
 	elif idx == 1:
-		_launch_game("res://scenes/TestPolygon.tscn")
+		_launch_game("res://scenes/LivingRoom.tscn")
 	elif idx == 2:
-		_launch_game("res://scenes/PrologueMission.tscn")
+		_launch_game("res://scenes/LivingRoom.tscn")
 	elif idx == 3:
 		if sfx_select: sfx_select.play()
 		_set_tab(1, true)

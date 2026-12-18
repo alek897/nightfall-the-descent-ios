@@ -88,7 +88,6 @@ const ITEMS := {
 	}
 }
 
-var fridge_items: Dictionary = {"water": 1}
 var char_stats: Array[Dictionary] = [
 	{"hunger": 82.0, "thirst": 78.0, "speed_boost": 1.0, "boost_timer": 0.0, "tipsy_timer": 0.0},
 	{"hunger": 85.0, "thirst": 80.0, "speed_boost": 1.0, "boost_timer": 0.0, "tipsy_timer": 0.0},
@@ -218,39 +217,6 @@ func apply_volume(v: float) -> void:
 			AudioServer.set_bus_mute(bus, false)
 			AudioServer.set_bus_volume_db(bus, linear_to_db(master_volume))
 
-func buy_item(item_id: String) -> bool:
-	if not ITEMS.has(item_id):
-		return false
-	var price: int = int(ITEMS[item_id]["price"])
-	if not spend_money(price):
-		return false
-	fridge_items[item_id] = int(fridge_items.get(item_id, 0)) + 1
-	emit_signal("fridge_changed")
-	save_game()
-	return true
-
-func consume_from_fridge(char_idx: int, item_id: String) -> Dictionary:
-	var cnt: int = int(fridge_items.get(item_id, 0))
-	if cnt <= 0 or not ITEMS.has(item_id):
-		return {}
-	var ci: int = clampi(char_idx, 0, char_stats.size() - 1)
-	fridge_items[item_id] = cnt - 1
-	if int(fridge_items[item_id]) <= 0:
-		fridge_items.erase(item_id)
-	var it: Dictionary = ITEMS[item_id]
-	var st: Dictionary = char_stats[ci]
-	st["hunger"] = clampf(float(st["hunger"]) + float(it["hunger"]), 0.0, 100.0)
-	st["thirst"] = clampf(float(st["thirst"]) + float(it["thirst"]), 0.0, 100.0)
-	if float(it["boost_sec"]) > 0.0:
-		st["speed_boost"] = float(it["speed_boost"])
-		st["boost_timer"] = float(it["boost_sec"])
-	if float(it["tipsy_sec"]) > 0.0:
-		st["tipsy_timer"] = float(it["tipsy_sec"])
-	emit_signal("fridge_changed")
-	emit_signal("stats_changed", ci)
-	save_game()
-	return it
-
 func get_speed_mult(char_idx: int) -> float:
 	var ci: int = clampi(char_idx, 0, char_stats.size() - 1)
 	var st: Dictionary = char_stats[ci]
@@ -267,7 +233,6 @@ func save_game() -> void:
 	cfg.set_value("player", "money", money)
 	cfg.set_value("player", "game_minutes", game_minutes)
 	cfg.set_value("player", "pickups", collected_pickups)
-	cfg.set_value("player", "fridge_items", fridge_items)
 	cfg.set_value("settings", "volume", master_volume)
 	cfg.set_value("settings", "sensitivity", cam_sensitivity)
 	cfg.save(SAVE_PATH)
@@ -284,6 +249,3 @@ func load_game() -> void:
 				collected_pickups.append(str(item))
 		master_volume = float(cfg.get_value("settings", "volume", 0.85))
 		cam_sensitivity = float(cfg.get_value("settings", "sensitivity", 1.0))
-		var fi = cfg.get_value("player", "fridge_items", {"water": 1})
-		if fi is Dictionary:
-			fridge_items = fi.duplicate()

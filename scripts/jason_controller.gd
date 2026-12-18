@@ -7,7 +7,7 @@ signal weapon_fired()
 signal health_changed(hp: float, max_hp: float)
 signal player_wasted()
 signal door_requested(scene_path: String)
-signal vehicle_changed(veh: GTAVehicle)
+signal vehicle_changed(veh: Node)
 
 const WALK_SPEED := 1.50
 const CROUCH_SPEED := 1.05
@@ -78,7 +78,7 @@ var _action_state := "" # "", "walk_to_seat", "walk_to_car", "open_car_door", "c
 var _action_timer := 0.0
 var _action_target_pos := Vector3.ZERO
 var _action_target_yaw := 0.0
-var _action_vehicle: GTAVehicle = null
+var _action_vehicle: Node = null
 var _action_seat_idx := -1
 var step_timer := 0.0
 var cur_speed := 0.0
@@ -88,8 +88,8 @@ var _was_on_floor := true
 var _jump_queued := false
 
 # GTA 5 Driving State
-var driving_vehicle: GTAVehicle = null
-var nearby_vehicle: GTAVehicle = null
+var driving_vehicle: Node = null
+var nearby_vehicle: Node = null
 
 # GTA 5 Combat State
 var hp := 100.0
@@ -375,7 +375,7 @@ func _snap_aim_assist() -> void:
 	var best_target: Node3D = null
 	var best_score := 999.0
 	var cam_fwd := Vector3(-sin(yaw), 0.0, -cos(yaw))
-	for grp in ["police_cops", "pedestrians"]:
+	for grp in ["shootable_targets"]:
 		for n in get_tree().get_nodes_in_group(grp):
 			if not is_instance_valid(n) or n.get("is_dead") == true or n.get("in_vehicle") == true:
 				continue
@@ -387,12 +387,12 @@ func _snap_aim_assist() -> void:
 			var ang := cam_fwd.angle_to(dir_xz)
 			if ang < 0.85:
 				var score := dist * (0.4 + ang)
-				if grp == "police_cops":
+				if false:
 					score *= 0.65
 				if score < best_score:
 					best_score = score
 					best_target = n
-		if best_target != null and grp == "police_cops":
+		if false:
 			break
 	if best_target:
 		var d := (best_target.global_position + Vector3(0, 1.25, 0)) - (global_position + Vector3(0, 1.55, 0))
@@ -519,7 +519,7 @@ func _fire_rifle() -> void:
 				var is_head: bool = end_pt.y > (col_obj.global_position.y + 1.42)
 				col_obj.take_damage(65.0 if is_head else 34.0, end_pt, true)
 				_spawn_impact(end_pt, Color(0.95, 0.14, 0.14))
-			elif col_obj != null and col_obj is GTAVehicle:
+			elif col_obj != null and col_obj.is_in_group("vehicles"):
 				var nrm: Vector3 = hit.get("normal", Vector3.UP)
 				col_obj.add_glass_bullet_hole(end_pt, nrm)
 				var rel_y: float = end_pt.y - col_obj.global_position.y
@@ -603,7 +603,7 @@ func respawn_player(pos: Vector3) -> void:
 		model_pivot.position = Vector3.ZERO
 	emit_signal("health_changed", hp, max_hp)
 
-func _finish_enter_vehicle(veh: GTAVehicle) -> void:
+func _finish_enter_vehicle(veh: Node) -> void:
 	if veh == null or driving_vehicle != null or _wasted:
 		return
 	veh.set_door_open(false)
@@ -622,7 +622,7 @@ func _finish_enter_vehicle(veh: GTAVehicle) -> void:
 	veh.set_driver(self)
 	emit_signal("vehicle_changed", veh)
 
-func enter_vehicle(veh: GTAVehicle) -> void:
+func enter_vehicle(veh: Node) -> void:
 	if veh == null or driving_vehicle != null or _wasted or _action_state != "":
 		return
 	if is_sitting:
@@ -686,10 +686,10 @@ func _update_nearby_vehicle() -> void:
 	var best_d := 3.35
 	var p_xz := Vector2(global_position.x, global_position.z)
 	for n in get_tree().get_nodes_in_group("vehicles"):
-		if not is_instance_valid(n) or not (n is GTAVehicle):
+		if not is_instance_valid(n):
 			continue
-		var v: GTAVehicle = n as GTAVehicle
-		if v.is_police and v.get("_arrived") == false:
+		var v: Node3D = n as Node3D
+		if v == null:
 			continue
 		var d := p_xz.distance_to(Vector2(v.global_position.x, v.global_position.z))
 		if d < best_d:

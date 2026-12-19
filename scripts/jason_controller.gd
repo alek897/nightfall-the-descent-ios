@@ -971,7 +971,7 @@ func _physics_process(delta: float) -> void:
 		elif _action_state == "open_car_door":
 			model_pivot.rotation.y = lerp_angle(model_pivot.rotation.y, _action_target_yaw, delta * 10.0)
 			cur_speed = 0.0
-			if _action_timer >= 0.42:
+			if _action_timer >= 0.62:
 				_action_state = "climb_in_car"
 				_action_timer = 0.0
 		elif _action_state == "climb_in_car":

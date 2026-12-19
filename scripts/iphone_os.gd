@@ -53,35 +53,191 @@ var _toast_body: Label = null
 var _toast_chat_id: String = "shirley"
 var _toast_timer: float = 0.0
 
-# App data
+# App data (Telegram OLED dark + YouTube Premium dark)
+var _tg_tab: String = "chats" # "contacts", "calls", "chats", "settings"
+var _tg_search: String = ""
+var _tg_calls_filter: String = "all" # "all", "missed"
+var _tg_calls: Array = []
+var _tg_contacts: Array = [
+	{"id": "shirley", "name": "Ширли", "status": "в сети", "online": true, "col": Color(0.92, 0.34, 0.56), "glyph": "Ш"},
+	{"id": "david", "name": "Дэвид", "status": "в сети", "online": true, "col": Color(0.24, 0.56, 0.94), "glyph": "Д"},
+	{"id": "sarge", "name": "Сержант", "status": "в сети", "online": true, "col": Color(0.28, 0.68, 0.38), "glyph": "С"},
+	{"id": "alex", "name": "Алексей", "status": "был(а) только что", "online": false, "col": Color(0.56, 0.38, 0.88), "glyph": "А"},
+	{"id": "nika", "name": "Ника", "status": "был(а) 3 минуты назад", "online": false, "col": Color(0.95, 0.58, 0.22), "glyph": "Н"},
+	{"id": "max", "name": "Макс", "status": "был(а) 18 минут назад", "online": false, "col": Color(0.18, 0.72, 0.78), "glyph": "М"},
+	{"id": "store", "name": "Магазин 24/7", "status": "был(а) 40 минут назад", "online": false, "col": Color(0.32, 0.72, 0.44), "glyph": "🛒"},
+]
 var _chats: Dictionary = {
+	"nyc": {
+		"name": "Чат New York Crimes",
+		"time": "00:36",
+		"unread": 2740,
+		"muted": true,
+		"verified": false,
+		"col": Color(0.22, 0.38, 0.68),
+		"glyph": "💬",
+		"msgs": [
+			{"me": false, "text": "Я на районе, у магазина."},
+			{"me": false, "text": "Новый патч уже в городе!"},
+		]
+	},
 	"shirley": {
 		"name": "Ширли",
+		"time": "00:31",
+		"unread": 2,
+		"muted": false,
+		"verified": false,
+		"col": Color(0.92, 0.34, 0.56),
+		"glyph": "Ш",
 		"msgs": [
 			{"me": false, "text": "Привет! Как дела в квартире?"},
-			{"me": false, "text": "Зацени телик над камином и напиши мне, когда освободишься 😉"},
+			{"me": false, "text": "Зацени телик над камином и напиши мне 😉"},
+		]
+	},
+	"nyc_news": {
+		"name": "NYC News",
+		"time": "сб",
+		"unread": 104,
+		"muted": false,
+		"verified": true,
+		"col": Color(0.16, 0.54, 0.90),
+		"glyph": "★",
+		"msgs": [
+			{"me": false, "text": "Хэллоуин-ивент в деревне открыт! Осторожнее ночью."},
 		]
 	},
 	"david": {
 		"name": "Дэвид",
+		"time": "сб",
+		"unread": 0,
+		"muted": false,
+		"verified": false,
+		"col": Color(0.24, 0.56, 0.94),
+		"glyph": "Д",
 		"msgs": [
-			{"me": false, "text": "Бро, холодильник ЗИЛ привезли?"},
-			{"me": true, "text": "Да, стоит в углу, работает."},
+			{"me": false, "text": "Бро, колонка качает бас нормально?"},
+			{"me": true, "text": "Да, звук огонь, треки переключаются."},
 		]
 	},
-	"nyc": {
-		"name": "NYC News",
+	"sarge": {
+		"name": "Сержант",
+		"time": "сб",
+		"unread": 23,
+		"muted": true,
+		"verified": false,
+		"col": Color(0.26, 0.62, 0.36),
+		"glyph": "С",
 		"msgs": [
-			{"me": false, "text": "Сегодня ночью спокойно. Утром в городе солнечная погода."},
+			{"me": false, "text": "Полигон готов к тренировке. Бери M4A4."},
+		]
+	},
+	"store": {
+		"name": "Магазин 24/7",
+		"time": "сб",
+		"unread": 4,
+		"muted": false,
+		"verified": true,
+		"col": Color(0.85, 0.52, 0.16),
+		"glyph": "24",
+		"msgs": [
+			{"me": false, "text": "Полки обновлены, заезжай из дома!"},
 		]
 	},
 	"saved": {
 		"name": "Избранное",
+		"time": "вчера",
+		"unread": 0,
+		"muted": false,
+		"verified": false,
+		"col": Color(0.18, 0.62, 0.96),
+		"glyph": "★",
 		"msgs": [
 			{"me": true, "text": "Код разблокировки: 1234"},
 		]
 	}
 }
+
+# YouTube Premium state
+var _yt_mode: String = "home" # "home", "watch"
+var _yt_nav: String = "home" # "home", "shorts", "subs", "profile", "downloads"
+var _yt_cat: String = "Главная"
+var _yt_video_idx: int = 0
+var _yt_comments_open: bool = false
+var _yt_comment_sort: String = "top" # "top", "new"
+var _yt_videos: Array = [
+	{
+		"title": "New York Crimes — Обзор дома и улицы (60 FPS)",
+		"channel": "@nyc_crimes",
+		"views": "2 604 просмотра",
+		"date": "6 дн. назад",
+		"dur": "3:10",
+		"likes": 48,
+		"liked": false,
+		"subbed": false,
+		"thumb": "res://assets/textures/menu/card_house1.jpg",
+		"av_col": Color(0.92, 0.68, 0.16),
+		"av_txt": "NC",
+		"comments": [
+			{"user": "@pushnyasha", "time": "2 дн. назад", "text": "Очень плавно идёт на iPhone 11, тени и колонка топ!", "likes": 12},
+			{"user": "@Classicboy091", "time": "1 дн. назад", "text": "От первого лица с автоматом вообще круто выглядит", "likes": 5},
+		]
+	},
+	{
+		"title": "Хэллоуин × RE4 Village — Ночная вылазка",
+		"channel": "@horror_squad",
+		"views": "46 тыс. просмотров",
+		"date": "13 ч. назад",
+		"dur": "8:01",
+		"likes": 312,
+		"liked": false,
+		"subbed": false,
+		"thumb": "res://assets/textures/menu/card_horror.jpg",
+		"av_col": Color(0.86, 0.18, 0.22),
+		"av_txt": "RE",
+		"comments": [
+			{"user": "@leon_s", "time": "5 ч. назад", "text": "Монстр 4 раза встаёт, крики реально жуткие!", "likes": 28},
+			{"user": "@night_player", "time": "3 ч. назад", "text": "Фонарик и туман создают атмосферу на 10/10", "likes": 9},
+		]
+	},
+	{
+		"title": "Тюнинг Ford F-150 Raptor и тест скорости",
+		"channel": "@auto_ny",
+		"views": "18 тыс. просмотров",
+		"date": "2 дн. назад",
+		"dur": "5:42",
+		"likes": 194,
+		"liked": false,
+		"subbed": false,
+		"thumb": "res://assets/textures/menu/card_auto.jpg",
+		"av_col": Color(0.24, 0.56, 0.94),
+		"av_txt": "NY",
+		"comments": [
+			{"user": "@driver77", "time": "1 дн. назад", "text": "Звук мотора мощный, жду ночной заезд", "likes": 7},
+		]
+	},
+	{
+		"title": "NPC-Полигон — Тренировка стрельбы с сержантами",
+		"channel": "@tactical_lab",
+		"views": "9,4 тыс. просмотров",
+		"date": "4 дн. назад",
+		"dur": "6:15",
+		"likes": 87,
+		"liked": false,
+		"subbed": false,
+		"thumb": "res://assets/textures/menu/card_npc.jpg",
+		"av_col": Color(0.26, 0.68, 0.36),
+		"av_txt": "TL",
+		"comments": [
+			{"user": "@ghost_ops", "time": "2 дн. назад", "text": "После фикса анимаций сержанты двигаются отлично", "likes": 11},
+		]
+	},
+]
+var _yt_shorts: Array = [
+	{"title": "Магазин 24/7 — новый интерьер", "thumb": "res://assets/textures/menu/card_store.jpg", "vid": 0},
+	{"title": "Дом Sweet — спальня и колонка", "thumb": "res://assets/textures/menu/card_sweet.jpg", "vid": 1},
+	{"title": "RE4 Деревня — скример!", "thumb": "res://assets/textures/menu/card_horror.jpg", "vid": 1},
+	{"title": "Ford Raptor в деле", "thumb": "res://assets/textures/menu/card_auto.jpg", "vid": 2},
+]
 var _notes_text: String = "Идеи для квартиры:\n- Проверить телевизор над камином\n- Выспаться (День / Ночь)\n- Код телефона: 1234"
 var _calc_display: String = "0"
 var _calc_acc: float = 0.0
@@ -1046,143 +1202,1162 @@ func _make_app_header(title_txt: String, on_back: Callable, bg_col: Color = Colo
 	hb.add_child(lbl)
 
 # ---------------- APPS ----------------
+func _tg_format_count(n: int) -> String:
+	if n >= 1000:
+		return ("%.1fK" % (float(n) / 1000.0)).replace(".", ",")
+	return str(n)
+
+func _tg_make_avatar(parent: Control, col: Color, glyph: String, sz: float, font_sz: int = 13) -> PanelContainer:
+	var av := PanelContainer.new()
+	av.custom_minimum_size = Vector2(sz, sz)
+	av.add_theme_stylebox_override("panel", _make_sb(col, int(sz * 0.5)))
+	var l := Label.new()
+	l.text = glyph
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", font_sz)
+	l.add_theme_color_override("font_color", Color.WHITE)
+	av.add_child(l)
+	parent.add_child(av)
+	return av
+
+func _tg_add_bottom_bar() -> void:
+	var bar_w := PHONE_W - 28
+	var bar := PanelContainer.new()
+	bar.position = Vector2(6, PHONE_H - 64)
+	bar.size = Vector2(bar_w, 46)
+	var bsb := _make_sb(Color(0.11, 0.11, 0.13, 0.96), 23, Color(1, 1, 1, 0.08), 1)
+	bsb.content_margin_left = 4; bsb.content_margin_right = 4
+	bsb.content_margin_top = 3; bsb.content_margin_bottom = 3
+	bar.add_theme_stylebox_override("panel", bsb)
+	_app_container.add_child(bar)
+
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 2)
+	bar.add_child(hb)
+
+	var total_unread := 0
+	for cid in _chats.keys():
+		total_unread += int(_chats[cid].get("unread", 0))
+
+	var tabs := [
+		["contacts", "Контакты", "👤", ""],
+		["calls", "Звонки", "📞", ""],
+		["chats", "Чаты", "💬", _tg_format_count(total_unread) if total_unread > 0 else ""],
+		["settings", "Настройки", "⚙", "1"],
+	]
+	for t in tabs:
+		var tid: String = t[0]
+		var active: bool = (_tg_tab == tid)
+		var btn := Button.new()
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.text = "%s
+%s" % [t[2], t[1]]
+		btn.add_theme_font_size_override("font_size", 8)
+		btn.add_theme_stylebox_override("normal", _make_sb(Color(0.18, 0.19, 0.23, 0.95) if active else Color(0, 0, 0, 0), 19))
+		btn.add_theme_stylebox_override("hover", _make_sb(Color(0.20, 0.21, 0.25, 0.95), 19))
+		btn.add_theme_stylebox_override("pressed", _make_sb(Color(0.22, 0.24, 0.29, 0.95), 19))
+		btn.add_theme_color_override("font_color", Color(0.20, 0.58, 1.0) if active else Color(0.82, 0.84, 0.88))
+		var cap_id: String = tid
+		btn.pressed.connect(func() -> void:
+			_tg_tab = cap_id
+			_open_chat_id = ""
+			_open_app("telegram")
+		)
+		hb.add_child(btn)
+		if t[3] != "":
+			var badge := Label.new()
+			badge.text = t[3]
+			badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			badge.add_theme_font_size_override("font_size", 7)
+			badge.add_theme_color_override("font_color", Color.WHITE)
+			var bad_sb := _make_sb(Color(0.95, 0.24, 0.28), 7)
+			bad_sb.content_margin_left = 4; bad_sb.content_margin_right = 4
+			badge.add_theme_stylebox_override("normal", bad_sb)
+			badge.position = Vector2(30 if tid == "chats" else 34, 1)
+			btn.add_child(badge)
+
 func _build_telegram_app(is_sms: bool) -> void:
 	if _open_chat_id != "" and _chats.has(_open_chat_id):
 		_build_chat_view(_open_chat_id, is_sms)
 		return
-	_make_app_header("Сообщения" if is_sms else "Telegram", _go_home, Color(0.10, 0.16, 0.24) if not is_sms else Color(0.10, 0.12, 0.14))
+
+	# Pure OLED black background
+	var bg := ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.0, 0.0, 0.0, 1.0)
+	_app_container.add_child(bg)
+
+	# Small top blue pill (Telegram status hint)
+	var pill := Button.new()
+	pill.text = "✈ TELEGRAM" if not is_sms else "СООБЩЕНИЯ"
+	pill.position = Vector2((PHONE_W - 16) * 0.5 - 42, 31)
+	pill.size = Vector2(84, 16)
+	pill.focus_mode = Control.FOCUS_NONE
+	pill.add_theme_font_size_override("font_size", 7)
+	pill.add_theme_color_override("font_color", Color.WHITE)
+	pill.add_theme_stylebox_override("normal", _make_sb(Color(0.10, 0.45, 0.96), 8))
+	pill.pressed.connect(_go_home)
+	_app_container.add_child(pill)
+
+	if _tg_tab == "contacts":
+		_build_tg_contacts()
+	elif _tg_tab == "calls":
+		_build_tg_calls()
+	elif _tg_tab == "settings":
+		_build_tg_settings()
+	else:
+		_build_tg_chats(is_sms)
+
+	_tg_add_bottom_bar()
+
+func _tg_add_search_bar(y_pos: float, target_tab: String) -> void:
+	var le := LineEdit.new()
+	le.position = Vector2(10, y_pos)
+	le.size = Vector2(PHONE_W - 36, 30)
+	le.placeholder_text = "  🔍 Поиск"
+	le.text = _tg_search
+	le.add_theme_font_size_override("font_size", 11)
+	le.add_theme_color_override("font_color", Color.WHITE)
+	le.add_theme_color_override("font_placeholder_color", Color(0.54, 0.55, 0.58))
+	var ssb := _make_sb(Color(0.11, 0.11, 0.12), 15)
+	ssb.content_margin_left = 10; ssb.content_margin_right = 10
+	le.add_theme_stylebox_override("normal", ssb)
+	le.text_submitted.connect(func(txt: String) -> void:
+		_tg_search = txt.strip_edges()
+		_tg_tab = target_tab
+		_open_app("telegram")
+	)
+	_app_container.add_child(le)
+
+func _build_tg_chats(is_sms: bool) -> void:
+	# Header: [Изм.]   Чаты   [+] [✎]
+	var edit_b := Button.new()
+	edit_b.text = "Изм."
+	edit_b.position = Vector2(10, 52); edit_b.size = Vector2(46, 28)
+	edit_b.focus_mode = Control.FOCUS_NONE
+	edit_b.add_theme_font_size_override("font_size", 10)
+	edit_b.add_theme_color_override("font_color", Color.WHITE)
+	edit_b.add_theme_stylebox_override("normal", _make_sb(Color(0.12, 0.12, 0.14), 14))
+	edit_b.pressed.connect(_go_home)
+	_app_container.add_child(edit_b)
+
+	var title := Label.new()
+	title.text = "Сообщения" if is_sms else "Чаты"
+	title.position = Vector2(60, 52); title.size = Vector2(PHONE_W - 144, 28)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 14)
+	title.add_theme_color_override("font_color", Color.WHITE)
+	_app_container.add_child(title)
+
+	var add_b := Button.new()
+	add_b.text = "+"
+	add_b.position = Vector2(PHONE_W - 84, 52); add_b.size = Vector2(28, 28)
+	add_b.focus_mode = Control.FOCUS_NONE
+	add_b.add_theme_font_size_override("font_size", 14)
+	add_b.add_theme_stylebox_override("normal", _make_sb(Color(0.12, 0.12, 0.14), 14))
+	add_b.pressed.connect(func() -> void:
+		_tg_tab = "contacts"
+		_open_app("telegram")
+	)
+	_app_container.add_child(add_b)
+
+	var new_b := Button.new()
+	new_b.text = "✎"
+	new_b.position = Vector2(PHONE_W - 50, 52); new_b.size = Vector2(28, 28)
+	new_b.focus_mode = Control.FOCUS_NONE
+	new_b.add_theme_font_size_override("font_size", 12)
+	new_b.add_theme_color_override("font_color", Color.WHITE)
+	new_b.add_theme_stylebox_override("normal", _make_sb(Color(0.16, 0.54, 0.98), 14))
+	new_b.pressed.connect(func() -> void:
+		_open_chat_id = "shirley"
+		_open_app("telegram")
+	)
+	_app_container.add_child(new_b)
+
+	_tg_add_search_bar(86, "chats")
+
 	var sc := ScrollContainer.new()
-	sc.position = Vector2(10, 74); sc.size = Vector2(PHONE_W - 36, PHONE_H - 110)
+	sc.position = Vector2(6, 122); sc.size = Vector2(PHONE_W - 28, PHONE_H - 190)
 	_app_container.add_child(sc)
 	var vb := VBoxContainer.new()
 	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vb.add_theme_constant_override("separation", 6)
+	vb.add_theme_constant_override("separation", 2)
 	sc.add_child(vb)
+
+	var q := _tg_search.to_lower()
 	for cid in _chats.keys():
 		var ch: Dictionary = _chats[cid]
+		var cname: String = String(ch["name"])
+		if q != "" and not cname.to_lower().contains(q):
+			continue
 		var msgs: Array = ch["msgs"]
 		var last_t: String = String(msgs[msgs.size() - 1]["text"]) if msgs.size() > 0 else ""
-		var row := Button.new()
-		row.custom_minimum_size = Vector2(0, 52)
-		row.focus_mode = Control.FOCUS_NONE
-		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		row.text = "  %s\n  %s" % [String(ch["name"]), last_t.substr(0, 26)]
-		row.add_theme_font_size_override("font_size", 11)
-		row.add_theme_stylebox_override("normal", _make_sb(Color(0.13, 0.15, 0.20, 1.0), 12))
-		row.add_theme_color_override("font_color", Color.WHITE)
+
+		var row_btn := Button.new()
+		row_btn.custom_minimum_size = Vector2(0, 54)
+		row_btn.focus_mode = Control.FOCUS_NONE
+		row_btn.add_theme_stylebox_override("normal", _make_sb(Color(0.0, 0.0, 0.0, 0.0), 10))
+		row_btn.add_theme_stylebox_override("hover", _make_sb(Color(0.09, 0.09, 0.11, 1.0), 10))
+		row_btn.add_theme_stylebox_override("pressed", _make_sb(Color(0.13, 0.13, 0.16, 1.0), 10))
+
+		var hb := HBoxContainer.new()
+		hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hb.set_anchors_preset(Control.PRESET_FULL_RECT)
+		hb.offset_left = 6; hb.offset_right = -6; hb.offset_top = 4; hb.offset_bottom = -4
+		hb.add_theme_constant_override("separation", 9)
+		row_btn.add_child(hb)
+
+		_tg_make_avatar(hb, ch.get("col", Color(0.20, 0.56, 0.92)), String(ch.get("glyph", "?")), 40, 14)
+
+		var mid := VBoxContainer.new()
+		mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mid.add_theme_constant_override("separation", 1)
+		hb.add_child(mid)
+
+		var top_hb := HBoxContainer.new()
+		top_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mid.add_child(top_hb)
+
+		var nl := Label.new()
+		var badge_sym := " ✓" if bool(ch.get("verified", false)) else (" 🔇" if bool(ch.get("muted", false)) else "")
+		nl.text = cname + badge_sym
+		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nl.clip_text = true
+		nl.add_theme_font_size_override("font_size", 11)
+		nl.add_theme_color_override("font_color", Color.WHITE)
+		top_hb.add_child(nl)
+
+		var tl := Label.new()
+		tl.text = String(ch.get("time", "00:36"))
+		tl.add_theme_font_size_override("font_size", 9)
+		tl.add_theme_color_override("font_color", Color(0.55, 0.56, 0.60))
+		top_hb.add_child(tl)
+
+		var bot_hb := HBoxContainer.new()
+		bot_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mid.add_child(bot_hb)
+
+		var pv := Label.new()
+		pv.text = last_t
+		pv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pv.clip_text = true
+		pv.add_theme_font_size_override("font_size", 9)
+		pv.add_theme_color_override("font_color", Color(0.60, 0.61, 0.66))
+		bot_hb.add_child(pv)
+
+		var unr: int = int(ch.get("unread", 0))
+		if unr > 0:
+			var ub := Label.new()
+			ub.text = _tg_format_count(unr)
+			ub.add_theme_font_size_override("font_size", 8)
+			ub.add_theme_color_override("font_color", Color.WHITE)
+			var usb := _make_sb(Color(0.32, 0.33, 0.36) if bool(ch.get("muted", false)) else Color(0.16, 0.54, 0.98), 8)
+			usb.content_margin_left = 5; usb.content_margin_right = 5
+			usb.content_margin_top = 1; usb.content_margin_bottom = 1
+			ub.add_theme_stylebox_override("normal", usb)
+			bot_hb.add_child(ub)
+
+		var sep := ColorRect.new()
+		sep.custom_minimum_size = Vector2(0, 1)
+		sep.color = Color(0.14, 0.14, 0.16)
+
 		var captured_id: String = cid
-		row.pressed.connect(func() -> void:
+		row_btn.pressed.connect(func() -> void:
+			ch["unread"] = 0
 			_open_chat_id = captured_id
 			_open_app("sms" if is_sms else "telegram")
 		)
-		vb.add_child(row)
+		vb.add_child(row_btn)
+		vb.add_child(sep)
+
+func _build_tg_contacts() -> void:
+	var sort_b := Button.new()
+	sort_b.text = "Сорт."
+	sort_b.position = Vector2(10, 52); sort_b.size = Vector2(54, 28)
+	sort_b.focus_mode = Control.FOCUS_NONE
+	sort_b.add_theme_font_size_override("font_size", 10)
+	sort_b.add_theme_stylebox_override("normal", _make_sb(Color(0.12, 0.12, 0.14), 14))
+	_app_container.add_child(sort_b)
+
+	var title := Label.new()
+	title.text = "Контакты"
+	title.position = Vector2(64, 52); title.size = Vector2(PHONE_W - 134, 28)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 14)
+	title.add_theme_color_override("font_color", Color.WHITE)
+	_app_container.add_child(title)
+
+	var add_b := Button.new()
+	add_b.text = "+"
+	add_b.position = Vector2(PHONE_W - 50, 52); add_b.size = Vector2(28, 28)
+	add_b.focus_mode = Control.FOCUS_NONE
+	add_b.add_theme_font_size_override("font_size", 14)
+	add_b.add_theme_stylebox_override("normal", _make_sb(Color(0.12, 0.12, 0.14), 14))
+	_app_container.add_child(add_b)
+
+	_tg_add_search_bar(86, "contacts")
+
+	var inv := Button.new()
+	inv.text = "  +👤   Пригласить"
+	inv.position = Vector2(10, 122); inv.size = Vector2(PHONE_W - 36, 30)
+	inv.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	inv.focus_mode = Control.FOCUS_NONE
+	inv.add_theme_font_size_override("font_size", 11)
+	inv.add_theme_color_override("font_color", Color(0.22, 0.58, 1.0))
+	inv.add_theme_stylebox_override("normal", _make_sb(Color(0, 0, 0, 0), 0))
+	_app_container.add_child(inv)
+
+	var sc := ScrollContainer.new()
+	sc.position = Vector2(6, 154); sc.size = Vector2(PHONE_W - 28, PHONE_H - 222)
+	_app_container.add_child(sc)
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 2)
+	sc.add_child(vb)
+
+	var q := _tg_search.to_lower()
+	for ct in _tg_contacts:
+		var cname: String = String(ct["name"])
+		if q != "" and not cname.to_lower().contains(q):
+			continue
+		var rb := Button.new()
+		rb.custom_minimum_size = Vector2(0, 44)
+		rb.focus_mode = Control.FOCUS_NONE
+		rb.add_theme_stylebox_override("normal", _make_sb(Color(0, 0, 0, 0), 8))
+		rb.add_theme_stylebox_override("hover", _make_sb(Color(0.09, 0.09, 0.11), 8))
+		var hb := HBoxContainer.new()
+		hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hb.set_anchors_preset(Control.PRESET_FULL_RECT)
+		hb.offset_left = 6; hb.offset_right = -6; hb.offset_top = 4; hb.offset_bottom = -4
+		hb.add_theme_constant_override("separation", 9)
+		rb.add_child(hb)
+		_tg_make_avatar(hb, ct["col"], String(ct["glyph"]), 32, 12)
+		var tvb := VBoxContainer.new()
+		tvb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tvb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hb.add_child(tvb)
+		var nl := Label.new()
+		nl.text = cname
+		nl.add_theme_font_size_override("font_size", 11)
+		nl.add_theme_color_override("font_color", Color.WHITE)
+		tvb.add_child(nl)
+		var sl := Label.new()
+		sl.text = String(ct["status"])
+		sl.add_theme_font_size_override("font_size", 9)
+		sl.add_theme_color_override("font_color", Color(0.22, 0.58, 1.0) if bool(ct["online"]) else Color(0.54, 0.55, 0.58))
+		tvb.add_child(sl)
+		var cap_id: String = String(ct["id"])
+		rb.pressed.connect(func() -> void:
+			if _chats.has(cap_id):
+				_open_chat_id = cap_id
+				_open_app("telegram")
+		)
+		vb.add_child(rb)
+
+func _build_tg_calls() -> void:
+	# Centered segmented control [Все | Пропущ.]
+	var seg := PanelContainer.new()
+	seg.position = Vector2((PHONE_W - 16) * 0.5 - 66, 54)
+	seg.size = Vector2(132, 30)
+	var ssb := _make_sb(Color(0.11, 0.11, 0.13), 15)
+	ssb.content_margin_left = 3; ssb.content_margin_right = 3
+	ssb.content_margin_top = 3; ssb.content_margin_bottom = 3
+	seg.add_theme_stylebox_override("panel", ssb)
+	_app_container.add_child(seg)
+
+	var shb := HBoxContainer.new()
+	shb.add_theme_constant_override("separation", 2)
+	seg.add_child(shb)
+
+	for pair in [["all", "Все"], ["missed", "Пропущ."]]:
+		var active: bool = (_tg_calls_filter == pair[0])
+		var b := Button.new()
+		b.text = pair[1]
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.focus_mode = Control.FOCUS_NONE
+		b.add_theme_font_size_override("font_size", 10)
+		b.add_theme_color_override("font_color", Color.WHITE)
+		b.add_theme_stylebox_override("normal", _make_sb(Color(0.02, 0.02, 0.02) if active else Color(0, 0, 0, 0), 12))
+		var cf: String = pair[0]
+		b.pressed.connect(func() -> void:
+			_tg_calls_filter = cf
+			_open_app("telegram")
+		)
+		shb.add_child(b)
+
+	var filtered: Array = []
+	for c in _tg_calls:
+		if _tg_calls_filter == "all" or bool(c.get("missed", false)):
+			filtered.append(c)
+
+	if filtered.is_empty():
+		var ic := Label.new()
+		ic.text = "📞"
+		ic.position = Vector2(0, 192); ic.size = Vector2(PHONE_W - 16, 60)
+		ic.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ic.add_theme_font_size_override("font_size", 46)
+		_app_container.add_child(ic)
+
+		var msg := Label.new()
+		msg.text = "Здесь будут отображаться ваши
+недавние голосовые и видеозвонки."
+		msg.position = Vector2(18, 258); msg.size = Vector2(PHONE_W - 52, 42)
+		msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		msg.add_theme_font_size_override("font_size", 10)
+		msg.add_theme_color_override("font_color", Color(0.62, 0.63, 0.66))
+		_app_container.add_child(msg)
+
+		var start_b := Button.new()
+		start_b.text = "📞  Начать новый звонок"
+		start_b.position = Vector2(28, 308); start_b.size = Vector2(PHONE_W - 72, 34)
+		start_b.focus_mode = Control.FOCUS_NONE
+		start_b.add_theme_font_size_override("font_size", 11)
+		start_b.add_theme_color_override("font_color", Color(0.22, 0.58, 1.0))
+		start_b.add_theme_stylebox_override("normal", _make_sb(Color(0, 0, 0, 0), 8))
+		start_b.pressed.connect(func() -> void:
+			_tg_calls.insert(0, {"name": "Ширли", "time": "только что", "type": "Исходящий", "missed": false})
+			_open_app("telegram")
+		)
+		_app_container.add_child(start_b)
+	else:
+		var vb := VBoxContainer.new()
+		vb.position = Vector2(12, 102); vb.size = Vector2(PHONE_W - 40, PHONE_H - 178)
+		vb.add_theme_constant_override("separation", 6)
+		_app_container.add_child(vb)
+		for c in filtered:
+			var row := PanelContainer.new()
+			var rsb := _make_sb(Color(0.09, 0.09, 0.11), 12)
+			rsb.content_margin_left = 10; rsb.content_margin_right = 10
+			rsb.content_margin_top = 8; rsb.content_margin_bottom = 8
+			row.add_theme_stylebox_override("panel", rsb)
+			var l := Label.new()
+			l.text = "📞  %s  •  %s (%s)" % [String(c["name"]), String(c["type"]), String(c["time"])]
+			l.add_theme_font_size_override("font_size", 10)
+			l.add_theme_color_override("font_color", Color.WHITE)
+			row.add_child(l)
+			vb.add_child(row)
+
+func _build_tg_settings() -> void:
+	# Top utility circles + [Изм.]
+	var qr := Button.new()
+	qr.text = "⊞"
+	qr.position = Vector2(10, 52); qr.size = Vector2(28, 28)
+	qr.focus_mode = Control.FOCUS_NONE
+	qr.add_theme_stylebox_override("normal", _make_sb(Color(0.12, 0.12, 0.14), 14))
+	_app_container.add_child(qr)
+
+	var edit_b := Button.new()
+	edit_b.text = "Изм."
+	edit_b.position = Vector2(PHONE_W - 72, 52); edit_b.size = Vector2(46, 28)
+	edit_b.focus_mode = Control.FOCUS_NONE
+	edit_b.add_theme_font_size_override("font_size", 10)
+	edit_b.add_theme_stylebox_override("normal", _make_sb(Color(0.12, 0.12, 0.14), 14))
+	_app_container.add_child(edit_b)
+
+	# Centered avatar + profile title
+	var av_holder := CenterContainer.new()
+	av_holder.position = Vector2(0, 82); av_holder.size = Vector2(PHONE_W - 16, 68)
+	_app_container.add_child(av_holder)
+	_tg_make_avatar(av_holder, Color(0.18, 0.42, 0.78), "J", 62, 26)
+
+	var uname := Label.new()
+	uname.text = "JASON"
+	uname.position = Vector2(0, 152); uname.size = Vector2(PHONE_W - 16, 22)
+	uname.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	uname.add_theme_font_size_override("font_size", 16)
+	uname.add_theme_color_override("font_color", Color.WHITE)
+	_app_container.add_child(uname)
+
+	var phone_l := Label.new()
+	phone_l.text = "+1 (212) 555-0194"
+	phone_l.position = Vector2(0, 174); phone_l.size = Vector2(PHONE_W - 16, 16)
+	phone_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	phone_l.add_theme_font_size_override("font_size", 10)
+	phone_l.add_theme_color_override("font_color", Color(0.58, 0.59, 0.62))
+	_app_container.add_child(phone_l)
+
+	# Grouped dark rounded cards
+	var vb := VBoxContainer.new()
+	vb.position = Vector2(10, 198); vb.size = Vector2(PHONE_W - 36, 290)
+	vb.add_theme_constant_override("separation", 8)
+	_app_container.add_child(vb)
+
+	var grp1 := PanelContainer.new()
+	var gsb := _make_sb(Color(0.09, 0.09, 0.11), 14)
+	gsb.content_margin_left = 10; gsb.content_margin_right = 10
+	gsb.content_margin_top = 6; gsb.content_margin_bottom = 6
+	grp1.add_theme_stylebox_override("panel", gsb)
+	var g1v := VBoxContainer.new()
+	g1v.add_theme_constant_override("separation", 8)
+	grp1.add_child(g1v)
+	for txt in ["📷  Изменить фотографию", "@  Выбрать имя пользователя"]:
+		var lbl := Label.new()
+		lbl.text = txt
+		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.add_theme_color_override("font_color", Color(0.22, 0.58, 1.0))
+		g1v.add_child(lbl)
+	vb.add_child(grp1)
+
+	var grp2 := PanelContainer.new()
+	grp2.add_theme_stylebox_override("panel", gsb)
+	var g2v := VBoxContainer.new()
+	g2v.add_theme_constant_override("separation", 8)
+	grp2.add_child(g2v)
+	var items := [
+		["👤", "Мой профиль", Color(0.95, 0.32, 0.32)],
+		["🔖", "Избранное", Color(0.18, 0.58, 0.98)],
+		["📞", "Недавние звонки", Color(0.24, 0.78, 0.38)],
+		["📱", "Устройства", Color(0.96, 0.62, 0.16)],
+		["📁", "Папки с чатами", Color(0.28, 0.72, 0.96)],
+	]
+	for it in items:
+		var ih := HBoxContainer.new()
+		ih.add_theme_constant_override("separation", 8)
+		var ib := PanelContainer.new()
+		ib.custom_minimum_size = Vector2(20, 20)
+		ib.add_theme_stylebox_override("panel", _make_sb(it[2], 6))
+		var ig := Label.new()
+		ig.text = it[0]
+		ig.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ig.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		ig.add_theme_font_size_override("font_size", 10)
+		ib.add_child(ig)
+		ih.add_child(ib)
+		var il := Label.new()
+		il.text = it[1]
+		il.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		il.add_theme_font_size_override("font_size", 11)
+		il.add_theme_color_override("font_color", Color.WHITE)
+		ih.add_child(il)
+		var ar := Label.new()
+		ar.text = "›"
+		ar.add_theme_font_size_override("font_size", 13)
+		ar.add_theme_color_override("font_color", Color(0.45, 0.46, 0.50))
+		ih.add_child(ar)
+		g2v.add_child(ih)
+	vb.add_child(grp2)
 
 func _build_chat_view(cid: String, is_sms: bool) -> void:
 	var ch: Dictionary = _chats[cid]
+	var bg := ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.0, 0.0, 0.0, 1.0)
+	_app_container.add_child(bg)
+
 	_make_app_header(String(ch["name"]), func() -> void:
 		_open_chat_id = ""
 		_open_app("sms" if is_sms else "telegram")
-	, Color(0.10, 0.16, 0.24))
+	, Color(0.06, 0.06, 0.08))
+
 	var sc := ScrollContainer.new()
-	sc.position = Vector2(10, 74); sc.size = Vector2(PHONE_W - 36, PHONE_H - 150)
+	sc.position = Vector2(8, 72); sc.size = Vector2(PHONE_W - 32, PHONE_H - 148)
 	_app_container.add_child(sc)
 	var vb := VBoxContainer.new()
 	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vb.add_theme_constant_override("separation", 6)
 	sc.add_child(vb)
+
 	for m in ch["msgs"]:
 		var is_me: bool = bool(m["me"])
+		var row := HBoxContainer.new()
+		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if is_me:
+			var sp := Control.new()
+			sp.custom_minimum_size = Vector2(36, 0)
+			sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(sp)
 		var b := PanelContainer.new()
-		var sb := _make_sb(Color(0.18, 0.50, 0.85) if is_me else Color(0.16, 0.18, 0.22), 12)
-		sb.content_margin_left = 8; sb.content_margin_right = 8
+		var sb := _make_sb(Color(0.16, 0.52, 0.96) if is_me else Color(0.13, 0.13, 0.16), 14)
+		sb.content_margin_left = 10; sb.content_margin_right = 10
 		sb.content_margin_top = 6; sb.content_margin_bottom = 6
 		b.add_theme_stylebox_override("panel", sb)
 		var l := Label.new()
 		l.text = String(m["text"])
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size = Vector2(0, 0)
 		l.add_theme_font_size_override("font_size", 11)
 		l.add_theme_color_override("font_color", Color.WHITE)
 		b.add_child(l)
-		vb.add_child(b)
+		row.add_child(b)
+		if not is_me:
+			var sp2 := Control.new()
+			sp2.custom_minimum_size = Vector2(36, 0)
+			sp2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(sp2)
+		vb.add_child(row)
+
 	var input_hb := HBoxContainer.new()
-	input_hb.position = Vector2(10, PHONE_H - 72); input_hb.size = Vector2(PHONE_W - 36, 36)
+	input_hb.position = Vector2(10, PHONE_H - 70); input_hb.size = Vector2(PHONE_W - 36, 36)
 	input_hb.add_theme_constant_override("separation", 6)
 	_app_container.add_child(input_hb)
 	var le := LineEdit.new()
 	le.placeholder_text = "Сообщение..."
 	le.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	le.add_theme_stylebox_override("normal", _make_sb(Color(0.15, 0.16, 0.20), 14))
+	var lsb := _make_sb(Color(0.11, 0.11, 0.13), 18)
+	lsb.content_margin_left = 12; lsb.content_margin_right = 12
+	le.add_theme_stylebox_override("normal", lsb)
 	le.add_theme_font_size_override("font_size", 11)
 	input_hb.add_child(le)
 	var send_b := Button.new()
 	send_b.text = "➤"
 	send_b.custom_minimum_size = Vector2(36, 36)
-	send_b.add_theme_stylebox_override("normal", _make_sb(Color(0.16, 0.62, 0.92), 18))
+	send_b.focus_mode = Control.FOCUS_NONE
+	send_b.add_theme_stylebox_override("normal", _make_sb(Color(0.16, 0.54, 0.98), 18))
 	send_b.pressed.connect(func() -> void:
 		var t: String = le.text.strip_edges()
 		if t == "": return
 		(ch["msgs"] as Array).append({"me": true, "text": t})
 		le.text = ""
 		if cid == "shirley": (ch["msgs"] as Array).append({"me": false, "text": "Поняла тебя! Скоро загляну 😊"})
+		elif cid == "david": (ch["msgs"] as Array).append({"me": false, "text": "Красава, бро! 🔥"})
 		_open_app("sms" if is_sms else "telegram")
 	)
 	input_hb.add_child(send_b)
 
+# ---------------- YOUTUBE PREMIUM ----------------
+func _yt_load_tex(path: String) -> Texture2D:
+	if ResourceLoader.exists(path):
+		return load(path) as Texture2D
+	return null
+
+func _yt_add_bottom_bar() -> void:
+	var bar := PanelContainer.new()
+	bar.position = Vector2(8, PHONE_H - 60)
+	bar.size = Vector2(PHONE_W - 32, 42)
+	var bsb := _make_sb(Color(0.14, 0.14, 0.16, 0.96), 21, Color(1, 1, 1, 0.10), 1)
+	bsb.content_margin_left = 6; bsb.content_margin_right = 6
+	bar.add_theme_stylebox_override("panel", bsb)
+	_app_container.add_child(bar)
+	var hb := HBoxContainer.new()
+	bar.add_child(hb)
+	var navs := [
+		["home", "⌂"],
+		["shorts", "⚡"],
+		["subs", "▣"],
+		["profile", "◉"],
+		["downloads", "⬇"],
+	]
+	for n in navs:
+		var active: bool = (_yt_nav == n[0])
+		var b := Button.new()
+		b.text = n[1]
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.focus_mode = Control.FOCUS_NONE
+		b.add_theme_font_size_override("font_size", 14)
+		b.add_theme_color_override("font_color", Color.WHITE if active else Color(0.68, 0.68, 0.70))
+		b.add_theme_stylebox_override("normal", _make_sb(Color(0.28, 0.28, 0.31) if active else Color(0, 0, 0, 0), 15))
+		var nid: String = n[0]
+		b.pressed.connect(func() -> void:
+			_yt_nav = nid
+			_yt_mode = "home"
+			_yt_comments_open = false
+			_open_app("youtube")
+		)
+		hb.add_child(b)
+
 func _build_youtube_app() -> void:
-	_make_app_header("YouTube", _go_home, Color(0.08, 0.08, 0.09))
-	if ResourceLoader.exists(TV_VIDEO_PATH):
+	var bg := ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.06, 0.06, 0.06, 1.0)
+	_app_container.add_child(bg)
+
+	if _yt_mode == "watch":
+		_build_yt_watch()
+		return
+
+	# Top bar: [▶] Premium   [🔔 9+] [🔍]
+	var logo_box := PanelContainer.new()
+	logo_box.position = Vector2(10, 36); logo_box.size = Vector2(24, 17)
+	logo_box.add_theme_stylebox_override("panel", _make_sb(Color(0.96, 0.08, 0.12), 5))
+	var lp := Label.new()
+	lp.text = "▶"
+	lp.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lp.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lp.add_theme_font_size_override("font_size", 9)
+	lp.add_theme_color_override("font_color", Color.WHITE)
+	logo_box.add_child(lp)
+	_app_container.add_child(logo_box)
+
+	var brand := Label.new()
+	brand.text = "Premium"
+	brand.position = Vector2(38, 34); brand.size = Vector2(88, 22)
+	brand.add_theme_font_size_override("font_size", 14)
+	brand.add_theme_color_override("font_color", Color.WHITE)
+	_app_container.add_child(brand)
+
+	var bell := Button.new()
+	bell.text = "🔔"
+	bell.position = Vector2(PHONE_W - 86, 31); bell.size = Vector2(28, 28)
+	bell.focus_mode = Control.FOCUS_NONE
+	bell.add_theme_stylebox_override("normal", _make_sb(Color(0.14, 0.14, 0.15), 14))
+	_app_container.add_child(bell)
+	var b_badge := Label.new()
+	b_badge.text = "9+"
+	b_badge.position = Vector2(14, -2)
+	b_badge.add_theme_font_size_override("font_size", 7)
+	b_badge.add_theme_color_override("font_color", Color.WHITE)
+	var bsb := _make_sb(Color(0.94, 0.12, 0.16), 6)
+	bsb.content_margin_left = 3; bsb.content_margin_right = 3
+	b_badge.add_theme_stylebox_override("normal", bsb)
+	bell.add_child(b_badge)
+
+	var srch := Button.new()
+	srch.text = "✕"
+	srch.position = Vector2(PHONE_W - 50, 31); srch.size = Vector2(28, 28)
+	srch.focus_mode = Control.FOCUS_NONE
+	srch.add_theme_font_size_override("font_size", 11)
+	srch.add_theme_stylebox_override("normal", _make_sb(Color(0.14, 0.14, 0.15), 14))
+	srch.pressed.connect(_go_home)
+	_app_container.add_child(srch)
+
+	# Category tabs row with red underline
+	var tabs_hb := HBoxContainer.new()
+	tabs_hb.position = Vector2(10, 62); tabs_hb.size = Vector2(PHONE_W - 36, 26)
+	tabs_hb.add_theme_constant_override("separation", 10)
+	_app_container.add_child(tabs_hb)
+	for cat in ["Главная", "Подписки", "Музыка", "Игры"]:
+		var active: bool = (_yt_cat == cat)
+		var cb := Button.new()
+		cb.text = cat
+		cb.flat = true
+		cb.focus_mode = Control.FOCUS_NONE
+		cb.add_theme_font_size_override("font_size", 10)
+		cb.add_theme_color_override("font_color", Color.WHITE if active else Color(0.62, 0.62, 0.65))
+		var ccap: String = cat
+		cb.pressed.connect(func() -> void:
+			_yt_cat = ccap
+			_open_app("youtube")
+		)
+		tabs_hb.add_child(cb)
+		if active:
+			var ul := ColorRect.new()
+			ul.color = Color(0.96, 0.10, 0.14)
+			ul.position = Vector2(2, 22); ul.size = Vector2(44, 2)
+			cb.add_child(ul)
+
+	# Scrollable feed: featured 16:9 card + 2-column Shorts grid
+	var sc := ScrollContainer.new()
+	sc.position = Vector2(0, 90); sc.size = Vector2(PHONE_W - 16, PHONE_H - 154)
+	_app_container.add_child(sc)
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 10)
+	sc.add_child(vb)
+
+	var feat_idx: int = 0 if _yt_cat != "Игры" else 1
+	var fv: Dictionary = _yt_videos[feat_idx]
+	var feat_btn := Button.new()
+	feat_btn.custom_minimum_size = Vector2(PHONE_W - 16, 134)
+	feat_btn.focus_mode = Control.FOCUS_NONE
+	feat_btn.add_theme_stylebox_override("normal", _make_sb(Color(0.08, 0.08, 0.09), 0))
+	var ftex := TextureRect.new()
+	ftex.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ftex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ftex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	ftex.texture = _yt_load_tex(String(fv["thumb"]))
+	ftex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	feat_btn.add_child(ftex)
+	var dur_l := Label.new()
+	dur_l.text = String(fv["dur"])
+	dur_l.position = Vector2(PHONE_W - 58, 112)
+	dur_l.add_theme_font_size_override("font_size", 8)
+	dur_l.add_theme_color_override("font_color", Color.WHITE)
+	var dsb := _make_sb(Color(0, 0, 0, 0.80), 4)
+	dsb.content_margin_left = 4; dsb.content_margin_right = 4
+	dur_l.add_theme_stylebox_override("normal", dsb)
+	feat_btn.add_child(dur_l)
+	feat_btn.pressed.connect(func() -> void:
+		_yt_video_idx = feat_idx
+		_yt_mode = "watch"
+		_yt_comments_open = false
+		_open_app("youtube")
+	)
+	vb.add_child(feat_btn)
+
+	# Featured metadata row
+	var meta_m := MarginContainer.new()
+	meta_m.add_theme_constant_override("margin_left", 10)
+	meta_m.add_theme_constant_override("margin_right", 10)
+	var mv := VBoxContainer.new()
+	mv.add_theme_constant_override("separation", 4)
+	meta_m.add_child(mv)
+	var ft := Label.new()
+	ft.text = String(fv["title"])
+	ft.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ft.add_theme_font_size_override("font_size", 11)
+	ft.add_theme_color_override("font_color", Color.WHITE)
+	mv.add_child(ft)
+	var fch := HBoxContainer.new()
+	fch.add_theme_constant_override("separation", 6)
+	_tg_make_avatar(fch, fv["av_col"], String(fv["av_txt"]), 22, 8)
+	var fsub := Label.new()
+	fsub.text = "%s
+▷ %s  •  %s" % [String(fv["channel"]), String(fv["views"]), String(fv["date"])]
+	fsub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fsub.add_theme_font_size_override("font_size", 8)
+	fsub.add_theme_color_override("font_color", Color(0.66, 0.66, 0.70))
+	fch.add_child(fsub)
+	var fic := Label.new()
+	fic.text = "👍  💬  🔖"
+	fic.add_theme_font_size_override("font_size", 10)
+	fch.add_child(fic)
+	mv.add_child(fch)
+	vb.add_child(meta_m)
+
+	# 2-column Shorts grid with "Новое" white badges
+	var grid_m := MarginContainer.new()
+	grid_m.add_theme_constant_override("margin_left", 8)
+	grid_m.add_theme_constant_override("margin_right", 8)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
+	grid_m.add_child(grid)
+	for sh in _yt_shorts:
+		var card := Button.new()
+		card.custom_minimum_size = Vector2((PHONE_W - 38) * 0.5, 162)
+		card.focus_mode = Control.FOCUS_NONE
+		card.add_theme_stylebox_override("normal", _make_sb(Color(0.12, 0.12, 0.14), 10))
+		card.clip_contents = true
+		var stex := TextureRect.new()
+		stex.set_anchors_preset(Control.PRESET_FULL_RECT)
+		stex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		stex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		stex.texture = _yt_load_tex(String(sh["thumb"]))
+		stex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(stex)
+		var new_b := Label.new()
+		new_b.text = "Новое"
+		new_b.position = Vector2(6, 6)
+		new_b.add_theme_font_size_override("font_size", 7)
+		new_b.add_theme_color_override("font_color", Color.BLACK)
+		var nsb := _make_sb(Color.WHITE, 6)
+		nsb.content_margin_left = 5; nsb.content_margin_right = 5
+		nsb.content_margin_top = 1; nsb.content_margin_bottom = 1
+		new_b.add_theme_stylebox_override("normal", nsb)
+		card.add_child(new_b)
+		var stitle := Label.new()
+		stitle.text = String(sh["title"])
+		stitle.position = Vector2(6, 128); stitle.size = Vector2((PHONE_W - 50) * 0.5, 30)
+		stitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		stitle.add_theme_font_size_override("font_size", 8)
+		stitle.add_theme_color_override("font_color", Color.WHITE)
+		stitle.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
+		card.add_child(stitle)
+		var target_v: int = int(sh["vid"])
+		card.pressed.connect(func() -> void:
+			_yt_video_idx = target_v
+			_yt_mode = "watch"
+			_yt_comments_open = false
+			_open_app("youtube")
+		)
+		grid.add_child(card)
+	vb.add_child(grid_m)
+
+	_yt_add_bottom_bar()
+
+func _build_yt_watch() -> void:
+	var v: Dictionary = _yt_videos[_yt_video_idx]
+
+	# Top video player (OGV stream or thumbnail)
+	var player_box := Control.new()
+	player_box.position = Vector2(0, 30); player_box.size = Vector2(PHONE_W - 16, 146)
+	_app_container.add_child(player_box)
+
+	var pthumb := TextureRect.new()
+	pthumb.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pthumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pthumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	pthumb.texture = _yt_load_tex(String(v["thumb"]))
+	player_box.add_child(pthumb)
+
+	if ResourceLoader.exists(TV_VIDEO_PATH) and _yt_video_idx == 0:
 		var vs: VideoStream = load(TV_VIDEO_PATH)
 		if vs:
 			_yt_video = VideoStreamPlayer.new()
 			_yt_video.stream = vs
-			_yt_video.position = Vector2(8, 72); _yt_video.size = Vector2(PHONE_W - 32, 144)
+			_yt_video.set_anchors_preset(Control.PRESET_FULL_RECT)
 			_yt_video.expand = true; _yt_video.loop = true; _yt_video.autoplay = true; _yt_video.volume_db = -8.0
-			_app_container.add_child(_yt_video)
+			player_box.add_child(_yt_video)
 			_yt_video.call_deferred("play")
-	var title := Label.new()
-	title.text = "New York Crimes — Прямой эфир из гостиной"
-	title.position = Vector2(10, 222); title.size = Vector2(PHONE_W - 36, 38)
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	title.add_theme_font_size_override("font_size", 12)
-	title.add_theme_color_override("font_color", Color.WHITE)
-	_app_container.add_child(title)
-	var hb := HBoxContainer.new()
-	hb.position = Vector2(10, 264); hb.size = Vector2(PHONE_W - 36, 32)
-	hb.add_theme_constant_override("separation", 6)
-	_app_container.add_child(hb)
-	var like_b := Button.new()
-	like_b.text = "👍 %d" % (_yt_likes + (1 if _yt_liked else 0))
-	like_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	like_b.add_theme_font_size_override("font_size", 11)
-	like_b.add_theme_stylebox_override("normal", _make_sb(Color(0.24, 0.24, 0.28), 14))
-	like_b.pressed.connect(func() -> void:
-		_yt_liked = not _yt_liked
-		like_b.text = "👍 %d" % (_yt_likes + (1 if _yt_liked else 0))
-	)
-	hb.add_child(like_b)
-	var sub_b := Button.new()
-	sub_b.text = "Подписаны" if _yt_subbed else "Подписаться"
-	sub_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sub_b.add_theme_font_size_override("font_size", 11)
-	sub_b.add_theme_stylebox_override("normal", _make_sb(Color(0.24, 0.24, 0.28) if _yt_subbed else Color.WHITE, 14))
-	sub_b.add_theme_color_override("font_color", Color.WHITE if _yt_subbed else Color.BLACK)
-	sub_b.pressed.connect(func() -> void:
-		_yt_subbed = not _yt_subbed
+
+	var back_b := Button.new()
+	back_b.text = "‹"
+	back_b.position = Vector2(6, 6); back_b.size = Vector2(26, 26)
+	back_b.focus_mode = Control.FOCUS_NONE
+	back_b.add_theme_font_size_override("font_size", 16)
+	back_b.add_theme_stylebox_override("normal", _make_sb(Color(0, 0, 0, 0.55), 13))
+	back_b.pressed.connect(func() -> void:
+		_yt_mode = "home"
+		_yt_comments_open = false
 		_open_app("youtube")
 	)
-	hb.add_child(sub_b)
-	var recs: Array[String] = ["Обзор квартиры в Нью-Йорке (60 FPS)", "Ночной Lo-Fi для отдыха", "Уютный вечер у камина"]
-	for i in range(recs.size()):
-		var rb := Button.new()
-		rb.position = Vector2(10, 314 + float(i) * 56); rb.size = Vector2(PHONE_W - 36, 48)
-		rb.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		rb.text = "  ▶  " + recs[i]
-		rb.add_theme_font_size_override("font_size", 10)
-		rb.add_theme_stylebox_override("normal", _make_sb(Color(0.14, 0.14, 0.17), 12))
-		rb.pressed.connect(func() -> void:
-			if _yt_video: _yt_video.play()
+	player_box.add_child(back_b)
+
+	# Red progress bar line
+	var ptrack := ColorRect.new()
+	ptrack.color = Color(0.28, 0.28, 0.30)
+	ptrack.position = Vector2(0, 144); ptrack.size = Vector2(PHONE_W - 16, 2)
+	player_box.add_child(ptrack)
+	var pfill := ColorRect.new()
+	pfill.color = Color(0.96, 0.10, 0.14)
+	pfill.position = Vector2(0, 144); pfill.size = Vector2((PHONE_W - 16) * 0.36, 2)
+	player_box.add_child(pfill)
+
+	if _yt_comments_open:
+		_build_yt_comments_sheet(v)
+		return
+
+	var sc := ScrollContainer.new()
+	sc.position = Vector2(0, 180); sc.size = Vector2(PHONE_W - 16, PHONE_H - 196)
+	_app_container.add_child(sc)
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 8)
+	sc.add_child(vb)
+
+	var m := MarginContainer.new()
+	m.add_theme_constant_override("margin_left", 10)
+	m.add_theme_constant_override("margin_right", 10)
+	var mv := VBoxContainer.new()
+	mv.add_theme_constant_override("separation", 8)
+	m.add_child(mv)
+	vb.add_child(m)
+
+	var tl := Label.new()
+	tl.text = String(v["title"])
+	tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tl.add_theme_font_size_override("font_size", 12)
+	tl.add_theme_color_override("font_color", Color.WHITE)
+	mv.add_child(tl)
+
+	var meta := Label.new()
+	meta.text = "%s  •  %s  •  Ещё" % [String(v["views"]), String(v["date"])]
+	meta.add_theme_font_size_override("font_size", 9)
+	meta.add_theme_color_override("font_color", Color(0.62, 0.62, 0.66))
+	mv.add_child(meta)
+
+	# Channel row + Подписаться white pill
+	var ch_hb := HBoxContainer.new()
+	ch_hb.add_theme_constant_override("separation", 8)
+	_tg_make_avatar(ch_hb, v["av_col"], String(v["av_txt"]), 26, 9)
+	var cn := Label.new()
+	cn.text = String(v["channel"])
+	cn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cn.add_theme_font_size_override("font_size", 11)
+	cn.add_theme_color_override("font_color", Color.WHITE)
+	ch_hb.add_child(cn)
+	var sub_b := Button.new()
+	var is_sub: bool = bool(v["subbed"])
+	sub_b.text = "Подписаны" if is_sub else "Подписаться"
+	sub_b.focus_mode = Control.FOCUS_NONE
+	sub_b.add_theme_font_size_override("font_size", 10)
+	sub_b.add_theme_color_override("font_color", Color.WHITE if is_sub else Color.BLACK)
+	var sub_sb := _make_sb(Color(0.20, 0.20, 0.22) if is_sub else Color.WHITE, 14)
+	sub_sb.content_margin_left = 10; sub_sb.content_margin_right = 10
+	sub_sb.content_margin_top = 4; sub_sb.content_margin_bottom = 4
+	sub_b.add_theme_stylebox_override("normal", sub_sb)
+	sub_b.pressed.connect(func() -> void:
+		v["subbed"] = not bool(v["subbed"])
+		_open_app("youtube")
+	)
+	ch_hb.add_child(sub_b)
+	mv.add_child(ch_hb)
+
+	# Action pills: 👍/👎 | Поделиться | Сохранить
+	var act_hb := HBoxContainer.new()
+	act_hb.add_theme_constant_override("separation", 6)
+	var lk_b := Button.new()
+	var lcnt: int = int(v["likes"]) + (1 if bool(v["liked"]) else 0)
+	lk_b.text = "👍 %d  |  👎" % lcnt
+	lk_b.focus_mode = Control.FOCUS_NONE
+	lk_b.add_theme_font_size_override("font_size", 9)
+	lk_b.add_theme_stylebox_override("normal", _make_sb(Color(0.16, 0.16, 0.18), 14))
+	lk_b.pressed.connect(func() -> void:
+		v["liked"] = not bool(v["liked"])
+		_open_app("youtube")
+	)
+	act_hb.add_child(lk_b)
+	for act_txt in ["↪ Поделиться", "🔖 Сохранить"]:
+		var ab := Button.new()
+		ab.text = act_txt
+		ab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ab.focus_mode = Control.FOCUS_NONE
+		ab.add_theme_font_size_override("font_size", 9)
+		ab.add_theme_stylebox_override("normal", _make_sb(Color(0.16, 0.16, 0.18), 14))
+		act_hb.add_child(ab)
+	mv.add_child(act_hb)
+
+	# Comments preview card (opens bottom sheet)
+	var cmts: Array = v["comments"]
+	var top_txt: String = String(cmts[0]["text"]) if cmts.size() > 0 else "Оставьте первый комментарий!"
+	var ccard := Button.new()
+	ccard.custom_minimum_size = Vector2(0, 56)
+	ccard.focus_mode = Control.FOCUS_NONE
+	ccard.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var csb := _make_sb(Color(0.13, 0.13, 0.15), 12)
+	csb.content_margin_left = 10; csb.content_margin_right = 10
+	csb.content_margin_top = 6; csb.content_margin_bottom = 6
+	ccard.add_theme_stylebox_override("normal", csb)
+	ccard.text = "Комментарии  %d
+%s" % [cmts.size(), top_txt.substr(0, 44)]
+	ccard.add_theme_font_size_override("font_size", 9)
+	ccard.add_theme_color_override("font_color", Color.WHITE)
+	ccard.pressed.connect(func() -> void:
+		_yt_comments_open = true
+		_open_app("youtube")
+	)
+	mv.add_child(ccard)
+
+	# Next recommended video card
+	var next_idx: int = (_yt_video_idx + 1) % _yt_videos.size()
+	var nv: Dictionary = _yt_videos[next_idx]
+	var nbtn := Button.new()
+	nbtn.custom_minimum_size = Vector2(0, 126)
+	nbtn.focus_mode = Control.FOCUS_NONE
+	nbtn.add_theme_stylebox_override("normal", _make_sb(Color(0.10, 0.10, 0.12), 10))
+	nbtn.clip_contents = true
+	var ntex := TextureRect.new()
+	ntex.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ntex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ntex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	ntex.texture = _yt_load_tex(String(nv["thumb"]))
+	ntex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	nbtn.add_child(ntex)
+	nbtn.pressed.connect(func() -> void:
+		_yt_video_idx = next_idx
+		_open_app("youtube")
+	)
+	mv.add_child(nbtn)
+
+	var nt := Label.new()
+	nt.text = String(nv["title"])
+	nt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	nt.add_theme_font_size_override("font_size", 10)
+	nt.add_theme_color_override("font_color", Color.WHITE)
+	mv.add_child(nt)
+
+func _build_yt_comments_sheet(v: Dictionary) -> void:
+	var sheet := PanelContainer.new()
+	sheet.position = Vector2(0, 176)
+	sheet.size = Vector2(PHONE_W - 16, PHONE_H - 190)
+	var shsb := _make_sb(Color(0.08, 0.08, 0.09, 1.0), 14)
+	sheet.add_theme_stylebox_override("panel", shsb)
+	_app_container.add_child(sheet)
+
+	var handle := ColorRect.new()
+	handle.color = Color(0.42, 0.42, 0.45)
+	handle.position = Vector2((PHONE_W - 16) * 0.5 - 16, 182); handle.size = Vector2(32, 3)
+	_app_container.add_child(handle)
+
+	var title := Label.new()
+	title.text = "Комментарии"
+	title.position = Vector2(12, 192); title.size = Vector2(160, 22)
+	title.add_theme_font_size_override("font_size", 14)
+	title.add_theme_color_override("font_color", Color.WHITE)
+	_app_container.add_child(title)
+
+	var close_b := Button.new()
+	close_b.text = "✕"
+	close_b.position = Vector2(PHONE_W - 48, 190); close_b.size = Vector2(26, 26)
+	close_b.focus_mode = Control.FOCUS_NONE
+	close_b.add_theme_stylebox_override("normal", _make_sb(Color(0.16, 0.16, 0.18), 13))
+	close_b.pressed.connect(func() -> void:
+		_yt_comments_open = false
+		_open_app("youtube")
+	)
+	_app_container.add_child(close_b)
+
+	# Filter chips: Сначала популярные / Сначала новые
+	var chip_hb := HBoxContainer.new()
+	chip_hb.position = Vector2(12, 220); chip_hb.size = Vector2(PHONE_W - 40, 26)
+	chip_hb.add_theme_constant_override("separation", 6)
+	_app_container.add_child(chip_hb)
+	for cp in [["top", "Сначала популярные"], ["new", "Сначала новые"]]:
+		var act: bool = (_yt_comment_sort == cp[0])
+		var cb := Button.new()
+		cb.text = cp[1]
+		cb.focus_mode = Control.FOCUS_NONE
+		cb.add_theme_font_size_override("font_size", 8)
+		cb.add_theme_color_override("font_color", Color.BLACK if act else Color.WHITE)
+		var csb := _make_sb(Color.WHITE if act else Color(0.18, 0.18, 0.20), 12)
+		csb.content_margin_left = 8; csb.content_margin_right = 8
+		cb.add_theme_stylebox_override("normal", csb)
+		var cs: String = cp[0]
+		cb.pressed.connect(func() -> void:
+			_yt_comment_sort = cs
+			_open_app("youtube")
 		)
-		_app_container.add_child(rb)
+		chip_hb.add_child(cb)
+
+	var sc := ScrollContainer.new()
+	sc.position = Vector2(10, 252); sc.size = Vector2(PHONE_W - 36, PHONE_H - 318)
+	_app_container.add_child(sc)
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 10)
+	sc.add_child(vb)
+
+	var cmts: Array = (v["comments"] as Array).duplicate()
+	if _yt_comment_sort == "new":
+		cmts.reverse()
+	for cm in cmts:
+		var chb := HBoxContainer.new()
+		chb.add_theme_constant_override("separation", 8)
+		_tg_make_avatar(chb, Color(0.28, 0.30, 0.36), String(cm["user"]).substr(1, 1).to_upper(), 24, 9)
+		var cvb := VBoxContainer.new()
+		cvb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var uh := Label.new()
+		uh.text = "%s • %s" % [String(cm["user"]), String(cm["time"])]
+		uh.add_theme_font_size_override("font_size", 8)
+		uh.add_theme_color_override("font_color", Color(0.60, 0.60, 0.64))
+		cvb.add_child(uh)
+		var ct := Label.new()
+		ct.text = String(cm["text"])
+		ct.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		ct.add_theme_font_size_override("font_size", 10)
+		ct.add_theme_color_override("font_color", Color.WHITE)
+		cvb.add_child(ct)
+		var cl := Label.new()
+		cl.text = "👍 %d   👎   💬" % int(cm.get("likes", 0))
+		cl.add_theme_font_size_override("font_size", 8)
+		cl.add_theme_color_override("font_color", Color(0.62, 0.62, 0.66))
+		cvb.add_child(cl)
+		chb.add_child(cvb)
+		vb.add_child(chb)
+
+	# Fixed bottom comment input
+	var ihb := HBoxContainer.new()
+	ihb.position = Vector2(10, PHONE_H - 60); ihb.size = Vector2(PHONE_W - 36, 32)
+	ihb.add_theme_constant_override("separation", 6)
+	_app_container.add_child(ihb)
+	var le := LineEdit.new()
+	le.placeholder_text = "Введите текст комментария"
+	le.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var lsb := _make_sb(Color(0.15, 0.15, 0.17), 16)
+	lsb.content_margin_left = 10; lsb.content_margin_right = 10
+	le.add_theme_stylebox_override("normal", lsb)
+	le.add_theme_font_size_override("font_size", 9)
+	ihb.add_child(le)
+	var post_b := Button.new()
+	post_b.text = "➤"
+	post_b.custom_minimum_size = Vector2(32, 32)
+	post_b.focus_mode = Control.FOCUS_NONE
+	post_b.add_theme_stylebox_override("normal", _make_sb(Color(0.96, 0.10, 0.14), 16))
+	post_b.pressed.connect(func() -> void:
+		var t: String = le.text.strip_edges()
+		if t == "": return
+		(v["comments"] as Array).append({"user": "@jason_nyc", "time": "только что", "text": t, "likes": 1})
+		le.text = ""
+		_open_app("youtube")
+	)
+	ihb.add_child(post_b)
 
 func _build_settings_app() -> void:
 	_make_app_header("Настройки", _go_home)

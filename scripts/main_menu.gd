@@ -112,10 +112,10 @@ func _ready() -> void:
 	_build_root_ui()
 	_select_tab(0, false)
 	_select_mode(0, false)
-	# Smooth intro fade-in
-	_fade_overlay.color.a = 1.0
+	# Smooth intro fade-in (starts semi-translucent so it never traps screen black)
+	_fade_overlay.color.a = 0.35
 	var tw := create_tween()
-	tw.tween_property(_fade_overlay, "color:a", 0.0, 0.45)
+	tw.tween_property(_fade_overlay, "color:a", 0.0, 0.35)
 
 func _setup_audio() -> void:
 	# Music (supports MainMenu.tscn AmbientPlayer OR creates one cleanly)
@@ -235,9 +235,9 @@ func _build_sidebar_rail() -> void:
 
 	# 3 Stacked Mode Badges with vertical amber active bar
 	var rail_items := [
-		{"txt": "NYC", "bg": Color(0.11, 0.12, 0.14), "fn": func(): _select_tab(0, true); _select_mode(0, true)},
-		{"txt": "RE4", "bg": Color(0.24, 0.06, 0.06), "fn": func(): _select_tab(0, true); _select_mode(1, true)},
-		{"txt": "CAR", "bg": Color(0.08, 0.15, 0.24), "fn": func(): _select_tab(0, true); _select_mode(2, true)},
+		{"txt": "NYC", "bg": Color(0.11, 0.12, 0.14), "mode": 0},
+		{"txt": "RE4", "bg": Color(0.24, 0.06, 0.06), "mode": 1},
+		{"txt": "CAR", "bg": Color(0.08, 0.15, 0.24), "mode": 2},
 	]
 	for i in range(rail_items.size()):
 		var y := 76 + i * 48
@@ -258,7 +258,11 @@ func _build_sidebar_rail() -> void:
 		btn.add_theme_color_override("font_color", Color.WHITE)
 		btn.add_theme_stylebox_override("normal", _box(rail_items[i]["bg"], Color(1, 1, 1, 0.18), 1, 6))
 		btn.add_theme_stylebox_override("pressed", _box(AMBER, Color.WHITE, 1, 6))
-		btn.pressed.connect(rail_items[i]["fn"])
+		var target_mode: int = int(rail_items[i]["mode"])
+		btn.pressed.connect(func() -> void:
+			_select_tab(0, true)
+			_select_mode(target_mode, true)
+		)
 		rail.add_child(btn)
 
 	# Bottom utility icon buttons (Data / Settings / Refresh)
@@ -812,7 +816,8 @@ func _select_settings_sub(idx: int) -> void:
 		m.add_theme_constant_override("margin_top", 10)
 		m.add_theme_constant_override("margin_bottom", 10)
 		var hb := HBoxContainer.new()
-		m.add_child(hb); p.add_child(m)
+		m.add_child(hb)
+	p.add_child(m)
 		var vb := VBoxContainer.new()
 		vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		hb.add_child(vb)

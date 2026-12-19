@@ -2,7 +2,7 @@ extends Control
 
 const GTA_BLUE := Color(0.294, 0.639, 0.890, 1.0)
 const SLIDE_DUR := 5.5
-const LOAD_MIN_DURATION := 20.0
+const LOAD_MIN_DURATION := 3.5
 
 const TIPS := [
 	"Подойдите к настенному телевизору в гостиной, чтобы включить или выключить видео.",

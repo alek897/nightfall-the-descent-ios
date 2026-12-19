@@ -27,7 +27,8 @@ var _dlg_name_lbl: Label = null
 var _dlg_text_lbl: Label = null
 var _dlg_choices: HBoxContainer = null
 
-const JASON_SPAWN := Vector3(1.5, 0.08, 4.2)
+const MAP_SCALE := 0.72
+const JASON_SPAWN := Vector3(1.0, 0.08, 3.2)
 
 func _ready() -> void:
 	GameSettings.apply_all()
@@ -107,36 +108,33 @@ func _add_invisible_collider(pos: Vector3, sz: Vector3) -> void:
 	add_child(sb)
 
 func _load_courtyard_and_colliders() -> void:
-	# Visual 3D model (Resident Evil Code Veronica courtyard plan)
+	# Visual 3D model scaled to human proportions (0.72x)
 	var model_path := "res://assets/models/npc_courtyard.glb"
 	if ResourceLoader.exists(model_path):
 		var sc := load(model_path) as PackedScene
 		if sc != null:
 			var inst := sc.instantiate()
 			inst.name = "CourtyardModel"
+			inst.scale = Vector3.ONE * MAP_SCALE
 			add_child(inst)
 
 	# --- 1. Thick Safety Floor (top surface exactly at Y = 0.0) ---
-	_add_invisible_collider(Vector3(-1.2, -0.5, 1.5), Vector3(52.0, 1.0, 42.0))
+	_add_invisible_collider(Vector3(-1.2 * MAP_SCALE, -0.5, 1.5 * MAP_SCALE), Vector3(52.0 * MAP_SCALE, 1.0, 42.0 * MAP_SCALE))
 
 	# --- 2. Outer Perimeter Fence / Walls (fully seals the courtyard) ---
-	# North wall (Z = -9.6)
-	_add_invisible_collider(Vector3(-1.2, 4.0, -10.2), Vector3(38.0, 8.0, 1.2))
-	# South wall (Z = 12.0)
-	_add_invisible_collider(Vector3(-1.2, 4.0, 12.6), Vector3(38.0, 8.0, 1.2))
-	# West wall (X = -17.1)
-	_add_invisible_collider(Vector3(-17.7, 4.0, 1.5), Vector3(1.2, 8.0, 26.0))
-	# East wall (X = 15.3)
-	_add_invisible_collider(Vector3(15.9, 4.0, 1.5), Vector3(1.2, 8.0, 26.0))
+	_add_invisible_collider(Vector3(-1.2, 4.0, -10.2) * MAP_SCALE, Vector3(38.0, 8.0, 1.2) * MAP_SCALE)
+	_add_invisible_collider(Vector3(-1.2, 4.0, 12.6) * MAP_SCALE, Vector3(38.0, 8.0, 1.2) * MAP_SCALE)
+	_add_invisible_collider(Vector3(-17.7, 4.0, 1.5) * MAP_SCALE, Vector3(1.2, 8.0, 26.0) * MAP_SCALE)
+	_add_invisible_collider(Vector3(15.9, 4.0, 1.5) * MAP_SCALE, Vector3(1.2, 8.0, 26.0) * MAP_SCALE)
 
-	# --- 3. Left Building Solid Wall (House.001: X [-13.8, -3.2], Z [-7.1, 9.2]) ---
-	_add_invisible_collider(Vector3(-8.5, 5.0, 1.05), Vector3(10.6, 10.0, 16.3))
+	# --- 3. Left Building Solid Wall ---
+	_add_invisible_collider(Vector3(-8.5, 5.0, 1.05) * MAP_SCALE, Vector3(10.6, 10.0, 16.3) * MAP_SCALE)
 
-	# Left Building Wooden Porch / Deck (X [-3.3, -1.3], Z [-6.7, 3.5])
-	_add_invisible_collider(Vector3(-2.3, 1.2, -1.6), Vector3(2.05, 2.4, 10.2))
+	# Left Building Wooden Porch / Deck
+	_add_invisible_collider(Vector3(-2.3, 1.2, -1.6) * MAP_SCALE, Vector3(2.05, 2.4, 10.2) * MAP_SCALE)
 
-	# --- 4. Right Building Solid Wall (House.003: X [4.7, 15.4], Z [-7.1, 13.0]) ---
-	_add_invisible_collider(Vector3(10.05, 5.0, 2.95), Vector3(10.7, 10.0, 20.1))
+	# --- 4. Right Building Solid Wall ---
+	_add_invisible_collider(Vector3(10.05, 5.0, 2.95) * MAP_SCALE, Vector3(10.7, 10.0, 20.1) * MAP_SCALE)
 
 	# Soft courtyard overhead fill lamps for night visibility
 	for lz in [-5.0, 2.0, 8.5]:
@@ -149,139 +147,20 @@ func _load_courtyard_and_colliders() -> void:
 		add_child(pl)
 
 func _spawn_npcs() -> void:
-	var defs: Array[Dictionary] = [
-		{
-			"name": "Анна",
-			"role": "Жительница",
-			"model": "res://assets/models/npc_casual.glb",
-			"pos": Vector3(0.4, 0.05, 1.6),
-			"patrol": [Vector3(0.4, 0.05, 1.6), Vector3(2.6, 0.05, -0.8), Vector3(1.8, 0.05, 3.8)],
-			"greet": [
-				"Привет! Хороший денёк во дворе.",
-				"Хей, давно тебя тут не видела!",
-				"Здорово! Всё спокойно пока."
-			],
-			"ask": [
-				"В этом дворе все друг друга знают. Охранник Марк у северного входа.",
-				"Если нужен транспорт — на авто-полигоне стоит синий Raptor.",
-				"По ночам тут включают фонари, но лучше держаться ближе к центру."
-			],
-			"insult": [
-				"Эй, следи за языком!",
-				"Сам такой! Иди своей дорогой.",
-				"Я тебе сейчас охрану позову!"
-			],
-			"scare": [
-				"Ай! Не подходи ко мне!",
-				"Хватит! Отойди, пожалуйста!",
-				"Ладно-ладно, я ухожу!"
-			]
-		},
-		{
-			"name": "Марк",
-			"role": "Охранник",
-			"model": "res://assets/models/jason_duval.glb",
-			"tint": Color(0.62, 0.72, 0.85, 1.0),
-			"pos": Vector3(2.1, 0.05, -4.4),
-			"patrol": [Vector3(2.1, 0.05, -4.4), Vector3(0.2, 0.05, -4.6)],
-			"greet": [
-				"Здарова. Всё под контролем.",
-				"Проходи спокойно, проблем не ищи.",
-				"Привет, боец. Порядок во дворе."
-			],
-			"ask": [
-				"Периметр закрыт бетонными стенами — никто снаружи не пройдёт.",
-				"Здесь тестируем диалоги, реакцию на пушки и ближний бой.",
-				"Кнопка «СБРОС NPC» вверху возвращает всех на места."
-			],
-			"insult": [
-				"Ты нарываешься, парень?",
-				"Ещё слово — и пожалеешь.",
-				"Я тебе не прохожий, остынь!"
-			],
-			"scare": [
-				"Чёрт! Тише-тише, опусти руки!",
-				"Спокойно! Мне проблемы не нужны!",
-				"Ладно, отойди только!"
-			]
-		},
-		{
-			"name": "Лена",
-			"role": "Соседка",
-			"model": "res://assets/models/npc_casual.glb",
-			"tint": Color(1.0, 0.88, 0.80, 1.0),
-			"pos": Vector3(1.6, 0.05, 8.2),
-			"patrol": [Vector3(1.6, 0.05, 8.2), Vector3(-0.8, 0.05, 9.6), Vector3(2.8, 0.05, 9.2)],
-			"greet": [
-				"О, привет! Не спешишь?",
-				"Добрый день! Классная куртка.",
-				"Приветик! Как сам?"
-			],
-			"ask": [
-				"Справа и слева старые склады — туда не пройти, двери заколочены.",
-				"Слыхала, в апартаментах на кухне новый холодильник поставили.",
-				"Если хочешь подраться или проверить реакцию — пробуй осторожно."
-			],
-			"insult": [
-				"Какое хамство! Фу!",
-				"Ты вообще нормальный?",
-				"Отстань от меня!"
-			],
-			"scare": [
-				"О боже! Не трогай меня!",
-				"Стой, стой! Я ничего не сделала!",
-				"Помогите! Отойди!"
-			]
-		},
-		{
-			"name": "Карл",
-			"role": "Информатор",
-			"model": "res://assets/models/jason_duval.glb",
-			"tint": Color(0.75, 0.85, 0.65, 1.0),
-			"pos": Vector3(-0.4, 0.05, -2.0),
-			"patrol": [],
-			"greet": [
-				"Йо, Джейсон. Есть минутка?",
-				"Тихо говори, стены слышат.",
-				"Рад видеть. Всё готово к проверке."
-			],
-			"ask": [
-				"Во дворе 4 человека — у каждого свой характер и настроение.",
-				"Подойди ближе и жми «ПОГОВОРИТЬ», либо достань оружие и глянь реакцию.",
-				"В главном меню теперь играет новая музыка."
-			],
-			"insult": [
-				"Ты не с тем связался, Джейсон.",
-				"Успокойся, пока я не ушёл.",
-				"Зря ты так, инфа денег стоит."
-			],
-			"scare": [
-				"Эй-эй! Без резких движений!",
-				"Хорош, хорош, я не враг!",
-				"Ладно, забудь!"
-			]
-		}
-	]
-
-	for d in defs:
-		var npc := NPCScript.new()
-		npc.setup(d)
-		add_child(npc)
-		npc.set_player_ref(jason)
-		_npcs.append(npc)
-
-	# Tactical Military Soldier NPC patrolling the courtyard with two-handed M4A4
+	# Only the animated Military Soldier patrolling with two-handed M4A4
 	var soldier := MilitaryScript.new()
 	soldier.setup({
 		"name": "Сержант",
 		"role": "Военный • M4A4",
-		"pos": Vector3(1.2, 0.05, -0.4),
+		"pos": Vector3(1.0, 0.05, -1.8),
 		"patrol": [
-			Vector3(1.2, 0.05, -0.4),
-			Vector3(2.8, 0.05, -5.8),
-			Vector3(0.4, 0.05, -5.6),
-			Vector3(2.4, 0.05, 5.2),
-		]
+			Vector3(1.0, 0.05, -1.8),
+			Vector3(1.9, 0.05, -4.4),
+			Vector3(0.2, 0.05, -4.2),
+			Vector3(1.5, 0.05, 2.4),
+		],
+		"bounds_x": Vector2(-11.5, 10.2),
+		"bounds_z": Vector2(-6.4, 8.2),
 	})
 	add_child(soldier)
 	soldier.set_player_ref(jason)
@@ -357,6 +236,10 @@ func _build_ui() -> void:
 	)
 	make_top_btn.call("АВТО", Color(0.12, 0.22, 0.36, 0.84), func():
 		GameSettings.next_scene_path = "res://scenes/TestPolygon.tscn"
+		get_tree().change_scene_to_file("res://scenes/LoadingScreen.tscn")
+	)
+	make_top_btn.call("МАГАЗИН", Color(0.14, 0.42, 0.28, 0.88), func():
+		GameSettings.next_scene_path = "res://scenes/GtaStore.tscn"
 		get_tree().change_scene_to_file("res://scenes/LoadingScreen.tscn")
 	)
 	_btn_daynight = make_top_btn.call("НОЧЬ", Color(0.18, 0.20, 0.32, 0.84), func():
@@ -490,8 +373,8 @@ func _physics_process(_delta: float) -> void:
 		if jason.global_position.y < -0.55:
 			jason.global_position.y = 0.08
 			jason.velocity.y = 0.0
-		jason.global_position.x = clampf(jason.global_position.x, -16.2, 14.4)
-		jason.global_position.z = clampf(jason.global_position.z, -8.8, 11.2)
+		jason.global_position.x = clampf(jason.global_position.x, -16.2 * MAP_SCALE, 14.4 * MAP_SCALE)
+		jason.global_position.z = clampf(jason.global_position.z, -8.8 * MAP_SCALE, 11.2 * MAP_SCALE)
 
 func _process(delta: float) -> void:
 	if _subtitle_timer > 0.0 and not _dialogue_open:

@@ -259,3 +259,30 @@ static func spawn_surface_impact(root: Node, pos: Vector3, normal: Vector3 = Vec
 			if is_instance_valid(ch):
 				ch.queue_free()
 		)
+
+static func spawn_shell_casing(root: Node, pos: Vector3, right_dir: Vector3) -> void:
+	if root == null:
+		return
+	var r := right_dir.normalized() if right_dir.length() > 0.01 else Vector3.RIGHT
+	var cs := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.008
+	cm.bottom_radius = 0.009
+	cm.height = 0.052
+	cm.radial_segments = 6
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.86, 0.68, 0.24)
+	mat.metallic = 0.85
+	mat.roughness = 0.28
+	cm.material = mat
+	cs.mesh = cm
+	root.add_child(cs)
+	cs.global_position = pos
+	var vel := r * randf_range(1.6, 2.5) + Vector3(randf_range(-0.35, 0.35), randf_range(1.2, 1.8), randf_range(-0.35, 0.35))
+	var tw := cs.create_tween().set_parallel(true)
+	tw.tween_property(cs, "global_position", pos + vel * 0.55 + Vector3(0.0, -1.35, 0.0), 0.62)
+	tw.tween_property(cs, "rotation", Vector3(randf_range(8.0, 14.0), randf_range(6.0, 12.0), randf_range(4.0, 9.0)), 0.62)
+	tw.chain().tween_callback(func():
+		if is_instance_valid(cs):
+			cs.queue_free()
+	)

@@ -4,15 +4,15 @@ class_name MilitaryNPC
 enum Mood { PATROL, WARNING, COMBAT, FRIENDLY, KO }
 
 var npc_name: String = "Сержант"
-var npc_role: String = "Военный"
+var npc_role: String = "Военный • M4A4"
 var hp: float = 140.0
 var max_hp: float = 140.0
 var mood: int = Mood.PATROL
 
-var home_pos: Vector3 = Vector3(1.2, 0.05, -0.6)
+var home_pos: Vector3 = Vector3(1.1, 0.05, -1.8)
 var patrol_points: Array[Vector3] = []
 var _patrol_idx: int = 0
-var _wait_t: float = 1.6
+var _wait_t: float = 1.4
 var _warn_t: float = 0.0
 var _burst_left: int = 0
 var _fire_cd: float = 0.0
@@ -25,6 +25,7 @@ var _last_line: String = ""
 
 var _target_player: Node3D = null
 var _model_root: Node3D = null
+var _model_inst: Node3D = null
 var _skel: Skeleton3D = null
 var _body_col: CollisionShape3D = null
 var _rifle_attach: BoneAttachment3D = null
@@ -37,20 +38,27 @@ var _reload_t: float = 0.0
 
 var _bone_idx: Dictionary = {}
 var _rest_rot: Dictionary = {}
+var _model_scale: float = 0.01
 var _gravity: float = 18.0
 var _base_model_y: float = 0.0
+var _bounds_x := Vector2(-11.5, 10.2)
+var _bounds_z := Vector2(-6.4, 8.2)
 
 signal npc_spoken(npc: Node, line: String)
 
 func setup(cfg: Dictionary) -> void:
 	npc_name = String(cfg.get("name", "Сержант"))
-	npc_role = String(cfg.get("role", "Военный"))
-	home_pos = cfg.get("pos", Vector3(1.2, 0.05, -0.6))
+	npc_role = String(cfg.get("role", "Военный • M4A4"))
+	home_pos = cfg.get("pos", Vector3(1.1, 0.05, -1.8))
 	global_position = home_pos
 	if cfg.has("patrol"):
 		patrol_points.clear()
 		for p in cfg["patrol"]:
 			patrol_points.append(p)
+	if cfg.has("bounds_x"):
+		_bounds_x = cfg["bounds_x"]
+	if cfg.has("bounds_z"):
+		_bounds_z = cfg["bounds_z"]
 	name = "NPC_" + npc_name
 
 func _ready() -> void:
@@ -62,23 +70,23 @@ func _ready() -> void:
 	_body_col = CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.30
-	cap.height = 1.78
+	cap.height = 1.80
 	_body_col.shape = cap
-	_body_col.position = Vector3(0.0, 0.89, 0.0)
+	_body_col.position = Vector3(0.0, 0.90, 0.0)
 	add_child(_body_col)
 
 	_sfx_shot = AudioStreamPlayer3D.new()
 	if ResourceLoader.exists("res://assets/audio/rifle_shot.wav"):
 		_sfx_shot.stream = load("res://assets/audio/rifle_shot.wav")
 	_sfx_shot.volume_db = -2.0
-	_sfx_shot.max_distance = 38.0
+	_sfx_shot.max_distance = 40.0
 	add_child(_sfx_shot)
 
 	_sfx_reload = AudioStreamPlayer3D.new()
 	if ResourceLoader.exists("res://assets/audio/rifle_reload.wav"):
 		_sfx_reload.stream = load("res://assets/audio/rifle_reload.wav")
-	_sfx_reload.volume_db = -5.0
-	_sfx_reload.max_distance = 22.0
+	_sfx_reload.volume_db = -4.0
+	_sfx_reload.max_distance = 26.0
 	add_child(_sfx_reload)
 
 	_load_soldier_and_m4a4()
@@ -92,24 +100,53 @@ func _find_skeleton(n: Node) -> Skeleton3D:
 			return s
 	return null
 
+func _clean_bone(bn: String) -> String:
+	var s := bn.to_lower()
+	s = s.replace("mixamorig:", "")
+	s = s.replace("mixamorig_", "")
+	s = s.replace("mixamorig", "")
+	s = s.replace("valvebiped.bip01_", "")
+	# Strip trailing numeric ID like _09 or _023
+	var parts := s.split("_")
+	if parts.size() >= 2 and parts[-1].is_valid_int():
+		parts.resize(parts.size() - 1)
+		s = "_".join(parts)
+	return s
+
 func _map_bones() -> void:
 	if _skel == null:
 		return
-	var targets: Array[String] = [
-		"Hips", "Spine", "Spine1", "Spine2", "Neck", "Head",
-		"LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand",
-		"RightShoulder", "RightArm", "RightForeArm", "RightHand",
-		"LeftUpLeg", "LeftLeg", "LeftFoot",
-		"RightUpLeg", "RightLeg", "RightFoot"
-	]
+	var map_keys := {
+		"hips": "Hips",
+		"spine": "Spine",
+		"spine1": "Spine1",
+		"spine2": "Spine2",
+		"neck": "Neck",
+		"head": "Head",
+		"leftshoulder": "LeftShoulder",
+		"leftarm": "LeftArm",
+		"leftforearm": "LeftForeArm",
+		"lefthand": "LeftHand",
+		"rightshoulder": "RightShoulder",
+		"rightarm": "RightArm",
+		"rightforearm": "RightForeArm",
+		"righthand": "RightHand",
+		"leftupleg": "LeftUpLeg",
+		"leftleg": "LeftLeg",
+		"leftfoot": "LeftFoot",
+		"rightupleg": "RightUpLeg",
+		"rightleg": "RightLeg",
+		"rightfoot": "RightFoot",
+	}
+	_bone_idx.clear()
+	_rest_rot.clear()
 	for i in range(_skel.get_bone_count()):
-		var bn := _skel.get_bone_name(i)
-		var norm := bn.replace("mixamorig:", "")
-		for t in targets:
-			if norm == t or norm.begins_with(t + "_"):
-				if not _bone_idx.has(t):
-					_bone_idx[t] = i
-					_rest_rot[t] = _skel.get_bone_rest(i).basis.get_rotation_quaternion()
+		var cl := _clean_bone(_skel.get_bone_name(i))
+		if map_keys.has(cl):
+			var k: String = map_keys[cl]
+			if not _bone_idx.has(k):
+				_bone_idx[k] = i
+				_rest_rot[k] = _skel.get_bone_rest(i).basis.get_rotation_quaternion()
 
 func _load_soldier_and_m4a4() -> void:
 	_model_root = Node3D.new()
@@ -117,23 +154,23 @@ func _load_soldier_and_m4a4() -> void:
 
 	var path := "res://assets/models/military_man.glb"
 	var sc: PackedScene = load(path) as PackedScene if ResourceLoader.exists(path) else null
-	if sc == null:
-		sc = load("res://assets/models/jason_duval.glb") as PackedScene if ResourceLoader.exists("res://assets/models/jason_duval.glb") else null
-
 	if sc != null:
-		var inst := sc.instantiate()
-		_model_root.add_child(inst)
-		# Stop baked Mixamo idle loop so our procedural patrol/two-handed rifle stance drives the rig cleanly
-		_stop_anim_players(inst)
-		# Compute height from skeleton/mesh and normalize to 1.80m
-		var aabb := _compute_aabb(inst, Transform3D.IDENTITY)
+		_model_inst = sc.instantiate()
+		_model_root.add_child(_model_inst)
+		# Stop baked T-pose/static Mixamo track so our bone poses control everything directly
+		_stop_anim_players(_model_inst)
+		var aabb := _compute_aabb(_model_inst, Transform3D.IDENTITY)
 		if aabb.size.y > 0.01:
-			var s_val: float = 1.80 / aabb.size.y
-			inst.scale = Vector3(s_val, s_val, s_val)
-			inst.position.y = -aabb.position.y * s_val
-		_skel = _find_skeleton(inst)
+			_model_scale = 1.82 / aabb.size.y
+			_model_inst.scale = Vector3.ONE * _model_scale
+			_model_inst.position.y = -aabb.position.y * _model_scale
+		_skel = _find_skeleton(_model_inst)
+		if _skel != null:
+			_skel.reset_bone_poses()
 		_map_bones()
 		_attach_m4a4()
+		# Force immediate initial patrol pose on frame 0 so soldier NEVER flashes in T-pose!
+		_animate_soldier(1.0)
 	_base_model_y = _model_root.position.y
 
 func _stop_anim_players(n: Node) -> void:
@@ -143,9 +180,12 @@ func _stop_anim_players(n: Node) -> void:
 		_stop_anim_players(ch)
 
 func _attach_m4a4() -> void:
-	if _skel == null or not _bone_idx.has("RightHand"):
+	if _skel == null:
 		return
-	var r_idx: int = _bone_idx["RightHand"]
+	var hand_key := "RightHand" if _bone_idx.has("RightHand") else ("RightForeArm" if _bone_idx.has("RightForeArm") else "")
+	if hand_key == "":
+		return
+	var r_idx: int = _bone_idx[hand_key]
 	_rifle_attach = BoneAttachment3D.new()
 	_rifle_attach.bone_name = _skel.get_bone_name(r_idx)
 	_skel.add_child(_rifle_attach)
@@ -160,20 +200,17 @@ func _attach_m4a4() -> void:
 			var m4_inst := m4_sc.instantiate()
 			_rifle_node.add_child(m4_inst)
 
-	# Military_man skeleton is scaled ~0.01 inside Godot if raw is cm -> compensate cleanly so M4A4 is exact 0.90m!
-	var parent_scale := _rifle_attach.global_transform.basis.get_scale().x
-	var target_world_scale := 1.0
-	if parent_scale > 0.0001:
-		target_world_scale = 1.0 / parent_scale
-	# Clamp safely if transform isn't in tree yet
-	target_world_scale = clampf(target_world_scale, 0.5, 120.0)
-	# Default local transform fitted for Mixamo right-hand grip holding M4A4 forward across chest
-	_rifle_node.position = Vector3(0.03, 0.09, 0.04) * (1.0 if parent_scale > 0.2 else 85.0)
-	_rifle_node.rotation_degrees = Vector3(-82.0, 92.0, 14.0)
-	_rifle_node.scale = Vector3.ONE * target_world_scale
+	# Compensate exact model_inst scale so M4A4 renders at exact real-world ~0.92m length!
+	var inv_s: float = 1.0 / maxf(0.002, _model_scale)
+	# Also check if bone itself is in cm space (~100x bigger rest) or meter space (~1x)
+	var hand_rest_len := _skel.get_bone_rest(r_idx).origin.length()
+	var is_cm_rig: bool = hand_rest_len > 2.0
+	var final_scale: float = (1.02 * inv_s) if is_cm_rig else 1.02
+	_rifle_node.scale = Vector3.ONE * clampf(final_scale, 0.75, 115.0)
+	_rifle_node.position = Vector3(0.0, 0.14, 0.06) * (inv_s if is_cm_rig else 1.0)
+	_rifle_node.rotation_degrees = Vector3(-18.0, 90.0, 82.0)
 
 	_muzzle_pt = Node3D.new()
-	# M4A4 barrel points along +Z to 0.93m in model space
 	_muzzle_pt.position = Vector3(0.0, 0.24, 0.92)
 	_rifle_node.add_child(_muzzle_pt)
 
@@ -213,7 +250,7 @@ func _set_bone(key: String, euler_rad: Vector3, weight: float) -> void:
 	var rest: Quaternion = _rest_rot[key]
 	var target: Quaternion = rest * Quaternion.from_euler(euler_rad)
 	var cur: Quaternion = _skel.get_bone_pose_rotation(idx)
-	_skel.set_bone_pose_rotation(idx, cur.slerp(target, weight))
+	_skel.set_bone_pose_rotation(idx, cur.slerp(target, clampf(weight, 0.0, 1.0)))
 
 func set_player_ref(p: Node3D) -> void:
 	_target_player = p
@@ -251,16 +288,16 @@ func interact_greet() -> String:
 		mood = Mood.PATROL
 		_warn_t = 0.0
 		_burst_left = 0
-		_last_line = "Ладно, убирайся отсюда пока целый. Не мешай патрулю."
+		_last_line = "Ладно, убирайся пока целый. Не мешай патрулю."
 		return _last_line
 	mood = Mood.FRIENDLY
-	_last_line = "Свободен, гражданин. Не нарушай периметр и не доставай ствол."
+	_last_line = "Свободен, гражданин. Держись подальше и не доставай ствол."
 	return _last_line
 
 func interact_ask() -> String:
 	if mood == Mood.KO:
 		return "..."
-	_last_line = "Я держу этот сектор с M4A4. Веди себя тихо — проблем не будет."
+	_last_line = "Я патрулирую этот двор с M4A4. Веди себя тихо."
 	return _last_line
 
 func interact_insult() -> String:
@@ -274,7 +311,7 @@ func interact_insult() -> String:
 	else:
 		mood = Mood.WARNING
 		_warn_t = 0.0
-		_last_line = "Отойди сейчас же, иначе я открою огонь!"
+		_last_line = "Отойди сейчас же, иначе открою огонь!"
 	return _last_line
 
 func interact_scare(from_pos: Vector3) -> String:
@@ -286,8 +323,8 @@ func interact_scare(from_pos: Vector3) -> String:
 	var push := global_position - from_pos
 	push.y = 0.0
 	if push.length() > 0.05:
-		_recoil_vel = push.normalized() * 1.6
-	_last_line = "Контакт! Открываю огонь на поражение!"
+		_recoil_vel = push.normalized() * 1.4
+	_last_line = "Контакт! Открываю огонь!"
 	return _last_line
 
 func take_damage(amount: float, hit_info = Vector3.ZERO, _is_gun: bool = false) -> void:
@@ -300,7 +337,7 @@ func take_damage(amount: float, hit_info = Vector3.ZERO, _is_gun: bool = false) 
 	d.y = 0.0
 	if d.length() < 0.05:
 		d = Vector3(0.0, 0.0, 1.0)
-	_recoil_vel = d.normalized() * 2.8
+	_recoil_vel = d.normalized() * 2.5
 	_recoil = 1.0
 	if hp <= 0.0:
 		mood = Mood.KO
@@ -314,7 +351,7 @@ func take_damage(amount: float, hit_info = Vector3.ZERO, _is_gun: bool = false) 
 		mood = Mood.COMBAT
 		_burst_left = 3
 		_fire_cd = 0.22
-		_last_line = "Попал! В укрытие! Огонь!"
+		_last_line = "Контакт! Огонь!"
 
 func reset_npc() -> void:
 	hp = max_hp
@@ -336,6 +373,7 @@ func reset_npc() -> void:
 		_model_root.position.y = _base_model_y
 	if _body_col != null:
 		_body_col.disabled = false
+	_animate_soldier(1.0)
 
 func _fire_m4a4_shot() -> void:
 	if _target_player == null:
@@ -362,7 +400,7 @@ func _fire_m4a4_shot() -> void:
 		var col_obj = hit.get("collider")
 		var nrm: Vector3 = hit.get("normal", Vector3.UP)
 		if col_obj == _target_player and col_obj.has_method("take_damage"):
-			col_obj.take_damage(7.5)
+			col_obj.take_damage(7.0)
 			CombatVFX.spawn_blood_impact(scene_root, end_pt, dir)
 		elif col_obj != null and col_obj.has_method("take_damage"):
 			col_obj.take_damage(12.0, end_pt, true)
@@ -370,10 +408,12 @@ func _fire_m4a4_shot() -> void:
 		else:
 			CombatVFX.spawn_surface_impact(scene_root, end_pt, nrm)
 	CombatVFX.spawn_tracer(scene_root, muz_pos, end_pt)
+	if _rifle_node != null:
+		CombatVFX.spawn_shell_casing(scene_root, _rifle_node.to_global(Vector3(0.04, 0.24, 0.34)), global_transform.basis.x)
 
 	if _shot_count >= 24:
 		_shot_count = 0
-		_reload_t = 1.75
+		_reload_t = 2.00
 		_burst_left = 0
 		if _sfx_reload != null:
 			_sfx_reload.play()
@@ -403,7 +443,6 @@ func _physics_process(delta: float) -> void:
 		_enforce_bounds()
 		return
 
-	# Check player proximity & weapon state for realistic soldier awareness
 	var dist_p: float = 999.0
 	var player_armed: bool = false
 	var player_aiming: bool = false
@@ -414,13 +453,12 @@ func _physics_process(delta: float) -> void:
 		var aim_v = _target_player.get("is_aiming")
 		player_aiming = bool(aim_v) if aim_v != null else false
 
-	if mood == Mood.PATROL and dist_p < 6.5 and (player_armed or player_aiming):
+	if mood == Mood.PATROL and dist_p < 6.2 and (player_armed or player_aiming):
 		mood = Mood.WARNING
 		_warn_t = 0.0
 		_last_line = "Стой! Убери оружие немедленно!"
 		emit_signal("npc_spoken", self, _last_line)
 
-	# Recoil pushback
 	if _recoil_vel.length() > 0.15:
 		velocity.x = _recoil_vel.x
 		velocity.z = _recoil_vel.z
@@ -430,10 +468,10 @@ func _physics_process(delta: float) -> void:
 		velocity.z = move_toward(velocity.z, 0.0, 8.0 * delta)
 		_face_player(delta, 7.0)
 		_warn_t += delta
-		if not player_armed and dist_p > 7.5:
+		if not player_armed and dist_p > 7.2:
 			mood = Mood.PATROL
 			_warn_t = 0.0
-		elif _warn_t > 5.5 and (player_armed or player_aiming):
+		elif _warn_t > 5.2 and (player_armed or player_aiming):
 			mood = Mood.COMBAT
 			_burst_left = 3
 			_fire_cd = 0.25
@@ -443,7 +481,7 @@ func _physics_process(delta: float) -> void:
 		velocity.x = move_toward(velocity.x, 0.0, 8.0 * delta)
 		velocity.z = move_toward(velocity.z, 0.0, 8.0 * delta)
 		_face_player(delta, 9.0)
-		if dist_p > 22.0:
+		if dist_p > 18.0:
 			mood = Mood.PATROL
 		elif _reload_t <= 0.0:
 			_fire_cd -= delta
@@ -464,20 +502,20 @@ func _physics_process(delta: float) -> void:
 			velocity.z = 0.0
 			_wait_t -= delta
 			if _wait_t <= 0.0:
-				_wait_t = randf_range(1.6, 3.2)
+				_wait_t = randf_range(1.4, 2.8)
 				_patrol_idx = (_patrol_idx + 1) % patrol_points.size()
 		else:
 			var dir := to_t.normalized()
-			velocity.x = dir.x * 1.25
-			velocity.z = dir.z * 1.25
-			rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), minf(1.0, delta * 5.0))
+			velocity.x = dir.x * 1.35
+			velocity.z = dir.z * 1.35
+			rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), minf(1.0, delta * 5.5))
 	else:
 		velocity.x = move_toward(velocity.x, 0.0, 8.0 * delta)
 		velocity.z = move_toward(velocity.z, 0.0, 8.0 * delta)
 
 	move_and_slide()
 	_enforce_bounds()
-	_animate_soldier(delta)
+	_animate_soldier(delta * 10.0)
 
 func _face_player(delta: float, turn_spd: float) -> void:
 	if _target_player == null:
@@ -487,55 +525,62 @@ func _face_player(delta: float, turn_spd: float) -> void:
 	if d.length() > 0.1:
 		rotation.y = lerp_angle(rotation.y, atan2(d.x, d.z), minf(1.0, delta * turn_spd))
 
-func _animate_soldier(delta: float) -> void:
-	var w := clampf(delta * 11.0, 0.0, 1.0)
+func _animate_soldier(weight: float) -> void:
+	var w := clampf(weight, 0.0, 1.0)
 	var spd := Vector2(velocity.x, velocity.z).length()
 	var is_aim := (mood == Mood.WARNING or mood == Mood.COMBAT)
-	var stride := sin(_anim_t * 6.4) if spd > 0.15 else 0.0
-	var breathe := sin(_anim_t * 2.1)
+	var stride := sin(_anim_t * 6.8) if spd > 0.15 else 0.0
+	var breathe := sin(_anim_t * 2.2)
 
-	# --- Legs (smooth Jason-style walk cycle) ---
+	# --- Legs: crisp walking stride ---
 	if spd > 0.15:
-		_set_bone("LeftUpLeg", Vector3(stride * 0.48, 0.0, 0.0), w)
-		_set_bone("RightUpLeg", Vector3(-stride * 0.48, 0.0, 0.0), w)
-		_set_bone("LeftLeg", Vector3(maxf(0.0, -stride) * 0.55, 0.0, 0.0), w)
-		_set_bone("RightLeg", Vector3(maxf(0.0, stride) * 0.55, 0.0, 0.0), w)
+		_set_bone("LeftUpLeg", Vector3(stride * 0.52, 0.0, 0.0), w)
+		_set_bone("RightUpLeg", Vector3(-stride * 0.52, 0.0, 0.0), w)
+		_set_bone("LeftLeg", Vector3(maxf(0.0, -stride) * 0.62, 0.0, 0.0), w)
+		_set_bone("RightLeg", Vector3(maxf(0.0, stride) * 0.62, 0.0, 0.0), w)
 	else:
 		_set_bone("LeftUpLeg", Vector3(0.0, 0.0, 0.0), w)
 		_set_bone("RightUpLeg", Vector3(0.0, 0.0, 0.0), w)
 		_set_bone("LeftLeg", Vector3(0.0, 0.0, 0.0), w)
 		_set_bone("RightLeg", Vector3(0.0, 0.0, 0.0), w)
 
-	# --- Spine / Torso (bladed tactical rifle stance) ---
+	# --- Spine / Head ---
 	if is_aim:
-		_set_bone("Spine", Vector3(0.08 - _recoil * 0.07, -0.26, 0.0), w)
+		_set_bone("Spine", Vector3(0.10 - _recoil * 0.08, -0.24, 0.0), w)
 		_set_bone("Spine1", Vector3(0.06, -0.14, 0.0), w)
 		_set_bone("Head", Vector3(-0.08, 0.34, 0.0), w)
 	else:
-		_set_bone("Spine", Vector3(0.04 + breathe * 0.015, -0.08, 0.0), w)
-		_set_bone("Spine1", Vector3(0.02, -0.04, 0.0), w)
-		_set_bone("Head", Vector3(0.0, 0.10 + sin(_anim_t * 0.7) * 0.08, 0.0), w)
+		_set_bone("Spine", Vector3(0.05 + breathe * 0.015, -0.10, 0.0), w)
+		_set_bone("Spine1", Vector3(0.02, -0.05, 0.0), w)
+		_set_bone("Head", Vector3(0.0, 0.10 + sin(_anim_t * 0.75) * 0.12, 0.0), w)
 
-	# --- Two-Handed M4A4 Rifle Hold (Right on grip, Left across chest supporting handguard!) ---
-	if is_aim:
-		# Aimed shouldered firing stance
-		_set_bone("RightArm", Vector3(-1.32 - _recoil * 0.12, -0.28, -0.14), w)
-		_set_bone("RightForeArm", Vector3(-0.22, -0.35, -0.78), w)
-		_set_bone("LeftArm", Vector3(-1.18 - _recoil * 0.08, 0.56, 0.22), w)
-		_set_bone("LeftForeArm", Vector3(0.18, 0.42, 0.92), w)
+	# --- Arms: STRONG downward angles from Mixamo T-pose so arms NEVER stick out sideways! ---
+	if _reload_t > 0.0:
+		var rp := clampf(1.0 - (_reload_t / 2.00), 0.0, 1.0)
+		var dip := sin(rp * PI)
+		_set_bone("RightArm", Vector3(-0.82, -0.18, -1.08), w)
+		_set_bone("RightForeArm", Vector3(-0.18, 0.0, -0.92), w)
+		_set_bone("LeftArm", Vector3(-0.62 - dip * 0.35, 0.45, 0.92), w)
+		_set_bone("LeftForeArm", Vector3(0.0, 0.0, 0.85 + dip * 0.32), w)
+	elif is_aim:
+		# Aimed shouldered two-handed M4A4 firing stance
+		_set_bone("RightArm", Vector3(-0.98 - _recoil * 0.10, -0.22, -1.16), w)
+		_set_bone("RightForeArm", Vector3(-0.14, -0.22, -0.78), w)
+		_set_bone("LeftArm", Vector3(-0.94 - _recoil * 0.07, 0.56, 1.08), w)
+		_set_bone("LeftForeArm", Vector3(0.14, 0.36, 0.82), w)
 	else:
-		# Tactical low-ready patrol carry (two-handed!)
-		_set_bone("RightArm", Vector3(-0.78 + breathe * 0.02, -0.24, -0.22), w)
-		_set_bone("RightForeArm", Vector3(-0.18, -0.28, -1.02), w)
-		_set_bone("LeftArm", Vector3(-0.82 + breathe * 0.02, 0.62, 0.18), w)
-		_set_bone("LeftForeArm", Vector3(0.14, 0.38, 1.08), w)
+		# Two-handed low-ready patrol carry (both arms pulled DOWN & IN across chest!)
+		_set_bone("RightArm", Vector3(-0.56 + breathe * 0.02, -0.24, -1.24), w)
+		_set_bone("RightForeArm", Vector3(-0.14, -0.26, -0.96), w)
+		_set_bone("LeftArm", Vector3(-0.60 + breathe * 0.02, 0.58, 1.18), w)
+		_set_bone("LeftForeArm", Vector3(0.12, 0.36, 0.98), w)
 
 	if _model_root != null:
-		_model_root.position.y = _base_model_y + (absf(stride) * 0.035 if spd > 0.15 else breathe * 0.01)
+		_model_root.position.y = _base_model_y + (absf(stride) * 0.04 if spd > 0.15 else breathe * 0.012)
 
 func _enforce_bounds() -> void:
 	if global_position.y < -0.5:
 		global_position.y = 0.08
 		velocity.y = 0.0
-	global_position.x = clampf(global_position.x, -16.0, 14.2)
-	global_position.z = clampf(global_position.z, -8.8, 11.2)
+	global_position.x = clampf(global_position.x, _bounds_x.x, _bounds_x.y)
+	global_position.z = clampf(global_position.z, _bounds_z.x, _bounds_z.y)

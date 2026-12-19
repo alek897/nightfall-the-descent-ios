@@ -59,6 +59,7 @@ func _ready() -> void:
 	_setup_jason()
 	_setup_zil_fridge()
 	_setup_wall_tv()
+	_setup_music_speaker()
 	_setup_iphone()
 	GameSettings.set_stage("LivingRoom:_ready_done")
 
@@ -485,3 +486,14 @@ func _setup_iphone() -> void:
 		_phone_3d.rotation_degrees = Vector3(-18.0, 180.0, 0.0)
 		_phone_3d.visible = false
 		jason.add_child(_phone_3d)
+
+func _setup_music_speaker() -> void:
+	var sp := MusicSpeaker.new()
+	sp.name = "LivingRoomSpeaker"
+	sp.position = Vector3(-1.45, -0.12, -3.55)
+	sp.rotation_degrees = Vector3(0.0, 24.0, 0.0)
+	sp.speaker_scale = 0.42
+	sp.start_on = true
+	add_child(sp)
+	if jason != null:
+		sp.set_target_player(jason)

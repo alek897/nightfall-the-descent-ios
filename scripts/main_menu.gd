@@ -183,7 +183,7 @@ func _build_ui() -> void:
 		["ПОЛИГОН NPC", "ЛЮДИ • ДИАЛОГИ И РЕАКЦИИ"],
 		["УПРАВЛЕНИЕ", "СЕНСОР И КАМЕРА"],
 		["НАСТРОЙКИ", "ЗВУК И ГРАФИКА"],
-		["ОБ ИГРЕ", "KINGSTAR GAMES"]
+		["ДОМ SWEET", "НОВЫЙ ИНТЕРЬЕР • HD"]
 	]
 	for i in range(rows.size()):
 		var btn := _create_gta_row(rows[i][0], rows[i][1], i)
@@ -573,11 +573,7 @@ func _on_menu_row_pressed(idx: int) -> void:
 		if sfx_select: sfx_select.play()
 		_set_tab(2, true)
 	elif idx == 5:
-		if sfx_select: sfx_select.play()
-		info_card.pivot_offset = info_card.size * 0.5
-		var tw := create_tween()
-		tw.tween_property(info_card, "scale", Vector2(1.04, 1.04), 0.1)
-		tw.tween_property(info_card, "scale", Vector2(1.0, 1.0), 0.12)
+		_launch_game("res://scenes/SweetHouse.tscn")
 
 func _launch_game(target_scene: String = "res://scenes/LivingRoom.tscn") -> void:
 	GameSettings.next_scene_path = target_scene

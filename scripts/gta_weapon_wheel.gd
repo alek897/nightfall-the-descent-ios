@@ -112,7 +112,7 @@ func _update_hover(delta: Vector2) -> void:
 	if delta.x < 0.0:
 		_hover_id = 0 # Unarmed
 	elif delta.y < 0.0:
-		_hover_id = 1 # SG 553
+		_hover_id = 1 # M4A4
 	else:
 		_hover_id = 2 # Pistol
 	queue_redraw()
@@ -122,7 +122,7 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.0, 0.0, 0.0, 0.48), true)
 	var c := size * 0.5
 
-	# 3 Sectors: Left = Fists (0), Top-Right = SG 553 (1), Bottom-Right = Pistol (2)
+	# 3 Sectors: Left = Fists (0), Top-Right = M4A4 (1), Bottom-Right = Pistol (2)
 	_draw_sector(c, PI * 0.5, PI * 1.5, _hover_id == 0)
 	_draw_sector(c, -PI * 0.5, 0.0, _hover_id == 1)
 	_draw_sector(c, 0.0, PI * 0.5, _hover_id == 2)
@@ -137,13 +137,13 @@ func _draw() -> void:
 
 	var trc := c + Vector2(78, -64)
 	_draw_rifle_icon(trc, _hover_id == 1)
-	draw_string(ThemeDB.fallback_font, trc + Vector2(-34, 30), "SG 553", HORIZONTAL_ALIGNMENT_CENTER, 68, 12, Color.WHITE)
+	draw_string(ThemeDB.fallback_font, trc + Vector2(-34, 30), "M4A4", HORIZONTAL_ALIGNMENT_CENTER, 68, 12, Color.WHITE)
 
 	var brc := c + Vector2(78, 60)
 	_draw_pistol_icon(brc, _hover_id == 2)
 	draw_string(ThemeDB.fallback_font, brc + Vector2(-38, 30), "ПИСТОЛЕТ", HORIZONTAL_ALIGNMENT_CENTER, 76, 12, Color.WHITE)
 
-	var title := "БЛИЖНИЙ БОЙ" if _hover_id == 0 else ("SG 553" if _hover_id == 1 else "ПИСТОЛЕТ")
+	var title := "БЛИЖНИЙ БОЙ" if _hover_id == 0 else ("M4A4" if _hover_id == 1 else "ПИСТОЛЕТ")
 	var sub := "УДАР / КОМБО" if _hover_id == 0 else (("%d / %d" % [ammo_mag, ammo_res]) if _hover_id == 1 else ("%d / %d" % [pistol_mag, pistol_res]))
 	draw_string(ThemeDB.fallback_font, c + Vector2(-48, -4), title, HORIZONTAL_ALIGNMENT_CENTER, 96, 12, Color.WHITE)
 	draw_string(ThemeDB.fallback_font, c + Vector2(-48, 15), sub, HORIZONTAL_ALIGNMENT_CENTER, 96, 11, GTA_BLUE)

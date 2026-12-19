@@ -102,12 +102,13 @@ var _door_pos := Vector3.ZERO
 var _door_label := ""
 var _door_scene := ""
 
-var weapon_id := 0 # 0 = Unarmed, 1 = SG 553, 2 = Pistol
+var weapon_id := 0 # 0 = Unarmed, 1 = M4A4, 2 = Pistol
 var ammo_mag := 30
 var ammo_reserve := 150
 var pistol_mag := 12
 var pistol_reserve := 84
 var is_aiming := false
+var is_first_person := false
 var is_firing := false
 var is_reloading := false
 var _fire_cd := 0.0
@@ -212,19 +213,18 @@ func _attach_sg553() -> void:
 	rifle_attach.bone_name = "ValveBiped.Bip01_R_Forearm_48"
 	skel.add_child(rifle_attach)
 
-	var r_scene: PackedScene = load("res://assets/models/sg553.glb")
+	var r_scene: PackedScene = load("res://assets/models/m4a4.glb")
 	if r_scene:
 		rifle_node = r_scene.instantiate()
-		# In sg553.glb: barrel is at -Z (-4.41), buttstock is at +Z (+4.96).
-		# Rotate 180 deg around grip-up axis so STOCK sits in Jason's shoulder and BARREL points forward!
-		rifle_node.scale = Vector3.ONE * 0.092
+		# Exact scale matched to working SG553 (9.372 * 0.092 = 0.862 -> M4A4 0.896 * 0.962 = 0.862!)
+		rifle_node.scale = Vector3.ONE * 0.962
 		rifle_node.position = Vector3(10.2, 0.0, 0.0)
 		rifle_node.rotation_degrees = Vector3(0.0, -90.0, 90.0)
 		rifle_node.visible = false
 		rifle_attach.add_child(rifle_node)
 
 		muzzle_light = OmniLight3D.new()
-		muzzle_light.position = Vector3(0.0, 1.05, -4.55)
+		muzzle_light.position = Vector3(0.0, 0.24, 0.92)
 		muzzle_light.light_color = Color(1.0, 0.78, 0.32)
 		muzzle_light.light_energy = 4.5
 		muzzle_light.omni_range = 4.5
@@ -234,14 +234,14 @@ func _attach_sg553() -> void:
 
 		muzzle_mesh = MeshInstance3D.new()
 		var sm := SphereMesh.new()
-		sm.radius = 0.45
-		sm.height = 0.9
+		sm.radius = 0.03
+		sm.height = 0.06
 		var mat := StandardMaterial3D.new()
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		mat.albedo_color = Color(1.0, 0.88, 0.45)
 		sm.material = mat
 		muzzle_mesh.mesh = sm
-		muzzle_mesh.position = Vector3(0.0, 1.05, -4.65)
+		muzzle_mesh.position = Vector3(0.0, 0.24, 0.93)
 		muzzle_mesh.visible = false
 		rifle_node.add_child(muzzle_mesh)
 
@@ -425,7 +425,7 @@ func reload_weapon() -> void:
 		return
 	is_reloading = true
 	is_firing = false
-	_reload_timer = 1.15 if weapon_id == 1 else 1.05
+	_reload_timer = 2.00 if weapon_id == 1 else 1.15 if weapon_id == 1 else 1.05
 	if weapon_id == 2 and sfx_pistol_reload:
 		sfx_pistol_reload.play()
 	elif sfx_reload:
@@ -538,6 +538,9 @@ func _fire_rifle() -> void:
 		var muz_pos := active_muz.global_position if active_muz else (global_position + Vector3(0, 1.4, 0))
 		CombatVFX.spawn_muzzle_flash(get_tree().current_scene, muz_pos, ray_dir)
 		CombatVFX.spawn_tracer(get_tree().current_scene, muz_pos, end_pt)
+		if weapon_id == 1 and rifle_node != null:
+			var ej_pos := rifle_node.to_global(Vector3(0.04, 0.24, 0.34))
+			CombatVFX.spawn_shell_casing(get_tree().current_scene, ej_pos, camera.global_transform.basis.x)
 
 func _spawn_impact(pos: Vector3, col: Color) -> void:
 	var m := MeshInstance3D.new()
@@ -1108,10 +1111,10 @@ func _update_gta_camera(delta: float) -> void:
 
 	var aim_cam := is_aiming or is_firing
 	var target_y := 0.98 if is_sitting else (1.16 if is_crouching else (1.64 if aim_cam else 1.62))
-	var desired_len := 1.65 if aim_cam else (1.95 if is_sitting else (2.08 if cur_speed < 0.2 else (2.18 if cur_speed < 2.2 else 2.38)))
+	var desired_len := 0.0 if is_first_person else ((1.40 if weapon_id == 1 else 1.56) if aim_cam else (1.82 if is_sitting else (1.90 if cur_speed < 0.2 else (2.02 if cur_speed < 2.2 else 2.22))))
 	var desired_pivot_x := 0.62 if aim_cam else 0.30
 	var desired_x := 0.52 if aim_cam else 0.36
-	var desired_fov := 45.0 if aim_cam else (57.0 if is_sprinting and cur_speed > 3.5 else 52.0)
+	var desired_fov := (54.0 if aim_cam else 68.0) if is_first_person else ((41.0 if weapon_id == 1 else 44.0) if aim_cam else (53.0 if is_sprinting and cur_speed > 3.5 else 48.0))
 
 	if _intro_timer > 0.0:
 		cam_pivot.position.y = lerp(cam_pivot.position.y, target_y, delta * 3.2)
@@ -1122,7 +1125,7 @@ func _update_gta_camera(delta: float) -> void:
 	cam_pivot.position.x = lerp(cam_pivot.position.x, desired_pivot_x, delta * 10.0)
 	var shake_x := randf_range(-_cam_shake, _cam_shake) if _cam_shake > 0.0 else 0.0
 	var shake_y := randf_range(-_cam_shake, _cam_shake) if _cam_shake > 0.0 else 0.0
-	camera.position.x = lerp(camera.position.x, desired_x, delta * 8.0) + shake_x
+	camera.position.x = lerp(camera.position.x, 0.0 if is_first_person else desired_x, delta * 10.0) + shake_x
 	camera.position.y = shake_y
 	camera.fov = lerp(camera.fov, desired_fov, delta * 8.0)
 
@@ -1345,11 +1348,33 @@ func _animate_jason(delta: float) -> void:
 			_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -1.36), w)
 	else:
 		if is_reloading:
-			var r_dip := sin((_reload_timer / 1.15) * PI)
-			_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.38, -0.68), w)
-			_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -0.98), w)
-			_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.45, -0.40 - 0.65 * r_dip), w)
-			_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -0.70 - 0.55 * r_dip), w)
+			var rp: float = clampf(1.0 - (_reload_timer / (2.00 if weapon_id == 1 else 1.15)), 0.0, 1.0)
+			if rp < 0.38:
+				# Phase 1: mag out & tilt rifle slightly left-up to inspect magwell
+				var p1 := rp / 0.38
+				_set_bone("ValveBiped.Bip01_Spine2_52", Vector3(0.0, 0.08 * p1, 0.06 * p1), w)
+				_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.40, -0.72 - 0.10 * p1), w)
+				_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.12 * p1, -1.02), w)
+				_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.44, -0.82 + 0.48 * p1), w)
+				_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -1.10 + 0.42 * p1), w)
+			elif rp < 0.72:
+				# Phase 2: slam new magazine up into receiver
+				var p2 := (rp - 0.38) / 0.34
+				var slam := sin(p2 * PI)
+				_set_bone("ValveBiped.Bip01_Spine2_52", Vector3(0.0, 0.08, 0.06 - 0.04 * slam), w)
+				_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.38, -0.82 + 0.06 * slam), w)
+				_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.08, -1.02), w)
+				_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.48, -0.34 - 0.62 * p2), w)
+				_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -0.68 - 0.56 * p2), w)
+			else:
+				# Phase 3: rack charging handle / bolt release & settle back to ready
+				var p3 := (rp - 0.72) / 0.28
+				var rack := sin(p3 * PI)
+				_set_bone("ValveBiped.Bip01_Spine2_52", Vector3(0.0, 0.04 * (1.0 - p3), 0.02 * (1.0 - p3)), w)
+				_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.36, -0.84 - 0.10 * rack), w)
+				_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -0.88 + 0.16 * p3), w)
+				_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.52, -0.96 - 0.16 * rack), w)
+				_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -1.12 + 0.42 * p3), w)
 		elif is_aiming or is_firing or _shoot_anim_timer > 0.0:
 			var kick := _recoil_kick * (0.14 if weapon_id == 2 else 0.10)
 			_set_bone_quat("ValveBiped.Bip01_L_Clavicle_27", rest_rot.get("ValveBiped.Bip01_L_Clavicle_27", Quaternion.IDENTITY), w)
@@ -1363,7 +1388,7 @@ func _animate_jason(delta: float) -> void:
 				_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.42, -1.16 - kick * 0.8), w * 1.4)
 				_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -0.34), w * 1.4)
 			else:
-				# Clean straight-forward shouldered SG 553 rifle stance
+				# Clean straight-forward shouldered M4A4 rifle stance
 				_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.34, -0.96 - kick), w * 1.4)
 				_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -0.68 - kick * 0.4), w * 1.4)
 				_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.50, -0.98 - kick * 0.7), w * 1.4)
@@ -1382,3 +1407,8 @@ func _animate_jason(delta: float) -> void:
 				_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -0.78), w)
 				_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.44, -0.66 - bob), w)
 				_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -0.82), w)
+
+func toggle_first_person() -> void:
+	is_first_person = not is_first_person
+	if model_pivot != null:
+		model_pivot.visible = not is_first_person

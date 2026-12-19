@@ -1,5 +1,7 @@
 extends Node
 
+signal money_changed(amount: int)
+
 const SETTINGS_PATH := "user://nyc_settings.cfg"
 
 # Audio
@@ -20,8 +22,14 @@ var invert_y: bool = false
 # Saved custom touch-button positions (key -> Vector2)
 var button_positions: Dictionary = {}
 
-# Scene routing & runtime state
+# Scene routing & runtime state (required by HUD, LivingRoom, Jason, iPhone, Minimap)
 var next_scene_path: String = "res://scenes/LivingRoom.tscn"
+var money: int = 3500
+var game_minutes: float = 1190.0 # 19:50 default evening start
+var collected_pickups: Dictionary = {}
+var pending_crash_report: String = ""
+var _last_stage: String = ""
+
 var char_stats: Dictionary = {
 	"energy": 100.0,
 	"stamina": 100.0,
@@ -34,6 +42,26 @@ func _ready() -> void:
 
 func get_speed_mult() -> float:
 	return 1.0
+
+func set_stage(stage: String) -> void:
+	_last_stage = stage
+
+func clear_crash_report() -> void:
+	pending_crash_report = ""
+
+func add_money(amount: int) -> void:
+	money = maxi(0, money + amount)
+	char_stats["money"] = money
+	emit_signal("money_changed", money)
+
+func advance_time(mins: float) -> void:
+	game_minutes = fposmod(game_minutes + mins, 1440.0)
+
+func get_time_string() -> String:
+	var total: int = int(floor(fposmod(game_minutes, 1440.0)))
+	var h: int = int(total / 60)
+	var m: int = total % 60
+	return "%02d:%02d" % [h, m]
 
 func apply_all() -> void:
 	apply_volume()

@@ -24,7 +24,7 @@ var _fridge_anim: AnimationPlayer = null
 var _fridge_anim_name := ""
 var _fridge_open := false
 var _btn_fridge: Button = null
-const FRIDGE_POS := Vector3(2.15, -0.12, 2.65)
+const FRIDGE_POS := Vector3(2.05, -0.12, -2.55)
 
 # Wall-mounted TV above fireplace (where the ship's wheel image hangs, facing +Z)
 const TV_POS := Vector3(0.12, 1.56, -4.52)
@@ -289,6 +289,7 @@ func _setup_zil_fridge() -> void:
 		return
 	_fridge_root = packed.instantiate()
 	_fridge_root.position = FRIDGE_POS
+	_fridge_root.scale = Vector3.ONE * 0.0125
 	_fridge_root.rotation_degrees.y = -90.0
 	add_child(_fridge_root)
 
@@ -304,9 +305,9 @@ func _setup_zil_fridge() -> void:
 	var bx := BoxShape3D.new()
 	bx.size = Vector3(0.72, 1.65, 0.68)
 	col.shape = bx
-	col.position = Vector3(0.0, 0.82, 0.0)
+	col.position = FRIDGE_POS + Vector3(0.0, 0.82, 0.0)
 	body.add_child(col)
-	_fridge_root.add_child(body)
+	add_child(body)
 
 	if _ui_layer:
 		_btn_fridge = Button.new()

@@ -337,55 +337,153 @@ func _build_controls_page() -> VBoxContainer:
 func _build_settings_page() -> VBoxContainer:
 	var vb := VBoxContainer.new()
 	vb.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	vb.add_theme_constant_override("separation", 10)
+	vb.add_theme_constant_override("separation", 8)
+
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(390, 290)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vb.add_child(scroll)
 
 	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.add_theme_stylebox_override("panel", _make_style(DARK_PANEL, 3, 0, GTA_BLUE))
-	vb.add_child(panel)
+	scroll.add_child(panel)
 
 	var inner := VBoxContainer.new()
-	inner.add_theme_constant_override("separation", 12)
+	inner.add_theme_constant_override("separation", 10)
 	panel.add_child(inner)
 
-	# Volume slider
-	var vol_lbl := Label.new()
-	vol_lbl.text = "ГРОМКОСТЬ ЗВУКА: %d%%" % int(GameSettings.master_volume * 100)
-	vol_lbl.add_theme_font_size_override("font_size", 13)
-	vol_lbl.add_theme_color_override("font_color", WHITE_TEXT)
-	inner.add_child(vol_lbl)
+	var make_hdr := func(txt: String) -> void:
+		var hl := Label.new()
+		hl.text = txt
+		hl.add_theme_font_size_override("font_size", 11)
+		hl.add_theme_color_override("font_color", GTA_BLUE)
+		inner.add_child(hl)
 
-	var vol_sl := HSlider.new()
-	vol_sl.min_value = 0.0
-	vol_sl.max_value = 1.0
-	vol_sl.step = 0.05
-	vol_sl.value = GameSettings.master_volume
-	vol_sl.value_changed.connect(func(v: float):
-		GameSettings.apply_volume(v)
-		vol_lbl.text = "ГРОМКОСТЬ ЗВУКА: %d%%" % int(v * 100)
+	var make_slider := func(title: String, min_v: float, max_v: float, step_v: float, init_v: float, fmt_fn: Callable, on_chg: Callable) -> void:
+		var lbl := Label.new()
+		lbl.text = fmt_fn.call(title, init_v)
+		lbl.add_theme_font_size_override("font_size", 12)
+		lbl.add_theme_color_override("font_color", WHITE_TEXT)
+		inner.add_child(lbl)
+		var sl := HSlider.new()
+		sl.min_value = min_v
+		sl.max_value = max_v
+		sl.step = step_v
+		sl.value = init_v
+		sl.value_changed.connect(func(v: float):
+			on_chg.call(v)
+			lbl.text = fmt_fn.call(title, v)
+		)
+		inner.add_child(sl)
+
+	var fmt_pct: Callable = func(t: String, v: float) -> String: return "%s: %d%%" % [t, int(roundf(v * 100.0))]
+	var fmt_mul: Callable = func(t: String, v: float) -> String: return "%s: %.1fx" % [t, v]
+
+	# --- АУДИО ---
+	make_hdr.call("АУДИО")
+	make_slider.call("ОБЩАЯ ГРОМКОСТЬ", 0.0, 1.0, 0.05, GameSettings.master_volume, fmt_pct, func(v: float):
+		GameSettings.master_volume = v
+		GameSettings.apply_volume()
+		GameSettings.save_settings()
 	)
-	inner.add_child(vol_sl)
+	make_slider.call("ГРОМКОСТЬ ЭФФЕКТОВ", 0.0, 1.0, 0.05, GameSettings.sfx_volume, fmt_pct, func(v: float):
+		GameSettings.sfx_volume = v
+		GameSettings.save_settings()
+	)
+	make_slider.call("ГРОМКОСТЬ ДВИГАТЕЛЯ", 0.0, 1.0, 0.05, GameSettings.engine_volume, fmt_pct, func(v: float):
+		GameSettings.engine_volume = v
+		GameSettings.save_settings()
+	)
 
-	# Camera sensitivity slider
-	var sens_lbl := Label.new()
-	sens_lbl.text = "ЧУВСТВИТЕЛЬНОСТЬ КАМЕРЫ: %.1fx" % GameSettings.cam_sensitivity
-	sens_lbl.add_theme_font_size_override("font_size", 13)
-	sens_lbl.add_theme_color_override("font_color", WHITE_TEXT)
-	inner.add_child(sens_lbl)
+	# --- ГРАФИКА И FPS ---
+	make_hdr.call("ГРАФИКА И FPS")
+	var q_names: Array[String] = ["НИЗКОЕ", "СРЕДНЕЕ", "ВЫСОКОЕ"]
+	var q_btn := Button.new()
+	q_btn.text = "КАЧЕСТВО ГРАФИКИ: " + q_names[clampi(GameSettings.graphics_quality, 0, 2)]
+	q_btn.custom_minimum_size = Vector2(0, 36)
+	q_btn.focus_mode = Control.FOCUS_NONE
+	q_btn.add_theme_stylebox_override("normal", _make_style(DARK_ROW, 0, 3, GTA_BLUE))
+	q_btn.add_theme_color_override("font_color", WHITE_TEXT)
+	q_btn.pressed.connect(func():
+		GameSettings.graphics_quality = (GameSettings.graphics_quality + 1) % 3
+		GameSettings.apply_graphics()
+		GameSettings.save_settings()
+		q_btn.text = "КАЧЕСТВО ГРАФИКИ: " + q_names[GameSettings.graphics_quality]
+		if sfx_select: sfx_select.play()
+	)
+	inner.add_child(q_btn)
 
-	var sens_sl := HSlider.new()
-	sens_sl.min_value = 0.4
-	sens_sl.max_value = 2.0
-	sens_sl.step = 0.1
-	sens_sl.value = GameSettings.cam_sensitivity
-	sens_sl.value_changed.connect(func(v: float):
+	var fps_btn := Button.new()
+	fps_btn.text = "ЛИМИТ FPS: %d" % GameSettings.target_fps
+	fps_btn.custom_minimum_size = Vector2(0, 36)
+	fps_btn.focus_mode = Control.FOCUS_NONE
+	fps_btn.add_theme_stylebox_override("normal", _make_style(DARK_ROW, 0, 3, GTA_BLUE))
+	fps_btn.add_theme_color_override("font_color", WHITE_TEXT)
+	fps_btn.pressed.connect(func():
+		GameSettings.target_fps = 30 if GameSettings.target_fps == 60 else 60
+		GameSettings.apply_graphics()
+		GameSettings.save_settings()
+		fps_btn.text = "ЛИМИТ FPS: %d" % GameSettings.target_fps
+		if sfx_select: sfx_select.play()
+	)
+	inner.add_child(fps_btn)
+
+	var sh_btn := Button.new()
+	sh_btn.text = "ТЕНИ: " + ("ВКЛ" if GameSettings.shadows_enabled else "ВЫКЛ")
+	sh_btn.custom_minimum_size = Vector2(0, 36)
+	sh_btn.focus_mode = Control.FOCUS_NONE
+	sh_btn.add_theme_stylebox_override("normal", _make_style(DARK_ROW, 0, 3, GTA_BLUE))
+	sh_btn.add_theme_color_override("font_color", WHITE_TEXT)
+	sh_btn.pressed.connect(func():
+		GameSettings.shadows_enabled = not GameSettings.shadows_enabled
+		GameSettings.save_settings()
+		sh_btn.text = "ТЕНИ: " + ("ВКЛ" if GameSettings.shadows_enabled else "ВЫКЛ")
+		if sfx_select: sfx_select.play()
+	)
+	inner.add_child(sh_btn)
+
+	# --- УПРАВЛЕНИЕ И ЧУВСТВИТЕЛЬНОСТЬ ---
+	make_hdr.call("УПРАВЛЕНИЕ И ЧУВСТВИТЕЛЬНОСТЬ")
+	make_slider.call("ЧУВСТВИТЕЛЬНОСТЬ КАМЕРЫ", 0.4, 2.0, 0.1, GameSettings.cam_sensitivity, fmt_mul, func(v: float):
 		GameSettings.cam_sensitivity = v
-		sens_lbl.text = "ЧУВСТВИТЕЛЬНОСТЬ КАМЕРЫ: %.1fx" % v
+		GameSettings.save_settings()
 	)
-	inner.add_child(sens_sl)
+	make_slider.call("ЧУВСТВИТЕЛЬНОСТЬ РУЛЯ", 0.5, 1.6, 0.1, GameSettings.steer_sensitivity, fmt_mul, func(v: float):
+		GameSettings.steer_sensitivity = v
+		GameSettings.save_settings()
+	)
+
+	var inv_btn := Button.new()
+	inv_btn.text = "ИНВЕРСИЯ КАМЕРЫ Y: " + ("ВКЛ" if GameSettings.invert_y else "ВЫКЛ")
+	inv_btn.custom_minimum_size = Vector2(0, 36)
+	inv_btn.focus_mode = Control.FOCUS_NONE
+	inv_btn.add_theme_stylebox_override("normal", _make_style(DARK_ROW, 0, 3, GTA_BLUE))
+	inv_btn.add_theme_color_override("font_color", WHITE_TEXT)
+	inv_btn.pressed.connect(func():
+		GameSettings.invert_y = not GameSettings.invert_y
+		GameSettings.save_settings()
+		inv_btn.text = "ИНВЕРСИЯ КАМЕРЫ Y: " + ("ВКЛ" if GameSettings.invert_y else "ВЫКЛ")
+		if sfx_select: sfx_select.play()
+	)
+	inner.add_child(inv_btn)
+
+	var rst_btn := Button.new()
+	rst_btn.text = "СБРОСИТЬ ПОЗИЦИИ КНОПОК"
+	rst_btn.custom_minimum_size = Vector2(0, 36)
+	rst_btn.focus_mode = Control.FOCUS_NONE
+	rst_btn.add_theme_stylebox_override("normal", _make_style(Color(0.32, 0.14, 0.14, 0.92), 0, 3, Color(0.95, 0.35, 0.35)))
+	rst_btn.add_theme_color_override("font_color", WHITE_TEXT)
+	rst_btn.pressed.connect(func():
+		GameSettings.reset_button_positions()
+		rst_btn.text = "КНОПКИ СБРОШЕНЫ!"
+		if sfx_select: sfx_select.play()
+	)
+	inner.add_child(rst_btn)
 
 	var back_btn := Button.new()
 	back_btn.text = "  ← НАЗАД"
-	back_btn.custom_minimum_size = Vector2(200, 46)
+	back_btn.custom_minimum_size = Vector2(200, 42)
 	back_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	back_btn.focus_mode = Control.FOCUS_NONE
 	back_btn.add_theme_stylebox_override("normal", _make_style(DARK_ROW, 0, 4, GTA_BLUE))

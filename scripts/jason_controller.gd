@@ -50,7 +50,8 @@ var muzzle_mesh: MeshInstance3D = null
 var pistol_muzzle_light: OmniLight3D = null
 var pistol_muzzle_mesh: MeshInstance3D = null
 var sfx_shot: AudioStreamPlayer = null
-var sfx_reload: AudioStreamPlayer = null
+var sfx_reload: AudioStreamPlayer
+var sfx_pistol_reload: AudioStreamPlayer = null
 var sfx_whoosh: AudioStreamPlayer = null
 var sfx_hit: AudioStreamPlayer = null
 var sfx_pain: AudioStreamPlayer = null
@@ -146,6 +147,7 @@ func _ready() -> void:
 func _setup_combat_audio() -> void:
 	sfx_shot = _make_sfx("res://assets/audio/rifle_shot.wav", -2.0)
 	sfx_reload = _make_sfx("res://assets/audio/rifle_reload.wav", -3.0)
+	sfx_pistol_reload = _make_sfx("res://assets/audio/pistol_reload.wav", -1.5)
 	sfx_whoosh = _make_sfx("res://assets/audio/punch_whoosh.wav", -4.0)
 	sfx_hit = _make_sfx("res://assets/audio/punch_hit.wav", -2.0)
 	sfx_pain = _make_sfx("res://assets/audio/pain_grunt.wav", -2.0)
@@ -247,9 +249,9 @@ func _attach_sg553() -> void:
 	if p_scene:
 		pistol_node = p_scene.instantiate()
 		# R_Hand bone space is ~cm with jason_root.scale=2.77 -> scale ~45 makes 0.20m pistol ~0.25m in world space!
-		pistol_node.scale = Vector3.ONE * 42.0
-		pistol_node.position = Vector3(10.6, 0.0, 0.0)
-		pistol_node.rotation_degrees = Vector3(0.0, 90.0, -90.0)
+		pistol_node.scale = Vector3.ONE * 38.0
+		pistol_node.position = Vector3(3.8, 1.2, 2.2)
+		pistol_node.rotation_degrees = Vector3(0.0, -90.0, 0.0)
 		pistol_node.visible = false
 		rifle_attach.add_child(pistol_node)
 		pistol_slide = pistol_node.find_child("PistolSlide", true, false)
@@ -424,7 +426,9 @@ func reload_weapon() -> void:
 	is_reloading = true
 	is_firing = false
 	_reload_timer = 1.15 if weapon_id == 1 else 1.05
-	if sfx_reload:
+	if weapon_id == 2 and sfx_pistol_reload:
+		sfx_pistol_reload.play()
+	elif sfx_reload:
 		sfx_reload.play()
 
 func _trigger_punch() -> void:
@@ -956,12 +960,22 @@ func _physics_process(delta: float) -> void:
 				_action_state = ""
 				if col_shape: col_shape.disabled = false
 			else:
-				var to_c := _action_target_pos - global_position
+				# Compute safe steering target AROUND the pickup body so Jason never clips through it
+				var goal: Vector3 = _action_target_pos
+				var local_j: Vector3 = _action_vehicle.to_local(global_position)
+				if local_j.x > -1.35 and local_j.z > -3.15 and local_j.z < 3.45:
+					# On passenger side or inside footprint: route around the front (-Z) or rear (+Z) bumper
+					var detour_z: float = -3.45 if local_j.z < 0.2 else 3.85
+					var detour_x: float = -1.95 if absf(local_j.z - detour_z) < 1.2 else local_j.x
+					goal = _action_vehicle.to_global(Vector3(detour_x, 0.0, detour_z))
+				var to_c: Vector3 = goal - global_position
 				to_c.y = 0.0
-				if to_c.length() > 0.18 and _action_timer < 2.2:
-					var dir := to_c.normalized()
+				var dist_door: float = Vector2(global_position.x - _action_target_pos.x, global_position.z - _action_target_pos.z).length()
+				if dist_door > 0.26 and _action_timer < 4.5:
+					var dir: Vector3 = to_c.normalized() if to_c.length() > 0.01 else Vector3.ZERO
 					global_position += dir * minf(JOG_SPEED * 0.85 * delta, to_c.length())
-					model_pivot.rotation.y = lerp_angle(model_pivot.rotation.y, atan2(-dir.x, -dir.z), delta * 12.0)
+					if dir.length() > 0.01:
+						model_pivot.rotation.y = lerp_angle(model_pivot.rotation.y, atan2(-dir.x, -dir.z), delta * 12.0)
 					cur_speed = WALK_SPEED * 1.35
 				else:
 					_action_state = "open_car_door"
@@ -971,13 +985,27 @@ func _physics_process(delta: float) -> void:
 		elif _action_state == "open_car_door":
 			model_pivot.rotation.y = lerp_angle(model_pivot.rotation.y, _action_target_yaw, delta * 10.0)
 			cur_speed = 0.0
+			var dw_o: float = clampf(delta * 10.0, 0.0, 1.0)
+			_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.15, -1.05), dw_o)
+			_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -0.35), dw_o)
+			_set_bone("ValveBiped.Bip01_Spine_54", Vector3(0.0, 0.0, 0.14), dw_o)
 			if _action_timer >= 0.62:
 				_action_state = "climb_in_car"
 				_action_timer = 0.0
 		elif _action_state == "climb_in_car":
+			var p_t: float = clampf(_action_timer / 0.52, 0.0, 1.0)
 			if is_instance_valid(_action_vehicle):
-				global_position = global_position.lerp(_action_vehicle.global_position, delta * 6.5)
-			if _action_timer >= 0.48:
+				var seat_p: Vector3 = _action_vehicle.get_driver_seat_transform().origin
+				var hop_y: float = sin(p_t * PI) * 0.28
+				var lerp_p: Vector3 = _action_target_pos.lerp(seat_p, p_t)
+				global_position = Vector3(lerp_p.x, lerp_p.y + hop_y, lerp_p.z)
+			var dw_c: float = clampf(delta * 12.0, 0.0, 1.0)
+			_set_bone("ValveBiped.Bip01_Spine_54", Vector3(0.0, 0.0, 0.35), dw_c)
+			_set_bone("ValveBiped.Bip01_R_Thigh_7", Vector3(0.0, 0.0, -1.30), dw_c)
+			_set_bone("ValveBiped.Bip01_L_Thigh_3", Vector3(0.0, 0.0, -0.95), dw_c)
+			_set_bone("ValveBiped.Bip01_R_Calf_6", Vector3(0.0, 0.0, 1.20), dw_c)
+			_set_bone("ValveBiped.Bip01_L_Calf_2", Vector3(0.0, 0.0, 0.90), dw_c)
+			if _action_timer >= 0.52:
 				_finish_enter_vehicle(_action_vehicle)
 				return
 		_update_gta_camera(delta)
@@ -1328,10 +1356,10 @@ func _animate_jason(delta: float) -> void:
 			_set_bone_quat("ValveBiped.Bip01_L_Clavicle_27", rest_rot.get("ValveBiped.Bip01_L_Clavicle_27", Quaternion.IDENTITY), w)
 			_set_bone_quat("ValveBiped.Bip01_R_Clavicle_50", rest_rot.get("ValveBiped.Bip01_R_Clavicle_50", Quaternion.IDENTITY), w)
 			if weapon_id == 2:
-				_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.25, -0.52 + bob), w)
-				_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -0.45), w)
-				_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.30, -0.35 - bob), w)
-				_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -0.40), w)
+				_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.18, -0.18, -0.78 + bob), w * 1.25)
+				_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.12, -0.62), w * 1.25)
+				_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(-0.22, 0.18, -0.18 - bob * 0.5), w * 1.15)
+				_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -0.26), w * 1.15)
 			else:
 				_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.42, -0.50 + bob), w)
 				_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -0.78), w)

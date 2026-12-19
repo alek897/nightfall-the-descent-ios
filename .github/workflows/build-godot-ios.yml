@@ -33,8 +33,13 @@ jobs:
           KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
           KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
 
-          printf '%s' "$P12_BASE64" \vert{} base64 --decode > "$CERT"
-          printf '%s' "$PROFILE_BASE64" \vert{} base64 --decode > "$PROFILE"
+          printf '%s' "$P12_BASE64" \vert{} sed 's/^data:[^,]*,//' \vert{} tr -d '[:space:]' \vert{} base64 --decode > "$CERT"
+          printf '%s' "$PROFILE_BASE64" \vert{} sed 's/^data:[^,]*,//' \vert{} tr -d '[:space:]' \vert{} base64 --decode > "$PROFILE"
+          echo "CERT size: $(wc -c < "$CERT") bytes"
+          echo "PROFILE size: $(wc -c < "$PROFILE") bytes"
+          test -s "$CERT"
+          test -s "$PROFILE"
+
           security cms -D -i "$PROFILE" > "$PROFILE_PLIST"
 
           TEAM_ID=$(/usr/libexec/PlistBuddy -c "Print :TeamIdentifier:0" "$PROFILE_PLIST")
@@ -73,82 +78,3 @@ jobs:
           cfg = re.sub(r'application/app_store_team_id="[^"]*"', f'application/app_store_team_id="{team_id}"', cfg)
           cfg = re.sub(r'application/provisioning_profile_uuid_release="[^"]*"', f'application/provisioning_profile_uuid_release="{profile_uuid}"', cfg)
           with open("export_presets.cfg", "w", encoding="utf-8") as f:
-              f.write(cfg)
-          PYEOF
-
-      - name: Import Godot assets (headless)
-        run: |
-          set -euo pipefail
-          godot --headless --import || true
-
-      - name: Export iOS Xcode project
-        run: |
-          set -euo pipefail
-          mkdir -p build/ios
-          godot --headless --export-release "iOS" build/ios/Nightfall.xcodeproj
-          test -d build/ios/Nightfall.xcodeproj
-
-      - name: Lock Info.plist to Landscape Only
-        run: |
-          set -euo pipefail
-          PLIST="build/ios/Nightfall/Nightfall-Info.plist"
-          if [ ! -f "$PLIST" ]; then
-            PLIST=$(find build/ios -name "*-Info.plist" | head -n 1)
-          fi
-          /usr/libexec/PlistBuddy -c "Delete :UISupportedInterfaceOrientations" "$PLIST" 2>/dev/null || true
-          /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations array" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations:0 string UIInterfaceOrientationLandscapeLeft" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations:1 string UIInterfaceOrientationLandscapeRight" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Delete :UIRequiresFullScreen" "$PLIST" 2>/dev/null || true
-          /usr/libexec/PlistBuddy -c "Add :UIRequiresFullScreen bool true" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Delete :CFBundleDisplayName" "$PLIST" 2>/dev/null || true
-          /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string NYC" "$PLIST"
-
-      - name: Remove Godot Launch Screen Logo
-        run: |
-          set -euo pipefail
-          python3 - << 'PYEOF'
-          import os, glob, re, struct, zlib
-
-          def make_black_png(path, w=64, h=64):
-              raw = b"".join(b"\x00" + b"\x00\x00\x00\xff" * w for _ in range(h))
-              def chunk(tag, data):
-                  return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
-              ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
-              png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
-              with open(path, "wb") as f:
-                  f.write(png)
-
-          for p in glob.glob("build/ios/**/*.png", recursive=True):
-              bn = os.path.basename(p).lower()
-              if any(k in bn for k in ("launch", "splash", "boot")):
-                  make_black_png(p)
-                  print("Replaced splash PNG with black:", p)
-
-          for sb in glob.glob("build/ios/**/*.storyboard", recursive=True):
-              with open(sb, "r", encoding="utf-8", errors="ignore") as f:
-                  txt = f.read()
-              txt2 = re.sub(r"<imageView\b[^>]*>.*?</imageView>", "", txt, flags=re.DOTALL)
-              txt2 = re.sub(r"<imageView\b[^>]*/>", "", txt2)
-              txt2 = re.sub(
-                  r"<color\s+key=\"backgroundColor\"[^>]*/>",
-                  '<color key="backgroundColor" white="0.0" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>',
-                  txt2,
-              )
-              with open(sb, "w", encoding="utf-8") as f:
-                  f.write(txt2)
-              print("Cleaned storyboard:", sb)
-          PYEOF
-
-      - name: Configure Xcode signing & Archive
-        run: |
-          set -euo pipefail
-          xcodebuild \
-            -project build/ios/Nightfall.xcodeproj \
-            -scheme Nightfall \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -archivePath "$RUNNER_TEMP/Nightfall.xcarchive" \
-            PRODUCT_BUNDLE_IDENTIFIER="app.blackberry9622.topaz6758" \
-            CODE_SIGN_STYLE

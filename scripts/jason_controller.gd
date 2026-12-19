@@ -137,9 +137,9 @@ func _ready() -> void:
 	if spring_arm:
 		spring_arm.collision_mask = 1
 		spring_arm.add_excluded_object(get_rid())
-		spring_arm.spring_length = 2.55
+		spring_arm.spring_length = 2.15
 	if cam_pivot:
-		cam_pivot.position.y = 1.58
+		cam_pivot.position.y = 1.62
 	_setup_combat_audio()
 	_load_jason()
 	emit_signal("ammo_updated", ammo_mag, ammo_reserve, weapon_id)
@@ -982,30 +982,46 @@ func _physics_process(delta: float) -> void:
 					_action_timer = 0.0
 					cur_speed = 0.0
 					_action_vehicle.set_door_open(true)
+					if _action_vehicle.has_method("begin_boarding_camera"):
+						_action_vehicle.begin_boarding_camera()
 		elif _action_state == "open_car_door":
-			model_pivot.rotation.y = lerp_angle(model_pivot.rotation.y, _action_target_yaw, delta * 10.0)
+			# Reference 00:19: left hand pulls handle open while torso leans back slightly
+			model_pivot.rotation.y = lerp_angle(model_pivot.rotation.y, _action_target_yaw, delta * 12.0)
 			cur_speed = 0.0
-			var dw_o: float = clampf(delta * 10.0, 0.0, 1.0)
-			_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.15, -1.05), dw_o)
-			_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -0.35), dw_o)
-			_set_bone("ValveBiped.Bip01_Spine_54", Vector3(0.0, 0.0, 0.14), dw_o)
-			if _action_timer >= 0.62:
+			var dw_o: float = clampf(delta * 12.0, 0.0, 1.0)
+			var pull_p: float = clampf(_action_timer / 0.68, 0.0, 1.0)
+			_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.25 - pull_p * 0.45, -1.08), dw_o)
+			_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -0.22 - pull_p * 0.52), dw_o)
+			_set_bone("ValveBiped.Bip01_Spine_54", Vector3(0.0, -0.12 * pull_p, -0.06 * pull_p), dw_o)
+			_set_bone("ValveBiped.Bip01_Head1_29", Vector3(-0.14, 0.0, 0.08), dw_o)
+			if _action_timer >= 0.68:
 				_action_state = "climb_in_car"
 				_action_timer = 0.0
 		elif _action_state == "climb_in_car":
-			var p_t: float = clampf(_action_timer / 0.52, 0.0, 1.0)
+			# Reference 00:20-00:21: duck head under roof, step right leg in, slide onto seat, pull door shut
+			var p_t: float = clampf(_action_timer / 0.62, 0.0, 1.0)
+			var ease_t: float = p_t * p_t * (3.0 - 2.0 * p_t)
 			if is_instance_valid(_action_vehicle):
 				var seat_p: Vector3 = _action_vehicle.get_driver_seat_transform().origin
-				var hop_y: float = sin(p_t * PI) * 0.28
-				var lerp_p: Vector3 = _action_target_pos.lerp(seat_p, p_t)
+				var hop_y: float = sin(p_t * PI) * 0.14
+				var lerp_p: Vector3 = _action_target_pos.lerp(seat_p, ease_t)
 				global_position = Vector3(lerp_p.x, lerp_p.y + hop_y, lerp_p.z)
-			var dw_c: float = clampf(delta * 12.0, 0.0, 1.0)
-			_set_bone("ValveBiped.Bip01_Spine_54", Vector3(0.0, 0.0, 0.35), dw_c)
-			_set_bone("ValveBiped.Bip01_R_Thigh_7", Vector3(0.0, 0.0, -1.30), dw_c)
-			_set_bone("ValveBiped.Bip01_L_Thigh_3", Vector3(0.0, 0.0, -0.95), dw_c)
-			_set_bone("ValveBiped.Bip01_R_Calf_6", Vector3(0.0, 0.0, 1.20), dw_c)
-			_set_bone("ValveBiped.Bip01_L_Calf_2", Vector3(0.0, 0.0, 0.90), dw_c)
-			if _action_timer >= 0.52:
+				# Rotate smoothly from facing door -> facing windshield (-Z)
+				var sit_yaw: float = _action_vehicle.rotation.y
+				model_pivot.rotation.y = lerp_angle(_action_target_yaw, sit_yaw, ease_t)
+			var dw_c: float = clampf(delta * 13.0, 0.0, 1.0)
+			var duck: float = sin(p_t * PI) * 0.48
+			_set_bone("ValveBiped.Bip01_Spine_54", Vector3(0.0, 0.0, duck), dw_c)
+			_set_bone("ValveBiped.Bip01_Head1_29", Vector3(0.0, 0.0, duck * 0.45), dw_c)
+			_set_bone("ValveBiped.Bip01_R_Thigh_7", Vector3(0.0, 0.0, -1.42), dw_c)
+			_set_bone("ValveBiped.Bip01_L_Thigh_3", Vector3(0.0, 0.0, -0.55 - ease_t * 0.85), dw_c)
+			_set_bone("ValveBiped.Bip01_R_Calf_6", Vector3(0.0, 0.0, 1.32), dw_c)
+			_set_bone("ValveBiped.Bip01_L_Calf_2", Vector3(0.0, 0.0, 0.65 + ease_t * 0.65), dw_c)
+			# Reach left arm back to close door near end of slide-in
+			if p_t > 0.55:
+				_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.55, -0.82), dw_c)
+				_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -0.45), dw_c)
+			if _action_timer >= 0.62:
 				_finish_enter_vehicle(_action_vehicle)
 				return
 		_update_gta_camera(delta)
@@ -1090,11 +1106,11 @@ func _update_gta_camera(delta: float) -> void:
 	cam_pivot.rotation = Vector3(pitch, yaw, 0.0)
 
 	var aim_cam := is_aiming or is_firing
-	var target_y := 0.98 if is_sitting else (1.16 if is_crouching else (1.62 if aim_cam else 1.58))
-	var desired_len := 1.75 if aim_cam else (2.05 if is_sitting else (2.45 if cur_speed < 0.2 else (2.65 if cur_speed < 2.2 else 2.85)))
-	var desired_pivot_x := 0.62 if aim_cam else 0.14
-	var desired_x := 0.52 if aim_cam else 0.24
-	var desired_fov := 46.0 if aim_cam else (63.0 if is_sprinting and cur_speed > 3.5 else 58.0)
+	var target_y := 0.98 if is_sitting else (1.16 if is_crouching else (1.64 if aim_cam else 1.62))
+	var desired_len := 1.65 if aim_cam else (1.95 if is_sitting else (2.08 if cur_speed < 0.2 else (2.18 if cur_speed < 2.2 else 2.38)))
+	var desired_pivot_x := 0.62 if aim_cam else 0.30
+	var desired_x := 0.52 if aim_cam else 0.36
+	var desired_fov := 45.0 if aim_cam else (57.0 if is_sprinting and cur_speed > 3.5 else 52.0)
 
 	if _intro_timer > 0.0:
 		cam_pivot.position.y = lerp(cam_pivot.position.y, target_y, delta * 3.2)

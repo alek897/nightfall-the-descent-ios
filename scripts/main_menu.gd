@@ -36,10 +36,14 @@ func _ready() -> void:
 	GameSettings.apply_volume(GameSettings.master_volume)
 
 	if ambient_player:
+		if ambient_player.stream is AudioStreamMP3:
+			(ambient_player.stream as AudioStreamMP3).loop = true
 		ambient_player.finished.connect(func():
 			if not _launching and is_inside_tree():
 				ambient_player.play()
 		)
+		if not ambient_player.playing:
+			ambient_player.play()
 
 	_setup_scrim()
 	_build_ui()
@@ -175,8 +179,8 @@ func _build_ui() -> void:
 
 	var rows := [
 		["ИГРАТЬ", "ВХОД В АПАРТАМЕНТЫ"],
-		["ПОЛИГОН", "FORD F-150 RAPTOR • ТЕСТЫ"],
-		["ПРОЛОГ: БАНК", "МИССИЯ #1 • GTA 5"],
+		["АВТО-ПОЛИГОН", "FORD F-150 RAPTOR • ТЕСТЫ"],
+		["ПОЛИГОН NPC", "ЛЮДИ • ДИАЛОГИ И РЕАКЦИИ"],
 		["УПРАВЛЕНИЕ", "СЕНСОР И КАМЕРА"],
 		["НАСТРОЙКИ", "ЗВУК И ГРАФИКА"],
 		["ОБ ИГРЕ", "KINGSTAR GAMES"]
@@ -561,7 +565,7 @@ func _on_menu_row_pressed(idx: int) -> void:
 	elif idx == 1:
 		_launch_game("res://scenes/TestPolygon.tscn")
 	elif idx == 2:
-		_launch_game("res://scenes/LivingRoom.tscn")
+		_launch_game("res://scenes/NpcPolygon.tscn")
 	elif idx == 3:
 		if sfx_select: sfx_select.play()
 		_set_tab(1, true)

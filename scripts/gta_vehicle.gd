@@ -44,7 +44,9 @@ var _first_person: bool = false
 var _speed: float = 0.0
 var _steer_angle: float = 0.0
 var _cam_yaw: float = 0.0
-var _cam_pitch: float = -0.18
+var _cam_pitch: float = -0.15
+var _boarding_cam: bool = false
+var _chase_settle_timer: float = 0.0
 var _cam_idle_timer: float = 0.0
 var _rpm_norm: float = 0.0
 
@@ -243,17 +245,17 @@ func _wrap_wheel_node(wheel: Node3D, is_front: bool) -> void:
 func _setup_cameras() -> void:
 	chase_pivot = Node3D.new()
 	chase_pivot.name = "ChasePivot"
-	chase_pivot.position = Vector3(0.0, 2.05, 0.25)
+	chase_pivot.position = Vector3(0.0, 2.12, 0.35)
 	add_child(chase_pivot)
 
 	spring_arm = SpringArm3D.new()
-	spring_arm.spring_length = 8.4
+	spring_arm.spring_length = 6.8
 	spring_arm.collision_mask = 1
 	spring_arm.rotation = Vector3(_cam_pitch, 0.0, 0.0)
 	chase_pivot.add_child(spring_arm)
 
 	chase_camera = Camera3D.new()
-	chase_camera.fov = 66.0
+	chase_camera.fov = 58.0
 	chase_camera.near = 0.2
 	chase_camera.far = 360.0
 	chase_camera.current = false
@@ -398,8 +400,29 @@ func toggle_camera_mode() -> void:
 func is_first_person() -> bool:
 	return _first_person
 
+func begin_boarding_camera() -> void:
+	# Match reference video (00:19-00:21): sweep camera to 3/4 rear-left driver-door view
+	_boarding_cam = true
+	_first_person = false
+	_cam_yaw = -0.82
+	_cam_pitch = -0.24
+	_cam_idle_timer = 0.0
+	if spring_arm != null:
+		spring_arm.spring_length = 5.4
+		spring_arm.rotation = Vector3(_cam_pitch, _cam_yaw, 0.0)
+	if chase_camera != null:
+		chase_camera.current = true
+	if fp_camera != null:
+		fp_camera.current = false
+
 func set_driver(driver: Node) -> void:
+	var was_boarding: bool = _boarding_cam
+	_boarding_cam = false
 	_driver = driver
+	if _driver != null and was_boarding:
+		# Start smooth cinematic whip behind tailgate over ~0.9s (reference 00:21-00:23)
+		_chase_settle_timer = 0.95
+		_cam_idle_timer = 2.0
 	_sync_active_camera()
 	if engine_player != null and engine_player.stream != null:
 		if _driver != null:
@@ -647,12 +670,25 @@ func _physics_process(delta: float) -> void:
 		if not engine_player.playing:
 			engine_player.play()
 
-	if _driver != null:
+	if _boarding_cam and spring_arm != null:
+		# Hold crisp 3/4 side view showing open door & Jason climbing into driver seat
+		_cam_yaw = lerp_angle(_cam_yaw, -0.78, clampf(delta * 5.0, 0.0, 1.0))
+		_cam_pitch = lerpf(_cam_pitch, -0.25, clampf(delta * 5.0, 0.0, 1.0))
+		spring_arm.spring_length = lerpf(spring_arm.spring_length, 5.2, clampf(delta * 4.5, 0.0, 1.0))
+		spring_arm.rotation = Vector3(_cam_pitch, _cam_yaw, 0.0)
+	elif _driver != null:
 		_cam_idle_timer += delta
+		if _chase_settle_timer > 0.0:
+			_chase_settle_timer = maxf(0.0, _chase_settle_timer - delta)
 		if _first_person and fp_camera != null:
 			fp_camera.rotation = Vector3(_cam_pitch, clampf(_cam_yaw, -1.1, 1.1), 0.0)
 		elif spring_arm != null:
-			if _cam_idle_timer > 1.2 and absf(_speed) > 1.5:
+			if _chase_settle_timer > 0.0:
+				# Smooth whip from 3/4 side view to behind tailgate (00:21-00:23)
+				_cam_yaw = lerp_angle(_cam_yaw, 0.0, clampf(delta * 4.2, 0.0, 1.0))
+				_cam_pitch = lerpf(_cam_pitch, -0.15, clampf(delta * 4.0, 0.0, 1.0))
+				spring_arm.spring_length = lerpf(spring_arm.spring_length, 6.8, clampf(delta * 3.8, 0.0, 1.0))
+			elif _cam_idle_timer > 1.2 and absf(_speed) > 1.5:
 				_cam_yaw = lerp_angle(_cam_yaw, 0.0, clampf(delta * 2.8, 0.0, 1.0))
-				_cam_pitch = lerpf(_cam_pitch, -0.18, clampf(delta * 2.2, 0.0, 1.0))
+				_cam_pitch = lerpf(_cam_pitch, -0.15, clampf(delta * 2.2, 0.0, 1.0))
 			spring_arm.rotation = Vector3(_cam_pitch, _cam_yaw, 0.0)

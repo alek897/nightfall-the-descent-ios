@@ -139,7 +139,7 @@ func _style_sprint_btn() -> void:
 		return
 	btn_sprint.focus_mode = Control.FOCUS_NONE
 	btn_sprint.text = "БЕГ"
-	btn_sprint.offset_left = -280.0
+	btn_sprint.offset_left = -278.0
 	btn_sprint.offset_top = -90.0
 	btn_sprint.offset_right = -212.0
 	btn_sprint.offset_bottom = -24.0
@@ -148,67 +148,160 @@ func _style_sprint_btn() -> void:
 	_attach_icon(btn_sprint, "sprint")
 
 func _apply_btn_active(btn: Button, active: bool, accent: Color = GTA_BLUE) -> void:
-	var bg := Color(accent.r, accent.g, accent.b, 0.32) if active else Color(0.0, 0.0, 0.0, 0.24)
-	var bd := Color(1.0, 1.0, 1.0, 0.95) if active else Color(0.05, 0.05, 0.08, 0.85)
-	var st := _make_gta_btn_style(bg, bd, 46)
+	var bg := Color(accent.r, accent.g, accent.b, 0.38) if active else Color(0.04, 0.05, 0.08, 0.56)
+	var bd := Color(1.0, 1.0, 1.0, 1.0) if active else Color(0.95, 0.96, 1.0, 0.88)
+	var st := _make_gta_btn_style(bg, bd, 48)
 	btn.add_theme_stylebox_override("normal", st)
 	btn.add_theme_stylebox_override("hover", st)
-	btn.add_theme_stylebox_override("pressed", _make_gta_btn_style(Color(1, 1, 1, 0.35), Color.WHITE, 46))
-	btn.add_theme_color_override("font_color", Color(0.98, 0.99, 1.0, 0.96))
+	btn.add_theme_stylebox_override("pressed", _make_gta_btn_style(Color(1, 1, 1, 0.36), Color.WHITE, 48))
+	btn.add_theme_color_override("font_color", Color(0.98, 0.99, 1.0, 0.98))
 	btn.add_theme_color_override("font_hover_color", Color(1, 1, 1, 1))
 	btn.add_theme_color_override("font_pressed_color", Color(1, 1, 1, 1))
 
 var _attack_wid := 0
 func _attach_icon(btn: Button, kind: String) -> void:
-	if btn == null: return
+	if btn == null:
+		return
 	var ic := Control.new()
 	ic.set_anchors_preset(Control.PRESET_FULL_RECT)
 	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ic.draw.connect(func():
 		var c := ic.size * 0.5
-		var r := minf(ic.size.x, ic.size.y) * 0.28
-		var w := Color(1.0, 1.0, 1.0, 0.94)
+		var r := minf(ic.size.x, ic.size.y) * 0.30
+		var w := Color(1.0, 1.0, 1.0, 0.98)
+		var dark := Color(0.05, 0.06, 0.09, 0.92)
 		if kind == "attack":
 			if _attack_wid == 1 or _attack_wid == 2:
-				# Bullet icon (like GTA Mobile)
-				ic.draw_line(c + Vector2(-r*0.7, r*0.7), c + Vector2(r*0.45, -r*0.45), w, 6.0)
-				ic.draw_circle(c + Vector2(r*0.52, -r*0.52), 3.6, w)
-				ic.draw_line(c + Vector2(-r*0.9, r*0.9), c + Vector2(-r*0.45, r*0.95), w, 2.0)
-				ic.draw_line(c + Vector2(-r*0.95, r*0.45), c + Vector2(-r*0.9, r*0.9), w, 2.0)
+				# GTA VI angled bullet silhouette (bottom-left base to top-right tip)
+				var dir := Vector2(0.7071, -0.7071)
+				var perp := Vector2(-0.7071, -0.7071)
+				var base_c := c - dir * (r * 0.92)
+				var hw: float = r * 0.31
+				# Casing rim
+				var rim := PackedVector2Array([
+					base_c + perp * (hw * 1.02),
+					base_c - perp * (hw * 1.02),
+					base_c + dir * (r * 0.16) - perp * (hw * 1.02),
+					base_c + dir * (r * 0.16) + perp * (hw * 1.02),
+				])
+				ic.draw_colored_polygon(rim, w)
+				# Main body + tapered ogive tip
+				var body_s := base_c + dir * (r * 0.28)
+				var shoulder := c + dir * (r * 0.36)
+				var tip := c + dir * (r * 1.08)
+				var bullet_poly := PackedVector2Array([
+					body_s + perp * hw,
+					body_s - perp * hw,
+					shoulder - perp * hw,
+					shoulder + dir * (r * 0.32) - perp * (hw * 0.68),
+					tip,
+					shoulder + dir * (r * 0.32) + perp * (hw * 0.68),
+					shoulder + perp * hw,
+				])
+				ic.draw_colored_polygon(bullet_poly, w)
+				# Dark extractor groove separating rim & casing
+				var g0 := base_c + dir * (r * 0.22) + perp * (hw * 0.90)
+				var g1 := base_c + dir * (r * 0.22) - perp * (hw * 0.90)
+				ic.draw_line(g0, g1, dark, 2.2)
 			else:
-				# Fist / Punch icon
-				ic.draw_rect(Rect2(c - Vector2(r*0.65, r*0.45), Vector2(r*1.3, r*1.0)), w, true)
-				ic.draw_rect(Rect2(c - Vector2(r*0.65, r*0.72), Vector2(r*0.30, r*0.30)), w, true)
-				ic.draw_rect(Rect2(c - Vector2(r*0.28, r*0.72), Vector2(r*0.30, r*0.30)), w, true)
-				ic.draw_rect(Rect2(c + Vector2(r*0.09, r*0.72)*Vector2(1,-1), Vector2(r*0.30, r*0.30)), w, true)
+				# GTA VI bold closed fist silhouette
+				var palm := PackedVector2Array([
+					c + Vector2(-r * 0.72, -r * 0.16),
+					c + Vector2(-r * 0.62, -r * 0.56),
+					c + Vector2(r * 0.60, -r * 0.62),
+					c + Vector2(r * 0.80, -r * 0.24),
+					c + Vector2(r * 0.72, r * 0.42),
+					c + Vector2(r * 0.28, r * 0.76),
+					c + Vector2(-r * 0.42, r * 0.74),
+					c + Vector2(-r * 0.76, r * 0.34),
+				])
+				ic.draw_colored_polygon(palm, w)
+				# 4 curled finger creases across top
+				ic.draw_line(c + Vector2(-r * 0.42, -r * 0.56), c + Vector2(-r * 0.34, -r * 0.06), dark, 2.1)
+				ic.draw_line(c + Vector2(-r * 0.04, -r * 0.59), c + Vector2(r * 0.00, -r * 0.06), dark, 2.1)
+				ic.draw_line(c + Vector2(r * 0.32, -r * 0.60), c + Vector2(r * 0.34, -r * 0.08), dark, 2.1)
+				# Folded thumb crease across lower-middle
+				ic.draw_line(c + Vector2(-r * 0.66, r * 0.12), c + Vector2(r * 0.16, r * 0.04), dark, 2.4)
+				ic.draw_line(c + Vector2(r * 0.16, r * 0.04), c + Vector2(r * 0.28, r * 0.34), dark, 2.2)
+				ic.draw_line(c + Vector2(-r * 0.52, r * 0.42), c + Vector2(r * 0.22, r * 0.34), dark, 1.9)
 		elif kind == "aim":
-			ic.draw_arc(c, r*0.78, 0.0, TAU, 24, w, 2.4)
-			ic.draw_line(c + Vector2(-r*1.15, 0), c + Vector2(-r*0.4, 0), w, 2.4)
-			ic.draw_line(c + Vector2(r*0.4, 0), c + Vector2(r*1.15, 0), w, 2.4)
-			ic.draw_line(c + Vector2(0, -r*1.15), c + Vector2(0, -r*0.4), w, 2.4)
-			ic.draw_line(c + Vector2(0, r*0.4), c + Vector2(0, r*1.15), w, 2.4)
-			ic.draw_circle(c, 2.5, w)
+			# GTA VI 4-point crosshair ring with bold inward notches
+			var rr: float = r * 0.88
+			ic.draw_arc(c, rr, 0.0, TAU, 32, w, 3.2)
+			# 4 cardinal inward wedges
+			var top_tri := PackedVector2Array([c + Vector2(-r*0.24, -rr-r*0.18), c + Vector2(r*0.24, -rr-r*0.18), c + Vector2(0, -r*0.24)])
+			var bot_tri := PackedVector2Array([c + Vector2(-r*0.24, rr+r*0.18), c + Vector2(r*0.24, rr+r*0.18), c + Vector2(0, r*0.24)])
+			var lft_tri := PackedVector2Array([c + Vector2(-rr-r*0.18, -r*0.24), c + Vector2(-rr-r*0.18, r*0.24), c + Vector2(-r*0.24, 0)])
+			var rgt_tri := PackedVector2Array([c + Vector2(rr+r*0.18, -r*0.24), c + Vector2(rr+r*0.18, r*0.24), c + Vector2(r*0.24, 0)])
+			ic.draw_colored_polygon(top_tri, w)
+			ic.draw_colored_polygon(bot_tri, w)
+			ic.draw_colored_polygon(lft_tri, w)
+			ic.draw_colored_polygon(rgt_tri, w)
+			ic.draw_circle(c, r * 0.14, dark)
 		elif kind == "reload":
-			ic.draw_arc(c, r*0.78, 0.4, TAU - 0.5, 24, w, 2.8)
-			ic.draw_line(c + Vector2(r*0.55, -r*0.65), c + Vector2(r*0.95, -r*0.20), w, 2.6)
-			ic.draw_line(c + Vector2(r*0.55, -r*0.65), c + Vector2(r*0.18, -r*0.35), w, 2.6)
-		elif kind == "jump":
-			ic.draw_line(c + Vector2(-r*0.75, r*0.25), c + Vector2(0, -r*0.55), w, 3.2)
-			ic.draw_line(c + Vector2(0, -r*0.55), c + Vector2(r*0.75, r*0.25), w, 3.2)
-			ic.draw_line(c + Vector2(-r*0.55, r*0.72), c + Vector2(0, r*0.15), w, 2.4)
-			ic.draw_line(c + Vector2(0, r*0.15), c + Vector2(r*0.55, r*0.72), w, 2.4)
-		elif kind == "crouch":
-			ic.draw_line(c + Vector2(-r*0.75, -r*0.25), c + Vector2(0, r*0.55), w, 3.2)
-			ic.draw_line(c + Vector2(0, r*0.55), c + Vector2(r*0.75, -r*0.25), w, 3.2)
+			# GTA VI 3 vertical bullets inside a crisp ring
+			ic.draw_arc(c, r * 1.12, 0.0, TAU, 32, w, 2.2)
+			for dx_f in [-0.46, 0.0, 0.46]:
+				var bx: float = c.x + r * dx_f
+				var bw: float = r * 0.14
+				var b_poly := PackedVector2Array([
+					Vector2(bx - bw, c.y + r * 0.56),
+					Vector2(bx + bw, c.y + r * 0.56),
+					Vector2(bx + bw, c.y - r * 0.22),
+					Vector2(bx + bw * 0.65, c.y - r * 0.46),
+					Vector2(bx, c.y - r * 0.64),
+					Vector2(bx - bw * 0.65, c.y - r * 0.46),
+					Vector2(bx - bw, c.y - r * 0.22),
+				])
+				ic.draw_colored_polygon(b_poly, w)
+				ic.draw_line(Vector2(bx - bw * 1.05, c.y + r * 0.36), Vector2(bx + bw * 1.05, c.y + r * 0.36), dark, 1.5)
 		elif kind == "sprint":
-			ic.draw_line(c + Vector2(-r*0.55, -r*0.7), c + Vector2(r*0.15, -r*0.7), w, 2.8)
-			ic.draw_line(c + Vector2(r*0.15, -r*0.7), c + Vector2(-r*0.15, 0.0), w, 2.8)
-			ic.draw_line(c + Vector2(-r*0.15, 0.0), c + Vector2(r*0.55, 0.0), w, 2.8)
-			ic.draw_line(c + Vector2(r*0.55, 0.0), c + Vector2(-r*0.25, r*0.8), w, 2.8)
+			# GTA VI solid bold white lightning bolt
+			var bolt := PackedVector2Array([
+				c + Vector2(r * 0.18, -r * 0.96),
+				c + Vector2(-r * 0.56, r * 0.06),
+				c + Vector2(r * 0.02, r * 0.06),
+				c + Vector2(-r * 0.24, r * 0.98),
+				c + Vector2(r * 0.58, -r * 0.12),
+				c + Vector2(-r * 0.02, -r * 0.12),
+			])
+			ic.draw_colored_polygon(bolt, w)
+		elif kind == "jump":
+			# GTA VI tilted sneaker with upward motion lines
+			var shoe := PackedVector2Array([
+				c + Vector2(-r * 0.52, r * 0.18),
+				c + Vector2(-r * 0.20, -r * 0.30),
+				c + Vector2(r * 0.12, -r * 0.24),
+				c + Vector2(r * 0.42, -r * 0.68),
+				c + Vector2(r * 0.72, -r * 0.46),
+				c + Vector2(r * 0.40, r * 0.12),
+				c + Vector2(-r * 0.12, r * 0.54),
+				c + Vector2(-r * 0.46, r * 0.42),
+			])
+			ic.draw_colored_polygon(shoe, w)
+			# Sole separator line
+			ic.draw_line(c + Vector2(-r * 0.40, r * 0.32), c + Vector2(r * 0.56, -r * 0.42), dark, 2.0)
+			# Motion lines below sneaker
+			ic.draw_line(c + Vector2(-r * 0.76, r * 0.56), c + Vector2(-r * 0.50, r * 0.80), w, 2.2)
+			ic.draw_line(c + Vector2(-r * 0.36, r * 0.70), c + Vector2(-r * 0.12, r * 0.94), w, 2.2)
+			ic.draw_line(c + Vector2(r * 0.06, r * 0.58), c + Vector2(r * 0.28, r * 0.80), w, 2.2)
+		elif kind == "crouch":
+			# GTA VI walking/crouching person silhouette
+			ic.draw_circle(c + Vector2(r * 0.08, -r * 0.68), r * 0.24, w)
+			# Torso
+			ic.draw_line(c + Vector2(r * 0.04, -r * 0.40), c + Vector2(-r * 0.08, r * 0.18), w, r * 0.26)
+			# Arms
+			ic.draw_line(c + Vector2(r * 0.02, -r * 0.32), c + Vector2(-r * 0.38, r * 0.02), w, r * 0.16)
+			ic.draw_line(c + Vector2(r * 0.04, -r * 0.32), c + Vector2(r * 0.42, r * 0.00), w, r * 0.16)
+			# Striding / bent legs
+			ic.draw_line(c + Vector2(-r * 0.08, r * 0.16), c + Vector2(-r * 0.40, r * 0.80), w, r * 0.19)
+			ic.draw_line(c + Vector2(-r * 0.04, r * 0.16), c + Vector2(r * 0.24, r * 0.48), w, r * 0.19)
+			ic.draw_line(c + Vector2(r * 0.24, r * 0.48), c + Vector2(r * 0.40, r * 0.82), w, r * 0.18)
 		elif kind == "wheel":
-			for ix in [-0.45, 0.0, 0.45]:
-				for iy in [-0.45, 0.0, 0.45]:
-					ic.draw_circle(c + Vector2(ix*r*1.45, iy*r*1.45), 2.5, w)
+			# Clean 3x3 weapon/action grid silhouette
+			for ix in [-0.46, 0.0, 0.46]:
+				for iy in [-0.46, 0.0, 0.46]:
+					ic.draw_circle(c + Vector2(ix * r * 1.48, iy * r * 1.48), r * 0.17, w)
 	)
 	btn.text = ""
 	btn.add_child(ic)
@@ -280,10 +373,10 @@ func _add_gta_action_buttons() -> void:
 	btn_aim.text = "ПРИЦЕЛ"
 	btn_aim.focus_mode = Control.FOCUS_NONE
 	btn_aim.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	btn_aim.offset_left = -104.0
+	btn_aim.offset_left = -100.0
 	btn_aim.offset_top = -194.0
-	btn_aim.offset_right = -26.0
-	btn_aim.offset_bottom = -124.0
+	btn_aim.offset_right = -28.0
+	btn_aim.offset_bottom = -122.0
 	btn_aim.add_theme_font_size_override("font_size", 12)
 	_apply_btn_active(btn_aim, false)
 	btn_aim.visible = false
@@ -300,10 +393,10 @@ func _add_gta_action_buttons() -> void:
 	btn_jump.text = "ПРЫЖОК"
 	btn_jump.focus_mode = Control.FOCUS_NONE
 	btn_jump.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	btn_jump.offset_left = -194.0
+	btn_jump.offset_left = -192.0
 	btn_jump.offset_top = -178.0
 	btn_jump.offset_right = -124.0
-	btn_jump.offset_bottom = -112.0
+	btn_jump.offset_bottom = -110.0
 	btn_jump.add_theme_font_size_override("font_size", 11)
 	_apply_btn_active(btn_jump, false)
 	_attach_icon(btn_jump, "jump")
@@ -316,8 +409,8 @@ func _add_gta_action_buttons() -> void:
 	btn_crouch.text = "ПРИСЕД"
 	btn_crouch.focus_mode = Control.FOCUS_NONE
 	btn_crouch.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	btn_crouch.offset_left = -194.0
-	btn_crouch.offset_top = -90.0
+	btn_crouch.offset_left = -192.0
+	btn_crouch.offset_top = -92.0
 	btn_crouch.offset_right = -124.0
 	btn_crouch.offset_bottom = -24.0
 	btn_crouch.add_theme_font_size_override("font_size", 11)
@@ -336,10 +429,10 @@ func _add_gta_action_buttons() -> void:
 	btn_reload.visible = false
 	btn_reload.focus_mode = Control.FOCUS_NONE
 	btn_reload.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	btn_reload.offset_left = -280.0
-	btn_reload.offset_top = -170.0
+	btn_reload.offset_left = -276.0
+	btn_reload.offset_top = -174.0
 	btn_reload.offset_right = -212.0
-	btn_reload.offset_bottom = -112.0
+	btn_reload.offset_bottom = -110.0
 	btn_reload.add_theme_font_size_override("font_size", 11)
 	_apply_btn_active(btn_reload, false)
 	_attach_icon(btn_reload, "reload")
@@ -352,10 +445,10 @@ func _add_gta_action_buttons() -> void:
 	btn_wheel.text = "ОРУЖИЕ"
 	btn_wheel.focus_mode = Control.FOCUS_NONE
 	btn_wheel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	btn_wheel.offset_left = -104.0
-	btn_wheel.offset_top = -268.0
-	btn_wheel.offset_right = -26.0
-	btn_wheel.offset_bottom = -208.0
+	btn_wheel.offset_left = -96.0
+	btn_wheel.offset_top = -270.0
+	btn_wheel.offset_right = -32.0
+	btn_wheel.offset_bottom = -206.0
 	btn_wheel.add_theme_font_size_override("font_size", 11)
 	_apply_btn_active(btn_wheel, false, GTA_BLUE)
 	_attach_icon(btn_wheel, "wheel")

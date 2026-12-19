@@ -142,11 +142,18 @@ func _map_bones() -> void:
 	_rest_rot.clear()
 	for i in range(_skel.get_bone_count()):
 		var cl := _clean_bone(_skel.get_bone_name(i))
+		var matched_k := ""
 		if map_keys.has(cl):
-			var k: String = map_keys[cl]
-			if not _bone_idx.has(k):
-				_bone_idx[k] = i
-				_rest_rot[k] = _skel.get_bone_rest(i).basis.get_rotation_quaternion()
+			matched_k = map_keys[cl]
+		else:
+			# Substring fallback for Godot-renamed glTF bones
+			for mk in map_keys.keys():
+				if cl.ends_with(mk) or (mk.length() >= 4 and cl.contains(mk) and not (mk == "spine" and (cl.contains("1") or cl.contains("2"))) and not (mk == "leftarm" and cl.contains("fore")) and not (mk == "rightarm" and cl.contains("fore")) and not (mk == "leftleg" and cl.contains("up")) and not (mk == "rightleg" and cl.contains("up"))):
+					matched_k = map_keys[mk]
+					break
+		if matched_k != "" and not _bone_idx.has(matched_k):
+			_bone_idx[matched_k] = i
+			_rest_rot[matched_k] = _skel.get_bone_rest(i).basis.get_rotation_quaternion()
 
 func _load_soldier_and_m4a4() -> void:
 	_model_root = Node3D.new()
@@ -176,6 +183,7 @@ func _load_soldier_and_m4a4() -> void:
 func _stop_anim_players(n: Node) -> void:
 	if n is AnimationPlayer:
 		(n as AnimationPlayer).stop()
+		(n as AnimationPlayer).queue_free()
 	for ch in n.get_children():
 		_stop_anim_players(ch)
 

@@ -7,7 +7,7 @@ const HOUSE_SCALE := 0.02203
 const RAW_CENTER := Vector3(3123.95, 2841.1, 222.75)
 
 # Key interior anchors (in normalized meters, floor Y = 0.0)
-const DOOR_SPAWN := Vector3(0.45, 0.08, 4.45)
+const DOOR_SPAWN := Vector3(0.15, 0.35, 3.25)
 const BED_SLEEP_POS := Vector3(3.85, 0.0, 0.45)
 const TV_POS := Vector3(-3.35, 1.46, -2.95)
 
@@ -175,7 +175,10 @@ func _setup_jason() -> void:
 	if jason == null:
 		return
 	jason.global_position = DOOR_SPAWN
+	jason.velocity = Vector3.ZERO
 	jason.rotation = Vector3(0.0, 0.0, 0.0)
+	if jason.get("is_sitting") != null:
+		jason.set("is_sitting", false)
 	# Smooth stair climbing
 	jason.floor_max_angle = deg_to_rad(52.0)
 	jason.floor_snap_length = 0.35
@@ -253,6 +256,19 @@ func _build_ui() -> void:
 	make_nav.call("АВТО", Color(0.12, 0.24, 0.40, 0.85), "res://scenes/TestPolygon.tscn")
 	make_nav.call("NPC", Color(0.22, 0.18, 0.32, 0.85), "res://scenes/NpcPolygon.tscn")
 	make_nav.call("МАГАЗИН", Color(0.14, 0.42, 0.28, 0.90), "res://scenes/GtaStore.tscn")
+	var b_fix := Button.new()
+	b_fix.text = "К ДВЕРИ"
+	b_fix.focus_mode = Control.FOCUS_NONE
+	b_fix.add_theme_font_size_override("font_size", 11)
+	b_fix.add_theme_stylebox_override("normal", _make_pill(Color(0.55, 0.28, 0.12, 0.92), Color(1, 1, 1, 0.5)))
+	b_fix.add_theme_color_override("font_color", Color.WHITE)
+	b_fix.pressed.connect(func():
+		if jason != null:
+			jason.global_position = Vector3(-0.35, 0.35, 2.25)
+			jason.velocity = Vector3.ZERO
+			jason.set("is_sitting", false)
+	)
+	bar.add_child(b_fix)
 
 	# Contextual "СПАТЬ" button ONLY at the red double bed in the bedroom
 	_btn_sleep = Button.new()

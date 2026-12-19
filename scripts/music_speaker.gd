@@ -19,7 +19,7 @@ const PLAYLIST := [
 @export var speaker_scale := 0.42
 @export var interact_distance := 3.2
 @export var start_on := true
-@export var base_volume_db := 2.0
+@export var base_volume_db := 5.0
 
 var _is_on := false
 var _track_idx := 0
@@ -164,7 +164,7 @@ func _build_collision() -> void:
 
 func _build_audio_player() -> void:
 	_player = AudioStreamPlayer3D.new()
-	_player.bus = BUS_NAME
+	_player.bus = BUS_NAME if _bus_idx >= 0 else "Master"
 	_player.position = Vector3(0.0, 0.45 * (speaker_scale / 0.42), 0.16)
 	_player.volume_db = base_volume_db
 	_player.unit_size = 5.5
@@ -176,14 +176,31 @@ func _build_audio_player() -> void:
 	_player.finished.connect(_on_track_finished)
 	add_child(_player)
 
+func _resolve_track_path(orig_path: String) -> String:
+	if ResourceLoader.exists(orig_path):
+		return orig_path
+	# Fallback for GitHub folder typo 'speaks' instead of 'speaker'
+	var alt := orig_path.replace("/speaker/", "/speaks/")
+	if ResourceLoader.exists(alt):
+		return alt
+	return ""
+
 func _load_track(idx: int) -> void:
 	if PLAYLIST.is_empty():
 		return
-	_track_idx = posmod(idx, PLAYLIST.size())
-	var entry: Dictionary = PLAYLIST[_track_idx]
-	var path: String = entry["path"]
-	if ResourceLoader.exists(path):
-		var stream: AudioStream = load(path)
+	# Try requested index first, then automatically skip missing tracks
+	var found_path := ""
+	var found_idx := posmod(idx, PLAYLIST.size())
+	for step in range(PLAYLIST.size()):
+		var test_idx := posmod(idx + step, PLAYLIST.size())
+		var p := _resolve_track_path(PLAYLIST[test_idx]["path"])
+		if p != "":
+			found_path = p
+			found_idx = test_idx
+			break
+	_track_idx = found_idx
+	if found_path != "":
+		var stream: AudioStream = load(found_path)
 		if stream != null:
 			_player.stream = stream
 			if _is_on:

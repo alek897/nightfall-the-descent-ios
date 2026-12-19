@@ -1412,3 +1412,58 @@ func toggle_first_person() -> void:
 	is_first_person = not is_first_person
 	if model_pivot != null:
 		model_pivot.visible = not is_first_person
+	_update_fp_weapon_visibility()
+var _fp_weapon_root: Node3D = null
+var _fp_rifle: Node3D = null
+var _fp_pistol: Node3D = null
+var _fp_bob_t := 0.0
+
+func _ensure_fp_weapons() -> void:
+	if _fp_weapon_root != null or camera == null:
+		return
+	_fp_weapon_root = Node3D.new()
+	_fp_weapon_root.name = "FPWeaponViewmodel"
+	_fp_weapon_root.visible = false
+	camera.add_child(_fp_weapon_root)
+
+	if ResourceLoader.exists("res://assets/models/m4a4.glb"):
+		var rs := load("res://assets/models/m4a4.glb") as PackedScene
+		if rs != null:
+			_fp_rifle = rs.instantiate()
+			_fp_rifle.position = Vector3(0.24, -0.22, -0.46)
+			_fp_rifle.rotation_degrees = Vector3(0.0, 180.0, 0.0)
+			_fp_rifle.scale = Vector3.ONE * 0.62
+			_fp_rifle.visible = false
+			_fp_weapon_root.add_child(_fp_rifle)
+
+	if ResourceLoader.exists("res://assets/models/pistol.glb"):
+		var ps := load("res://assets/models/pistol.glb") as PackedScene
+		if ps != null:
+			_fp_pistol = ps.instantiate()
+			_fp_pistol.position = Vector3(0.22, -0.18, -0.36)
+			_fp_pistol.rotation_degrees = Vector3(0.0, 180.0, 0.0)
+			_fp_pistol.scale = Vector3.ONE * 1.15
+			_fp_pistol.visible = false
+			_fp_weapon_root.add_child(_fp_pistol)
+
+func _update_fp_weapon_visibility() -> void:
+	_ensure_fp_weapons()
+	if _fp_weapon_root == null:
+		return
+	_fp_weapon_root.visible = is_first_person and (weapon_id == 1 or weapon_id == 2)
+	if _fp_rifle != null:
+		_fp_rifle.visible = is_first_person and weapon_id == 1
+	if _fp_pistol != null:
+		_fp_pistol.visible = is_first_person and weapon_id == 2
+
+func _process(delta: float) -> void:
+	if is_first_person:
+		_update_fp_weapon_visibility()
+		if _fp_weapon_root != null and _fp_weapon_root.visible:
+			var spd := Vector2(velocity.x, velocity.z).length()
+			_fp_bob_t += delta * (1.8 + spd * 2.2)
+			var sway := minf(1.0, spd / 3.0)
+			_fp_weapon_root.position = Vector3(sin(_fp_bob_t * 0.5) * 0.012 * sway, cos(_fp_bob_t) * 0.010 * sway, 0.0)
+	elif _fp_weapon_root != null and _fp_weapon_root.visible:
+		_fp_weapon_root.visible = false
+

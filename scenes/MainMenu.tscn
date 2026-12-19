@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" path="res://scripts/main_menu.gd" id="1_menu"]
 [ext_resource type="Texture2D" path="res://assets/textures/menu_bg.jpg" id="2_bg"]
-[ext_resource type="AudioStream" path="res://assets/audio/menu_ambient.wav" id="3_amb"]
+[ext_resource type="AudioStream" path="res://assets/audio/menu_music.mp3" id="3_amb"]
 [ext_resource type="AudioStream" path="res://assets/audio/ui_hover.wav" id="4_hov"]
 [ext_resource type="AudioStream" path="res://assets/audio/ui_select.wav" id="5_sel"]
 [ext_resource type="AudioStream" path="res://assets/audio/ui_back.wav" id="6_back"]
@@ -62,7 +62,7 @@ color = Color(0, 0, 0, 1)
 
 [node name="AmbientPlayer" type="AudioStreamPlayer" parent="."]
 stream = ExtResource("3_amb")
-volume_db = -11.0
+volume_db = -6.0
 autoplay = true
 
 [node name="SfxHover" type="AudioStreamPlayer" parent="."]

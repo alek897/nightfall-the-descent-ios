@@ -35,31 +35,60 @@ func _build_environment() -> void:
 	var env := Environment.new()
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.16, 0.42, 0.84)
-	sky_mat.sky_horizon_color = Color(0.58, 0.76, 0.96)
-	sky_mat.ground_horizon_color = Color(0.55, 0.58, 0.62)
-	sky_mat.ground_bottom_color = Color(0.22, 0.24, 0.26)
+	sky_mat.sky_top_color = Color(0.11, 0.36, 0.80)
+	sky_mat.sky_horizon_color = Color(0.56, 0.78, 0.98)
+	sky_mat.ground_horizon_color = Color(0.45, 0.56, 0.62)
+	sky_mat.ground_bottom_color = Color(0.18, 0.22, 0.20)
+	sky_mat.sun_angle_max = 28.0
 	sky.sky_material = sky_mat
 	env.sky = sky
 	env.background_mode = Environment.BG_SKY
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.72
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.ambient_light_energy = 0.78
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.05
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.08
+	env.adjustment_saturation = 1.14
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.62, 0.78, 0.95)
-	env.fog_density = 0.0016
+	env.fog_light_color = Color(0.60, 0.78, 0.96)
+	env.fog_density = 0.0014
 	we.environment = env
 	add_child(we)
 
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-48.0, 32.0, 0.0)
-	sun.light_energy = 1.45
-	sun.light_color = Color(1.0, 0.96, 0.88)
+	sun.rotation_degrees = Vector3(-44.0, 36.0, 0.0)
+	sun.light_energy = 1.65
+	sun.light_color = Color(1.0, 0.94, 0.82)
 	sun.shadow_enabled = true
-	sun.shadow_opacity = 0.75
+	sun.shadow_opacity = 0.65
+	sun.directional_shadow_max_distance = 65.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	add_child(sun)
 
-func _make_mat(col: Color, rough: float = 0.82, metal: float = 0.05) -> StandardMaterial3D:
+func _make_asphalt_material() -> StandardMaterial3D:
+	# Lightweight procedural 128x128 tiled asphalt texture (sharp look, zero FPS cost!)
+	var sz: int = 128
+	var img: Image = Image.create(sz, sz, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2026
+	for y in range(sz):
+		for x in range(sz):
+			var n: float = rng.randf_range(-0.045, 0.045)
+			var base: float = 0.19 + n
+			# Subtle grid seam line for clear speed sensation
+			if x == 0 or y == 0:
+				base -= 0.03
+			img.set_pixel(x, y, Color(clampf(base, 0.08, 0.4), clampf(base + 0.008, 0.08, 0.4), clampf(base + 0.022, 0.08, 0.45)))
+	var tex: ImageTexture = ImageTexture.create_from_image(img)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = tex
+	mat.uv1_scale = Vector3(28.0, 28.0, 28.0)
+	mat.roughness = 0.88
+	mat.metallic = 0.04
+	return mat
+
+func _make_mat(col: Color, rough: float = 0.80, metal: float = 0.05) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = col
 	m.roughness = rough
@@ -83,53 +112,69 @@ func _add_static_box(pos: Vector3, sz: Vector3, mat: Material, rot_deg: Vector3 
 	sb.add_child(mi)
 	add_child(sb)
 
-func _build_ground_and_props() -> void:
-	var mat_asphalt := _make_mat(Color(0.20, 0.21, 0.24), 0.92, 0.02)
-	var mat_stripe := _make_mat(Color(0.92, 0.86, 0.35), 0.7, 0.0)
-	var mat_white := _make_mat(Color(0.88, 0.90, 0.92), 0.7, 0.0)
-	var mat_wall := _make_mat(Color(0.55, 0.56, 0.58), 0.88, 0.04)
-	var mat_ramp := _make_mat(Color(0.32, 0.34, 0.38), 0.78, 0.08)
-	var mat_accent := _make_mat(Color(0.95, 0.42, 0.12), 0.65, 0.05)
-	var mat_blue := _make_mat(Color(0.16, 0.48, 0.88), 0.65, 0.05)
+func _add_mesh_box(pos: Vector3, sz: Vector3, mat: Material, rot_deg: Vector3 = Vector3.ZERO) -> void:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = sz
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation_degrees = rot_deg
+	add_child(mi)
 
-	# Main 140x140 m asphalt floor
+func _build_ground_and_props() -> void:
+	var mat_asphalt := _make_asphalt_material()
+	var mat_stripe := _make_mat(Color(0.95, 0.80, 0.22), 0.65, 0.0)
+	var mat_white := _make_mat(Color(0.92, 0.94, 0.96), 0.65, 0.0)
+	var mat_wall := _make_mat(Color(0.62, 0.64, 0.68), 0.85, 0.04)
+	var mat_ramp := _make_mat(Color(0.30, 0.33, 0.38), 0.76, 0.10)
+	var mat_red := _make_mat(Color(0.88, 0.22, 0.18), 0.62, 0.05)
+	var mat_accent := _make_mat(Color(0.98, 0.45, 0.10), 0.60, 0.05)
+	var mat_blue := _make_mat(Color(0.14, 0.50, 0.92), 0.60, 0.05)
+	var mat_metal := _make_mat(Color(0.24, 0.26, 0.30), 0.42, 0.65)
+	var mat_hill := _make_mat(Color(0.28, 0.46, 0.24), 0.95, 0.0)
+	var mat_grass := _make_mat(Color(0.24, 0.44, 0.20), 0.95, 0.0)
+
+	# Outer grass skirt so the world extends far past the track
+	_add_mesh_box(Vector3(0.0, -0.62, 0.0), Vector3(420.0, 0.2, 420.0), mat_grass)
+
+	# Main 140x140 m asphalt proving ground
 	_add_static_box(Vector3(0.0, -0.5, 0.0), Vector3(140.0, 1.0, 140.0), mat_asphalt)
 
-	# Perimeter concrete barriers
-	_add_static_box(Vector3(0.0, 1.0, -70.0), Vector3(140.0, 2.0, 1.6), mat_wall)
-	_add_static_box(Vector3(0.0, 1.0, 70.0), Vector3(140.0, 2.0, 1.6), mat_wall)
-	_add_static_box(Vector3(-70.0, 1.0, 0.0), Vector3(1.6, 2.0, 140.0), mat_wall)
-	_add_static_box(Vector3(70.0, 1.0, 0.0), Vector3(1.6, 2.0, 140.0), mat_wall)
+	# Perimeter concrete barriers with painted red/white top trim
+	_add_static_box(Vector3(0.0, 0.9, -70.0), Vector3(140.0, 1.8, 1.6), mat_wall)
+	_add_static_box(Vector3(0.0, 0.9, 70.0), Vector3(140.0, 1.8, 1.6), mat_wall)
+	_add_static_box(Vector3(-70.0, 0.9, 0.0), Vector3(1.6, 1.8, 140.0), mat_wall)
+	_add_static_box(Vector3(70.0, 0.9, 0.0), Vector3(1.6, 1.8, 140.0), mat_wall)
 
 	# Road lane stripes along main straight
 	for i in range(-6, 7):
-		var stripe := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(0.28, 0.02, 4.2)
-		stripe.mesh = bm
-		stripe.material_override = mat_stripe
-		stripe.position = Vector3(0.0, 0.015, float(i) * 9.0)
-		add_child(stripe)
+		_add_mesh_box(Vector3(0.0, 0.015, float(i) * 9.0), Vector3(0.30, 0.02, 4.4), mat_stripe)
 
 	# Parking bay markings around Ford Raptor
-	for sx in [-2.0, 2.0]:
-		var line := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(0.18, 0.02, 7.2)
-		line.mesh = bm
-		line.material_override = mat_white
-		line.position = Vector3(sx, 0.016, -6.0)
-		add_child(line)
+	for sx in [-2.2, 2.2]:
+		_add_mesh_box(Vector3(sx, 0.016, -6.0), Vector3(0.20, 0.02, 7.6), mat_white)
 
-	# Stunt jump ramp #1 (north straight)
-	_add_static_box(Vector3(0.0, 0.85, -34.0), Vector3(7.5, 0.6, 9.5), mat_ramp, Vector3(14.0, 0.0, 0.0))
-	_add_static_box(Vector3(0.0, 1.85, -40.5), Vector3(7.5, 0.45, 5.0), mat_accent)
+	# Start / Finish overhead arch directly ahead of Raptor (-Z)
+	_add_static_box(Vector3(-5.8, 3.2, -16.5), Vector3(0.9, 6.4, 0.9), mat_metal)
+	_add_static_box(Vector3(5.8, 3.2, -16.5), Vector3(0.9, 6.4, 0.9), mat_metal)
+	_add_mesh_box(Vector3(0.0, 6.1, -16.5), Vector3(12.6, 1.1, 1.1), mat_blue)
+	_add_mesh_box(Vector3(0.0, 6.1, -15.92), Vector3(9.6, 0.36, 0.08), mat_white)
+
+	# Stunt jump ramp #1 (north straight — smooth gentle approach for Raptor)
+	_add_static_box(Vector3(0.0, 0.95, -35.0), Vector3(8.4, 0.6, 11.5), mat_ramp, Vector3(12.5, 0.0, 0.0))
+	_add_static_box(Vector3(0.0, 1.98, -42.5), Vector3(8.4, 0.5, 5.5), mat_accent)
+	# Red/white racing curbs lining ramp #1
+	for k in range(5):
+		var cmat: Material = mat_red if k % 2 == 0 else mat_white
+		_add_mesh_box(Vector3(-4.45, 0.06, -29.5 - float(k) * 2.2), Vector3(0.55, 0.12, 2.0), cmat)
+		_add_mesh_box(Vector3(4.45, 0.06, -29.5 - float(k) * 2.2), Vector3(0.55, 0.12, 2.0), cmat)
 
 	# Stunt jump ramp #2 (east side)
-	_add_static_box(Vector3(24.0, 0.9, -12.0), Vector3(7.5, 0.6, 10.5), mat_ramp, Vector3(-13.0, 0.0, 0.0))
-	_add_static_box(Vector3(24.0, 1.95, -5.0), Vector3(7.5, 0.45, 4.8), mat_blue)
+	_add_static_box(Vector3(24.0, 0.95, -14.0), Vector3(8.4, 0.6, 11.5), mat_ramp, Vector3(-12.5, 0.0, 0.0))
+	_add_static_box(Vector3(24.0, 1.98, -6.5), Vector3(8.4, 0.5, 5.5), mat_blue)
 
-	# Drift / donut circle markers
+	# Drift / donut circle markers (bright alternating cones)
 	for k in range(16):
 		var ang: float = float(k) * (TAU / 16.0)
 		var r: float = 13.0
@@ -139,14 +184,12 @@ func _build_ground_and_props() -> void:
 		cm.bottom_radius = 0.34
 		cm.height = 0.85
 		cone.mesh = cm
-		cone.material_override = mat_accent
+		cone.material_override = mat_accent if k % 2 == 0 else mat_white
 		cone.position = Vector3(-26.0 + cos(ang) * r, 0.425, 18.0 + sin(ang) * r)
 		add_child(cone)
 
 	# Slalom cones along west lane
 	for s in range(6):
-		var sb := StaticBody3D.new()
-		sb.position = Vector3(-14.0 + (2.4 if s % 2 == 0 else -2.4), 0.45, -18.0 - float(s) * 7.5)
 		var mi := MeshInstance3D.new()
 		var cm := CylinderMesh.new()
 		cm.top_radius = 0.10
@@ -154,12 +197,42 @@ func _build_ground_and_props() -> void:
 		cm.height = 0.9
 		mi.mesh = cm
 		mi.material_override = mat_accent
-		sb.add_child(mi)
-		add_child(sb)
+		mi.position = Vector3(-14.0 + (2.4 if s % 2 == 0 else -2.4), 0.45, -18.0 - float(s) * 7.5)
+		add_child(mi)
 
 	# Speed bumps strip
 	for b in range(4):
-		_add_static_box(Vector3(14.0, 0.08, 12.0 + float(b) * 3.8), Vector3(9.0, 0.18, 0.85), mat_stripe)
+		_add_static_box(Vector3(14.0, 0.08, 12.0 + float(b) * 3.8), Vector3(9.0, 0.16, 0.95), mat_stripe)
+
+	# Simple low-poly test garage bay (visual landmark, zero FPS cost)
+	_add_static_box(Vector3(-42.0, 3.2, -38.0), Vector3(18.0, 6.4, 12.0), mat_wall)
+	_add_mesh_box(Vector3(-42.0, 6.65, -38.0), Vector3(19.0, 0.55, 13.0), mat_metal)
+	_add_mesh_box(Vector3(-42.0, 2.2, -31.95), Vector3(6.8, 4.4, 0.15), mat_metal)
+
+	# Perimeter light poles
+	for px in [-52.0, 0.0, 52.0]:
+		for pz in [-62.0, 62.0]:
+			_add_mesh_box(Vector3(px, 5.2, pz), Vector3(0.32, 10.4, 0.32), mat_metal)
+			_add_mesh_box(Vector3(px, 10.3, pz + (1.2 if pz < 0 else -1.2)), Vector3(1.8, 0.25, 2.6), mat_white)
+
+	# Low-poly green hills around horizon (makes the polygon feel huge and scenic!)
+	var hill_positions := [
+		Vector3(-95.0, -4.0, -110.0), Vector3(-10.0, -6.0, -128.0), Vector3(88.0, -5.0, -108.0),
+		Vector3(118.0, -4.0, -25.0), Vector3(112.0, -6.0, 75.0), Vector3(20.0, -5.0, 128.0),
+		Vector3(-85.0, -4.0, 112.0), Vector3(-118.0, -6.0, 12.0),
+	]
+	for hp in hill_positions:
+		var hill := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 48.0
+		sm.height = 36.0
+		sm.radial_segments = 12
+		sm.rings = 6
+		hill.mesh = sm
+		hill.material_override = mat_hill
+		hill.position = hp
+		hill.scale = Vector3(1.35, 0.65, 1.15)
+		add_child(hill)
 
 func _spawn_raptor() -> void:
 	raptor = GTAVehicle.new()
@@ -211,17 +284,15 @@ func _build_polygon_ui() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ui_layer.add_child(root)
 
-	# Top-left label
 	var title_lbl := Label.new()
 	title_lbl.text = "ПОЛИГОН  •  FORD F-150 RAPTOR"
 	title_lbl.position = Vector2(18, 12)
 	title_lbl.add_theme_font_size_override("font_size", 14)
-	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1, 0.90))
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1, 0.94))
 	title_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
 	title_lbl.add_theme_constant_override("shadow_offset_y", 2)
 	root.add_child(title_lbl)
 
-	# Top-right quick navigation buttons
 	var nav_hb := HBoxContainer.new()
 	nav_hb.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	nav_hb.position = Vector2(-216, 12)
@@ -233,7 +304,7 @@ func _build_polygon_ui() -> void:
 	btn_home.text = "ДОМ"
 	btn_home.custom_minimum_size = Vector2(92, 36)
 	btn_home.focus_mode = Control.FOCUS_NONE
-	btn_home.add_theme_stylebox_override("normal", _make_btn_sb(Color(0.08, 0.10, 0.14, 0.72), 10))
+	btn_home.add_theme_stylebox_override("normal", _make_btn_sb(Color(0.08, 0.10, 0.14, 0.76), 10))
 	btn_home.pressed.connect(func():
 		GameSettings.next_scene_path = "res://scenes/LivingRoom.tscn"
 		get_tree().change_scene_to_file("res://scenes/LivingRoom.tscn")
@@ -244,13 +315,12 @@ func _build_polygon_ui() -> void:
 	btn_menu.text = "МЕНЮ"
 	btn_menu.custom_minimum_size = Vector2(92, 36)
 	btn_menu.focus_mode = Control.FOCUS_NONE
-	btn_menu.add_theme_stylebox_override("normal", _make_btn_sb(Color(0.08, 0.10, 0.14, 0.72), 10))
+	btn_menu.add_theme_stylebox_override("normal", _make_btn_sb(Color(0.08, 0.10, 0.14, 0.76), 10))
 	btn_menu.pressed.connect(func():
 		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
 	)
 	nav_hb.add_child(btn_menu)
 
-	# Nearby prompt button: Enter pickup
 	_btn_enter = Button.new()
 	_btn_enter.text = "СЕСТЬ В ПИКАП"
 	_btn_enter.visible = false
@@ -259,21 +329,19 @@ func _build_polygon_ui() -> void:
 	_btn_enter.position = Vector2(-108, -118)
 	_btn_enter.size = Vector2(216, 48)
 	_btn_enter.add_theme_font_size_override("font_size", 15)
-	_btn_enter.add_theme_stylebox_override("normal", _make_btn_sb(Color(0.14, 0.56, 0.96, 0.88), 24, Color(1, 1, 1, 0.55)))
+	_btn_enter.add_theme_stylebox_override("normal", _make_btn_sb(Color(0.14, 0.56, 0.96, 0.90), 24, Color(1, 1, 1, 0.55)))
 	_btn_enter.pressed.connect(func():
 		if jason != null and jason.has_method("toggle_vehicle"):
 			jason.toggle_vehicle()
 	)
 	root.add_child(_btn_enter)
 
-	# Driving overlay (visible only while driving)
 	_drive_panel = Control.new()
 	_drive_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_drive_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_drive_panel.visible = false
 	root.add_child(_drive_panel)
 
-	# Top test-feature bar (door / hood / tailgate / lights / reset)
 	var feat_hb := HBoxContainer.new()
 	feat_hb.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	feat_hb.position = Vector2(-248, 52)
@@ -295,16 +363,15 @@ func _build_polygon_ui() -> void:
 		fb.custom_minimum_size = Vector2(82, 34)
 		fb.focus_mode = Control.FOCUS_NONE
 		fb.add_theme_font_size_override("font_size", 12)
-		fb.add_theme_stylebox_override("normal", _make_btn_sb(Color(0.08, 0.10, 0.14, 0.72), 10))
+		fb.add_theme_stylebox_override("normal", _make_btn_sb(Color(0.08, 0.10, 0.14, 0.74), 10))
 		fb.pressed.connect(fd[1])
 		feat_hb.add_child(fb)
 
-	# Speedometer (bottom-center)
 	var sp_panel := PanelContainer.new()
 	sp_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	sp_panel.position = Vector2(-72, -88)
 	sp_panel.size = Vector2(144, 62)
-	sp_panel.add_theme_stylebox_override("panel", _make_btn_sb(Color(0.05, 0.06, 0.09, 0.74), 14))
+	sp_panel.add_theme_stylebox_override("panel", _make_btn_sb(Color(0.05, 0.06, 0.09, 0.78), 14))
 	_drive_panel.add_child(sp_panel)
 
 	_lbl_speed = Label.new()
@@ -315,20 +382,18 @@ func _build_polygon_ui() -> void:
 	_lbl_speed.add_theme_color_override("font_color", Color(0.95, 0.98, 1.0))
 	sp_panel.add_child(_lbl_speed)
 
-	# Left steering controls (◀ / ▶)
 	_btn_left = _make_hold_button("<", Vector2(28, -118), Vector2(86, 86), Control.PRESET_BOTTOM_LEFT,
 		func(): _touch_l = true, func(): _touch_l = false)
 	_btn_right = _make_hold_button(">", Vector2(128, -118), Vector2(86, 86), Control.PRESET_BOTTOM_LEFT,
 		func(): _touch_r = true, func(): _touch_r = false)
 
-	# Right pedals: Gas, Brake, Drift, Exit
 	_btn_gas = _make_hold_button("ГАЗ", Vector2(-116, -138), Vector2(88, 108), Control.PRESET_BOTTOM_RIGHT,
 		func(): _touch_gas = true, func(): _touch_gas = false)
-	_btn_gas.add_theme_stylebox_override("normal", _make_btn_sb(Color(0.16, 0.68, 0.34, 0.72), 18))
+	_btn_gas.add_theme_stylebox_override("normal", _make_btn_sb(Color(0.16, 0.68, 0.34, 0.76), 18))
 
 	_btn_brake = _make_hold_button("ТОРМОЗ", Vector2(-216, -112), Vector2(86, 82), Control.PRESET_BOTTOM_RIGHT,
 		func(): _touch_brake = true, func(): _touch_brake = false)
-	_btn_brake.add_theme_stylebox_override("normal", _make_btn_sb(Color(0.76, 0.20, 0.20, 0.72), 18))
+	_btn_brake.add_theme_stylebox_override("normal", _make_btn_sb(Color(0.76, 0.20, 0.20, 0.76), 18))
 
 	_btn_drift = _make_hold_button("ДРИФТ", Vector2(-216, -182), Vector2(86, 56), Control.PRESET_BOTTOM_RIGHT,
 		func(): _touch_drift = true, func(): _touch_drift = false)
@@ -340,7 +405,7 @@ func _build_polygon_ui() -> void:
 	btn_exit.position = Vector2(-116, -206)
 	btn_exit.size = Vector2(88, 52)
 	btn_exit.add_theme_font_size_override("font_size", 13)
-	btn_exit.add_theme_stylebox_override("normal", _make_btn_sb(Color(0.95, 0.56, 0.14, 0.85), 14))
+	btn_exit.add_theme_stylebox_override("normal", _make_btn_sb(Color(0.95, 0.56, 0.14, 0.88), 14))
 	btn_exit.pressed.connect(func():
 		if jason != null and jason.has_method("exit_vehicle"):
 			jason.exit_vehicle()
@@ -356,7 +421,7 @@ func _make_hold_button(txt: String, pos: Vector2, sz: Vector2, preset: int, on_d
 	b.size = sz
 	b.add_theme_font_size_override("font_size", 36 if txt in ["<", ">"] else 15)
 	b.add_theme_color_override("font_color", Color(1, 1, 1, 0.96))
-	b.add_theme_stylebox_override("normal", _make_btn_sb(Color(0.08, 0.10, 0.14, 0.72), 20, Color(1, 1, 1, 0.42)))
+	b.add_theme_stylebox_override("normal", _make_btn_sb(Color(0.08, 0.10, 0.14, 0.74), 20, Color(1, 1, 1, 0.42)))
 	b.button_down.connect(on_down)
 	b.button_up.connect(on_up)
 	_drive_panel.add_child(b)

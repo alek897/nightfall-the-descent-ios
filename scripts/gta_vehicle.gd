@@ -6,20 +6,15 @@ signal driver_changed(driver: Node)
 @export var vehicle_name: String = "Ford F-150 Raptor"
 @export var max_speed: float = 28.0
 @export var reverse_speed: float = 10.5
-@export var accel_force: float = 14.5
-@export var brake_force: float = 22.0
-@export var steer_rate: float = 2.6
-@export var max_steer_angle: float = 0.48
+@export var accel_force: float = 15.0
+@export var brake_force: float = 23.0
+@export var steer_rate: float = 2.8
+@export var max_steer_angle: float = 0.50
 @export var model_path: String = "res://assets/models/ford_f150_raptor.glb"
-
-# Exact animation names embedded in ford_f150_raptor.glb
-const ANIM_DOOR_DRIVER := "Object_126Action.001"
-const ANIM_HOOD := "Object_93Action.001"
-const ANIM_TAILGATE := "Object_91Action.001"
 
 # ford_f150_raptor.glb has its front headlights/hood facing -Z and bottom tires at Y = -0.756
 const MODEL_GROUND_OFFSET := 0.756
-const GRAVITY := 20.0
+const GRAVITY := 22.0
 
 var model_root: Node3D = null
 var anim_player: AnimationPlayer = null
@@ -29,6 +24,11 @@ var chase_camera: Camera3D = null
 var headlight_l: SpotLight3D = null
 var headlight_r: SpotLight3D = null
 var engine_player: AudioStreamPlayer3D = null
+
+# Resolved sanitized animation names inside Godot's imported AnimationPlayer
+var _anim_door_driver: String = ""
+var _anim_hood: String = ""
+var _anim_tailgate: String = ""
 
 var _driver: Node = null
 var _door_open: bool = false
@@ -43,9 +43,10 @@ var _cam_pitch: float = -0.18
 var _cam_idle_timer: float = 0.0
 var _rpm_norm: float = 0.0
 
-# Body suspension visual tilt
+# Body suspension visual tilt (relative to aligned ground basis)
 var _body_pitch: float = 0.0
 var _body_roll: float = 0.0
+var _ground_normal: Vector3 = Vector3.UP
 
 # Touch input state (set by TestPolygon HUD)
 var _touch_throttle: float = 0.0
@@ -57,22 +58,38 @@ var _touch_handbrake: bool = false
 var _front_wheels: Array[Dictionary] = []
 var _rear_wheels: Array[Dictionary] = []
 
+# Wheel local probe points for 4-corner slope/ramp alignment
+const WHEEL_PROBES := [
+	Vector3(-0.90, 0.85, -1.82), # FL
+	Vector3( 0.90, 0.85, -1.82), # FR
+	Vector3(-0.90, 0.85,  1.92), # RL
+	Vector3( 0.90, 0.85,  1.92), # RR
+]
+
 func _ready() -> void:
 	add_to_group("vehicles")
 	collision_layer = 1
 	collision_mask = 1
+	floor_snap_length = 0.65
+	floor_max_angle = deg_to_rad(52.0)
 
 	var col := CollisionShape3D.new()
 	var box := BoxShape3D.new()
-	box.size = Vector3(2.38, 2.05, 5.75)
+	box.size = Vector3(2.38, 2.00, 5.70)
 	col.shape = box
-	col.position = Vector3(0.0, 1.05, 0.22)
+	col.position = Vector3(0.0, 1.08, 0.15)
 	add_child(col)
 
 	_setup_model()
 	_setup_chase_camera()
 	_setup_headlights()
 	_setup_engine_audio()
+
+func _norm_name(s: String) -> String:
+	var out: String = s.to_lower()
+	for ch in ["[", "]", ".", "-", " ", "_"]:
+		out = out.replace(ch, "")
+	return out
 
 func _setup_model() -> void:
 	model_root = Node3D.new()
@@ -90,22 +107,35 @@ func _setup_model() -> void:
 		return
 	model_root.add_child(inst_3d)
 
-	# Find embedded AnimationPlayer
+	# Resolve sanitized animation names (Godot replaces '.' with '_' during GLB import!)
 	anim_player = _find_animation_player(inst_3d)
 	if anim_player != null:
 		anim_player.stop()
-		for anim_name in [ANIM_DOOR_DRIVER, ANIM_HOOD, ANIM_TAILGATE]:
-			if anim_player.has_animation(anim_name):
-				var a: Animation = anim_player.get_animation(anim_name)
-				if a != null:
-					a.loop_mode = Animation.LOOP_NONE
+		var alist: PackedStringArray = anim_player.get_animation_list()
+		for an in alist:
+			var low: String = String(an).to_lower()
+			var a: Animation = anim_player.get_animation(an)
+			if a != null:
+				a.loop_mode = Animation.LOOP_NONE
+			if "126" in low:
+				_anim_door_driver = String(an)
+			elif "93" in low:
+				_anim_hood = String(an)
+			elif "91" in low:
+				_anim_tailgate = String(an)
+		print("GTAVehicle anims -> door=", _anim_door_driver, " hood=", _anim_hood, " tailgate=", _anim_tailgate)
 
-	# Build clean pivot wrappers around the 4 driving wheels (skip 2 spare wheels in bed).
+	# Find all 4 driving wheel nodes robustly (ignoring Godot's stripped brackets/dots!)
 	# Front axle is at -Z (headlights at Z=-2.41); Rear axle is at +Z (taillights at Z=+2.95).
-	_wrap_wheel_node(inst_3d, "[wheel_l_58_8", true)           # front right (-Z, +X)
-	_wrap_wheel_node(inst_3d, "[wheel_lf_57.001_199", true)    # front left  (-Z, -X)
-	_wrap_wheel_node(inst_3d, "[wheel_59_5", false)            # rear right  (+Z, +X)
-	_wrap_wheel_node(inst_3d, "[wheel_lf]_49_11", false)       # rear left   (+Z, -X)
+	_wrap_wheel_match(inst_3d, ["wheell588", "wheel_l_58"], true)            # front right (-Z, +X)
+	_wrap_wheel_match(inst_3d, ["wheellf57001199", "wheellf57"], true)      # front left  (-Z, -X)
+	_wrap_wheel_match(inst_3d, ["wheel595"], false)                         # rear right  (+Z, +X)
+	_wrap_wheel_match(inst_3d, ["wheellf4911", "wheellf49"], false)         # rear left   (+Z, -X)
+
+	# Position-based safety net if any wheel node still wasn't found by name
+	if _front_wheels.size() + _rear_wheels.size() < 4:
+		_discover_wheels_by_position(inst_3d)
+	print("GTAVehicle wheels -> front=", _front_wheels.size(), " rear=", _rear_wheels.size())
 
 func _find_animation_player(node: Node) -> AnimationPlayer:
 	if node is AnimationPlayer:
@@ -116,14 +146,47 @@ func _find_animation_player(node: Node) -> AnimationPlayer:
 			return found
 	return null
 
-func _find_node_by_name(node: Node, target_name: String) -> Node3D:
-	if node.name == target_name and node is Node3D:
-		return node as Node3D
+func _find_node_fuzzy(node: Node, keys: Array) -> Node3D:
+	var nrm: String = _norm_name(String(node.name))
+	for k in keys:
+		if nrm == String(k) or (nrm.contains(String(k)) and not nrm.contains("steering") and not nrm.contains("001206") and not nrm.contains("002209")):
+			if node is Node3D:
+				return node as Node3D
 	for child in node.get_children():
-		var found: Node3D = _find_node_by_name(child, target_name)
+		var found: Node3D = _find_node_fuzzy(child, keys)
 		if found != null:
 			return found
 	return null
+
+func _discover_wheels_by_position(root: Node3D) -> void:
+	var candidates: Array[Node3D] = []
+	_collect_wheel_candidates(root, candidates)
+	for wn in candidates:
+		var already: bool = false
+		for e in _front_wheels:
+			if e["src"] == wn: already = true
+		for e in _rear_wheels:
+			if e["src"] == wn: already = true
+		if already:
+			continue
+		var st: Dictionary = {"init": false, "min": Vector3.ZERO, "max": Vector3.ZERO}
+		_compute_world_aabb(wn, st)
+		if not bool(st["init"]):
+			continue
+		var ctr: Vector3 = to_local((st["min"] + st["max"]) * 0.5)
+		# Skip spare tires mounted high in the truck bed (y > 1.25)
+		if ctr.y > 1.25:
+			continue
+		var is_front: bool = (ctr.z < 0.0)
+		_wrap_wheel_node(wn, is_front)
+
+func _collect_wheel_candidates(node: Node, out: Array[Node3D]) -> void:
+	var low: String = String(node.name).to_lower()
+	if "wheel" in low and not "steering" in low and not "steerpivot" in low and not "spinpivot" in low and node is Node3D:
+		out.append(node as Node3D)
+		return
+	for ch in node.get_children():
+		_collect_wheel_candidates(ch, out)
 
 func _compute_world_aabb(node: Node, state: Dictionary) -> void:
 	if node is MeshInstance3D:
@@ -145,10 +208,12 @@ func _compute_world_aabb(node: Node, state: Dictionary) -> void:
 	for child in node.get_children():
 		_compute_world_aabb(child, state)
 
-func _wrap_wheel_node(inst_3d: Node3D, node_name: String, is_front: bool) -> void:
-	var wheel: Node3D = _find_node_by_name(inst_3d, node_name)
-	if wheel == null:
-		return
+func _wrap_wheel_match(inst_3d: Node3D, keys: Array, is_front: bool) -> void:
+	var wn: Node3D = _find_node_fuzzy(inst_3d, keys)
+	if wn != null:
+		_wrap_wheel_node(wn, is_front)
+
+func _wrap_wheel_node(wheel: Node3D, is_front: bool) -> void:
 	var parent_node: Node = wheel.get_parent()
 	if parent_node == null:
 		return
@@ -166,13 +231,13 @@ func _wrap_wheel_node(inst_3d: Node3D, node_name: String, is_front: bool) -> voi
 	var wheel_global_xf: Transform3D = wheel.global_transform
 
 	var steer_pivot: Node3D = Node3D.new()
-	steer_pivot.name = "SteerPivot_" + node_name
+	steer_pivot.name = "SteerPivot_" + String(wheel.name)
 	parent_node.add_child(steer_pivot)
 	steer_pivot.global_position = center_world
 	steer_pivot.global_basis = global_basis
 
 	var spin_pivot: Node3D = Node3D.new()
-	spin_pivot.name = "SpinPivot_" + node_name
+	spin_pivot.name = "SpinPivot_" + String(wheel.name)
 	steer_pivot.add_child(spin_pivot)
 
 	parent_node.remove_child(wheel)
@@ -180,6 +245,7 @@ func _wrap_wheel_node(inst_3d: Node3D, node_name: String, is_front: bool) -> voi
 	wheel.global_transform = wheel_global_xf
 
 	var entry: Dictionary = {
+		"src": wheel,
 		"steer": steer_pivot,
 		"spin": spin_pivot,
 		"radius": radius,
@@ -195,9 +261,8 @@ func _setup_chase_camera() -> void:
 	chase_pivot.position = Vector3(0.0, 2.05, 0.25)
 	add_child(chase_pivot)
 
-	# SpringArm3D extends along its local +Z (behind the tailgate, looking forward toward -Z!)
 	spring_arm = SpringArm3D.new()
-	spring_arm.spring_length = 8.2
+	spring_arm.spring_length = 8.4
 	spring_arm.collision_mask = 1
 	spring_arm.rotation = Vector3(_cam_pitch, 0.0, 0.0)
 	chase_pivot.add_child(spring_arm)
@@ -205,17 +270,16 @@ func _setup_chase_camera() -> void:
 	chase_camera = Camera3D.new()
 	chase_camera.fov = 66.0
 	chase_camera.near = 0.2
-	chase_camera.far = 350.0
+	chase_camera.far = 360.0
 	chase_camera.current = false
 	spring_arm.add_child(chase_camera)
 
 func _setup_headlights() -> void:
-	# Headlights are at the front (-Z)
 	headlight_l = SpotLight3D.new()
 	headlight_l.position = Vector3(-0.77, 1.22, -2.65)
 	headlight_l.rotation_degrees = Vector3(-8.0, 0.0, 0.0)
 	headlight_l.light_color = Color(1.0, 0.96, 0.86)
-	headlight_l.light_energy = 4.5
+	headlight_l.light_energy = 4.2
 	headlight_l.spot_range = 34.0
 	headlight_l.spot_angle = 36.0
 	headlight_l.visible = _headlights_on
@@ -225,14 +289,13 @@ func _setup_headlights() -> void:
 	headlight_r.position = Vector3(0.77, 1.22, -2.65)
 	headlight_r.rotation_degrees = Vector3(-8.0, 0.0, 0.0)
 	headlight_r.light_color = Color(1.0, 0.96, 0.86)
-	headlight_r.light_energy = 4.5
+	headlight_r.light_energy = 4.2
 	headlight_r.spot_range = 34.0
 	headlight_r.spot_angle = 36.0
 	headlight_r.visible = _headlights_on
 	add_child(headlight_r)
 
 func _find_ford_engine_audio() -> AudioStream:
-	# Auto-detect any custom Ford/Raptor engine sound placed in assets/audio/
 	var dir: DirAccess = DirAccess.open("res://assets/audio")
 	if dir != null:
 		dir.list_dir_begin()
@@ -246,15 +309,13 @@ func _find_ford_engine_audio() -> AudioStream:
 						candidates.append("res://assets/audio/" + fname)
 			fname = dir.get_next()
 		dir.list_dir_end()
-		# Prefer user's custom file name over bundled fallback if multiple exist
 		candidates.sort()
 		for path in candidates:
 			if path != "res://assets/audio/ford_engine.wav":
 				var s_custom: AudioStream = load(path) as AudioStream
 				if s_custom != null:
 					return s_custom
-	var fallback: AudioStream = load("res://assets/audio/ford_engine.wav") as AudioStream
-	return fallback
+	return load("res://assets/audio/ford_engine.wav") as AudioStream
 
 func _setup_engine_audio() -> void:
 	engine_player = AudioStreamPlayer3D.new()
@@ -284,12 +345,9 @@ func _setup_engine_audio() -> void:
 # --- Public API used by JasonController & TestPolygon ---
 
 func get_door_approach_position() -> Vector3:
-	# Right beside the driver door (door_dside_f is at X=-0.964, Z=-0.533)
 	return to_global(Vector3(-1.82, 0.0, -0.45))
 
 func get_driver_seat_transform() -> Transform3D:
-	# Cleanly seated inside the cab behind steeringwheel_35_168 (-0.452, 1.541, -0.677)
-	# (Jason's model_pivot adds y=-0.44 and scale=0.84, keeping his head safely below the roof)
 	var xf: Transform3D = global_transform
 	xf.origin = to_global(Vector3(-0.46, 0.78, -0.18))
 	return xf
@@ -319,18 +377,18 @@ func set_door_open(open: bool) -> void:
 	if _door_open == open:
 		return
 	_door_open = open
-	_play_part_anim(ANIM_DOOR_DRIVER, open, 2.3)
+	_play_part_anim(_anim_door_driver, open, 2.4)
 
 func toggle_door() -> void:
 	set_door_open(not _door_open)
 
 func toggle_hood() -> void:
 	_hood_open = not _hood_open
-	_play_part_anim(ANIM_HOOD, _hood_open, 1.8)
+	_play_part_anim(_anim_hood, _hood_open, 1.9)
 
 func toggle_tailgate() -> void:
 	_tailgate_open = not _tailgate_open
-	_play_part_anim(ANIM_TAILGATE, _tailgate_open, 1.8)
+	_play_part_anim(_anim_tailgate, _tailgate_open, 1.9)
 
 func toggle_headlights() -> void:
 	_headlights_on = not _headlights_on
@@ -340,15 +398,14 @@ func toggle_headlights() -> void:
 		headlight_r.visible = _headlights_on
 
 func _play_part_anim(anim_name: String, forward: bool, speed: float) -> void:
-	if anim_player == null:
+	if anim_player == null or anim_name == "":
 		return
 	if not anim_player.has_animation(anim_name):
 		return
 	if forward:
 		anim_player.play(anim_name, -1, speed, false)
 	else:
-		anim_player.play_backwards(anim_name, -1)
-		anim_player.speed_scale = speed
+		anim_player.play(anim_name, -1, -speed, true)
 
 func add_look_delta(dx: float, dy: float) -> void:
 	_cam_yaw -= dx * 0.005
@@ -376,6 +433,37 @@ func is_hood_open() -> bool:
 func is_tailgate_open() -> bool:
 	return _tailgate_open
 
+func _update_ground_alignment(delta: float) -> void:
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	if space == null:
+		return
+	var excl: Array[RID] = [get_rid()]
+	var norm_sum: Vector3 = Vector3.ZERO
+	var hits: int = 0
+	for local_p in WHEEL_PROBES:
+		var world_from: Vector3 = to_global(local_p + Vector3(0.0, 1.6, 0.0))
+		var world_to: Vector3 = to_global(local_p + Vector3(0.0, -2.1, 0.0))
+		var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(world_from, world_to, 1, excl)
+		var res: Dictionary = space.intersect_ray(q)
+		if res.size() > 0:
+			var n: Vector3 = res["normal"]
+			if n.y > 0.35:
+				norm_sum += n
+				hits += 1
+	var target_up: Vector3 = (norm_sum / float(hits)).normalized() if hits >= 2 else Vector3.UP
+	_ground_normal = _ground_normal.slerp(target_up, clampf(delta * 9.0, 0.0, 1.0)).normalized()
+
+	# Align basis to ground normal while preserving current yaw heading (-Z forward)
+	var fwd: Vector3 = -global_transform.basis.z
+	var right: Vector3 = fwd.cross(_ground_normal)
+	if right.length_squared() < 0.0001:
+		return
+	right = right.normalized()
+	var aligned_fwd: Vector3 = _ground_normal.cross(right).normalized()
+	# Godot basis Z points backward (-aligned_fwd)
+	var target_basis: Basis = Basis(right, _ground_normal, -aligned_fwd).orthonormalized()
+	global_transform.basis = global_transform.basis.orthonormalized().slerp(target_basis, clampf(delta * 10.0, 0.0, 1.0))
+
 func _physics_process(delta: float) -> void:
 	var throttle: float = _touch_throttle
 	var brake: float = _touch_brake
@@ -394,7 +482,6 @@ func _physics_process(delta: float) -> void:
 		if Input.is_key_pressed(KEY_SPACE):
 			handbrake = true
 
-	# Acceleration / braking / coasting
 	var target_pitch: float = 0.0
 	if _driver != null:
 		if handbrake:
@@ -418,20 +505,18 @@ func _physics_process(delta: float) -> void:
 	else:
 		_speed = move_toward(_speed, 0.0, 9.0 * delta)
 
-	# Steering angle smoothing (pressing left -> steer_in = -1 -> positive yaw = turn left)
+	# Smooth steering angle (left = positive yaw rotation)
 	var target_steer: float = -steer_in * max_steer_angle
 	_steer_angle = move_toward(_steer_angle, target_steer, steer_rate * delta)
 
-	# Turn vehicle based on forward/reverse speed
 	if absf(_speed) > 0.12:
 		var speed_factor: float = clampf(absf(_speed) / 6.0, 0.0, 1.0)
 		var drift_boost: float = 1.45 if handbrake else 1.0
 		var dir_sign: float = 1.0 if _speed >= 0.0 else -1.0
-		rotation.y += _steer_angle * 2.15 * drift_boost * speed_factor * dir_sign * delta
+		rotate_y(_steer_angle * 2.15 * drift_boost * speed_factor * dir_sign * delta)
 
-	# Forward vector (-Z is the front of ford_f150_raptor.glb!)
+	# Move along slope-aligned forward vector so ramps carry the truck smoothly!
 	var fwd: Vector3 = -global_transform.basis.z
-	fwd.y = 0.0
 	if fwd.length_squared() > 0.0001:
 		fwd = fwd.normalized()
 
@@ -439,29 +524,31 @@ func _physics_process(delta: float) -> void:
 	if not is_on_floor():
 		vel_y -= GRAVITY * delta
 	else:
-		vel_y = -0.5
+		vel_y = minf(vel_y, -0.5)
 
-	var horiz_vel: Vector3 = fwd * _speed
-	velocity = Vector3(horiz_vel.x, vel_y, horiz_vel.z)
+	var move_vec: Vector3 = fwd * _speed
+	velocity = Vector3(move_vec.x, vel_y if not is_on_floor() else move_vec.y - 0.8, move_vec.z)
 	move_and_slide()
 
-	# Damp speed on hard wall collision
+	# Align truck pitch & roll to the terrain/ramp underneath!
+	_update_ground_alignment(delta)
+
 	if get_slide_collision_count() > 0:
 		for i in range(get_slide_collision_count()):
 			var col: KinematicCollision3D = get_slide_collision(i)
-			if col != null and absf(col.get_normal().y) < 0.45:
+			if col != null and absf(col.get_normal().y) < 0.40:
 				_speed *= 0.68
 				break
 
 	# Visual suspension pitch & roll
-	var target_roll: float = clampf(_steer_angle * (_speed / 20.0) * 0.15, -0.07, 0.07)
+	var target_roll: float = clampf(_steer_angle * (_speed / 20.0) * 0.14, -0.065, 0.065)
 	_body_pitch = lerpf(_body_pitch, target_pitch, clampf(delta * 8.0, 0.0, 1.0))
 	_body_roll = lerpf(_body_roll, target_roll, clampf(delta * 8.0, 0.0, 1.0))
 	if model_root != null:
 		model_root.rotation.x = _body_pitch
 		model_root.rotation.z = _body_roll
 
-	# Update wheel steering (true front axle) & forward rolling spin
+	# Spin all 4 wheels & steer front 2 wheels!
 	var dist: float = _speed * delta
 	for w in _front_wheels:
 		var sp_node: Node3D = w["spin"]
@@ -484,7 +571,6 @@ func _physics_process(delta: float) -> void:
 		if not engine_player.playing:
 			engine_player.play()
 
-	# Smoothly recenter chase camera behind the tailgate
 	if _driver != null and spring_arm != null:
 		_cam_idle_timer += delta
 		if _cam_idle_timer > 1.2 and absf(_speed) > 1.5:

@@ -1,0 +1,84 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://scripts/sweet_house.gd" id="1_sweet"]
+[ext_resource type="Script" path="res://scripts/jason_controller.gd" id="2_jason"]
+[ext_resource type="Script" path="res://scripts/gta_hud.gd" id="3_hud"]
+[ext_resource type="AudioStream" path="res://assets/audio/step_wood.wav" id="4_step"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_j"]
+radius = 0.24
+height = 1.72
+
+[node name="SweetHouse" type="Node3D"]
+script = ExtResource("1_sweet")
+
+[node name="Jason" type="CharacterBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.45, 0.08, 4.45)
+script = ExtResource("2_jason")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Jason"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.88, 0)
+shape = SubResource("CapsuleShape3D_j")
+
+[node name="ModelPivot" type="Node3D" parent="Jason"]
+
+[node name="CamPivot" type="Node3D" parent="Jason"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.62, 0)
+
+[node name="SpringArm3D" type="SpringArm3D" parent="Jason/CamPivot"]
+spring_length = 1.90
+
+[node name="Camera3D" type="Camera3D" parent="Jason/CamPivot/SpringArm3D"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.30, 0, 0)
+fov = 48.0
+current = true
+
+[node name="StepAudio" type="AudioStreamPlayer" parent="Jason"]
+stream = ExtResource("4_step")
+volume_db = -10.0
+
+[node name="HUD" type="CanvasLayer" parent="."]
+script = ExtResource("3_hud")
+player_path = NodePath("../Jason")
+
+[node name="JoyZone" type="Control" parent="HUD"]
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 34.0
+offset_top = -182.0
+offset_right = 200.0
+offset_bottom = -20.0
+mouse_filter = 2
+
+[node name="JoyBG" type="ColorRect" parent="HUD/JoyZone"]
+layout_mode = 0
+offset_left = 12.0
+offset_top = 12.0
+offset_right = 140.0
+offset_bottom = 140.0
+mouse_filter = 2
+color = Color(1, 1, 1, 0.14)
+
+[node name="JoyKnob" type="ColorRect" parent="HUD/JoyZone/JoyBG"]
+layout_mode = 0
+offset_left = 38.0
+offset_top = 38.0
+offset_right = 90.0
+offset_bottom = 90.0
+mouse_filter = 2
+color = Color(0.95, 0.95, 0.98, 0.72)
+
+[node name="BtnSprint" type="Button" parent="HUD"]
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -154.0
+offset_top = -112.0
+offset_right = -36.0
+offset_bottom = -46.0
+text = "SPRINT"
+
+[connection signal="pressed" from="HUD/BtnSprint" to="HUD" method="_on_sprint_pressed"]

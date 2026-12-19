@@ -21,7 +21,7 @@ var _touch_brake: bool = false
 var _touch_drift: bool = false
 
 const RAPTOR_SPAWN := Vector3(0.0, 0.05, -6.0)
-const JASON_SPAWN := Vector3(-3.2, 0.05, -4.5)
+const JASON_SPAWN := Vector3(-2.65, 0.05, -6.45)
 
 func _ready() -> void:
 	_build_environment()
@@ -35,8 +35,8 @@ func _build_environment() -> void:
 	var env := Environment.new()
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.24, 0.48, 0.82)
-	sky_mat.sky_horizon_color = Color(0.76, 0.84, 0.94)
+	sky_mat.sky_top_color = Color(0.16, 0.42, 0.84)
+	sky_mat.sky_horizon_color = Color(0.58, 0.76, 0.96)
 	sky_mat.ground_horizon_color = Color(0.55, 0.58, 0.62)
 	sky_mat.ground_bottom_color = Color(0.22, 0.24, 0.26)
 	sky.sky_material = sky_mat
@@ -46,8 +46,8 @@ func _build_environment() -> void:
 	env.ambient_light_energy = 0.72
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.76, 0.82, 0.90)
-	env.fog_density = 0.0045
+	env.fog_light_color = Color(0.62, 0.78, 0.95)
+	env.fog_density = 0.0016
 	we.environment = env
 	add_child(we)
 
@@ -165,7 +165,7 @@ func _spawn_raptor() -> void:
 	raptor = GTAVehicle.new()
 	raptor.name = "FordF150Raptor"
 	raptor.position = RAPTOR_SPAWN
-	raptor.rotation_degrees = Vector3(0.0, 180.0, 0.0) # facing south-west toward Jason/camera
+	raptor.rotation_degrees = Vector3(0.0, 0.0, 0.0) # facing north (-Z) straight toward jump ramp
 	raptor.driver_changed.connect(_on_driver_changed)
 	add_child(raptor)
 
@@ -176,7 +176,7 @@ func _setup_jason() -> void:
 	if jason.has_method("clear_door_portal"):
 		jason.clear_door_portal()
 	if jason.has_method("set_spawn_yaw"):
-		jason.set_spawn_yaw(deg_to_rad(-115.0))
+		jason.set_spawn_yaw(deg_to_rad(-90.0))
 	if hud != null and hud.has_method("setup"):
 		hud.setup(jason)
 	if hud != null and hud.has_signal("menu_requested"):
@@ -316,9 +316,9 @@ func _build_polygon_ui() -> void:
 	sp_panel.add_child(_lbl_speed)
 
 	# Left steering controls (◀ / ▶)
-	_btn_left = _make_hold_button("◀", Vector2(28, -118), Vector2(84, 84), Control.PRESET_BOTTOM_LEFT,
+	_btn_left = _make_hold_button("<", Vector2(28, -118), Vector2(86, 86), Control.PRESET_BOTTOM_LEFT,
 		func(): _touch_l = true, func(): _touch_l = false)
-	_btn_right = _make_hold_button("▶", Vector2(126, -118), Vector2(84, 84), Control.PRESET_BOTTOM_LEFT,
+	_btn_right = _make_hold_button(">", Vector2(128, -118), Vector2(86, 86), Control.PRESET_BOTTOM_LEFT,
 		func(): _touch_r = true, func(): _touch_r = false)
 
 	# Right pedals: Gas, Brake, Drift, Exit
@@ -354,8 +354,9 @@ func _make_hold_button(txt: String, pos: Vector2, sz: Vector2, preset: int, on_d
 	b.set_anchors_preset(preset)
 	b.position = pos
 	b.size = sz
-	b.add_theme_font_size_override("font_size", 15)
-	b.add_theme_stylebox_override("normal", _make_btn_sb(Color(0.08, 0.10, 0.14, 0.68), 20))
+	b.add_theme_font_size_override("font_size", 36 if txt in ["<", ">"] else 15)
+	b.add_theme_color_override("font_color", Color(1, 1, 1, 0.96))
+	b.add_theme_stylebox_override("normal", _make_btn_sb(Color(0.08, 0.10, 0.14, 0.72), 20, Color(1, 1, 1, 0.42)))
 	b.button_down.connect(on_down)
 	b.button_up.connect(on_up)
 	_drive_panel.add_child(b)
@@ -365,7 +366,7 @@ func _reset_raptor() -> void:
 	if raptor == null:
 		return
 	raptor.global_position = RAPTOR_SPAWN
-	raptor.rotation = Vector3(0.0, PI, 0.0)
+	raptor.rotation = Vector3.ZERO
 	raptor.velocity = Vector3.ZERO
 	raptor._speed = 0.0
 

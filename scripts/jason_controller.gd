@@ -612,9 +612,9 @@ func _finish_enter_vehicle(veh: Node) -> void:
 	driving_vehicle = veh
 	visible = true
 	if model_pivot:
-		model_pivot.scale = Vector3.ONE * 0.84
-		model_pivot.position = Vector3(0.0, -0.44, 0.0)
-		model_pivot.rotation = Vector3(0.0, PI, 0.0)
+		model_pivot.scale = Vector3.ONE * 0.76
+		model_pivot.position = Vector3(0.0, -0.52, 0.0)
+		model_pivot.rotation = Vector3(0.0, 0.0, 0.0)
 	global_transform = veh.get_driver_seat_transform()
 	if col_shape:
 		col_shape.disabled = true
@@ -856,9 +856,9 @@ func _physics_process(delta: float) -> void:
 			global_transform = driving_vehicle.get_driver_seat_transform()
 			velocity = Vector3.ZERO
 			if model_pivot:
-				model_pivot.scale = Vector3.ONE * 0.84
-				model_pivot.position = Vector3(0.0, -0.44, 0.0)
-				model_pivot.rotation = Vector3(0.0, PI, 0.0)
+				model_pivot.scale = Vector3.ONE * 0.76
+				model_pivot.position = Vector3(0.0, -0.52, 0.0)
+				model_pivot.rotation = Vector3(0.0, 0.0, 0.0)
 			var dw := clampf(delta * 14.0, 0.0, 1.0)
 			var st: float = float(driving_vehicle.get("_steer_angle")) if driving_vehicle.get("_steer_angle") != null else 0.0
 			_set_bone_quat("GLTF_created_0_rootJoint", rest_rot.get("GLTF_created_0_rootJoint", Quaternion.IDENTITY), dw)

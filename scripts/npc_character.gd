@@ -228,11 +228,13 @@ func interact_scare(from_pos: Vector3) -> String:
 	_last_line = _pick(lines_scare, "Эй! Не подходи! Всё, я ухожу!")
 	return _last_line
 
-func take_damage(amount: float, hit_dir: Vector3 = Vector3.ZERO) -> void:
+func take_damage(amount: float, hit_info = Vector3.ZERO, _is_gun: bool = false) -> void:
 	if mood == Mood.KO:
 		return
 	hp = maxf(0.0, hp - amount)
-	var d := hit_dir
+	var d := Vector3.ZERO
+	if hit_info is Vector3:
+		d = (global_position - (hit_info as Vector3)) if _is_gun else (hit_info as Vector3)
 	d.y = 0.0
 	if d.length() < 0.05:
 		d = Vector3(0.0, 0.0, 1.0)

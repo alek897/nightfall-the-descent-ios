@@ -519,24 +519,25 @@ func _fire_rifle() -> void:
 		if not hit.is_empty():
 			end_pt = hit["position"]
 			var col_obj = hit.get("collider")
+			var hit_nrm: Vector3 = hit.get("normal", Vector3.UP)
 			if col_obj != null and col_obj.has_method("take_damage"):
 				var is_head: bool = end_pt.y > (col_obj.global_position.y + 1.42)
 				col_obj.take_damage(65.0 if is_head else 34.0, end_pt, true)
-				_spawn_impact(end_pt, Color(0.95, 0.14, 0.14))
+				CombatVFX.spawn_blood_impact(get_tree().current_scene, end_pt, ray_dir)
 			elif col_obj != null and col_obj.is_in_group("vehicles"):
-				var nrm: Vector3 = hit.get("normal", Vector3.UP)
-				col_obj.add_glass_bullet_hole(end_pt, nrm)
+				col_obj.add_glass_bullet_hole(end_pt, hit_nrm)
 				var rel_y: float = end_pt.y - col_obj.global_position.y
 				if rel_y >= 0.72 and rel_y <= 1.42 and col_obj.damage_cabin_cop(end_pt, 52.0):
-					_spawn_impact(end_pt, Color(0.95, 0.14, 0.14))
+					CombatVFX.spawn_blood_impact(get_tree().current_scene, end_pt, ray_dir)
 				else:
-					_spawn_impact(end_pt, Color(0.85, 0.92, 1.0))
+					CombatVFX.spawn_surface_impact(get_tree().current_scene, end_pt, hit_nrm)
 			else:
-				_spawn_impact(end_pt, Color(1.0, 0.72, 0.25))
+				CombatVFX.spawn_surface_impact(get_tree().current_scene, end_pt, hit_nrm)
 			emit_signal("combat_hit")
 		var active_muz := pistol_muzzle_mesh if weapon_id == 2 else muzzle_mesh
 		var muz_pos := active_muz.global_position if active_muz else (global_position + Vector3(0, 1.4, 0))
-		_spawn_tracer(muz_pos, end_pt)
+		CombatVFX.spawn_muzzle_flash(get_tree().current_scene, muz_pos, ray_dir)
+		CombatVFX.spawn_tracer(get_tree().current_scene, muz_pos, end_pt)
 
 func _spawn_impact(pos: Vector3, col: Color) -> void:
 	var m := MeshInstance3D.new()

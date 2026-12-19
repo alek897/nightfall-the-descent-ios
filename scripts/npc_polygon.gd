@@ -4,6 +4,7 @@ extends Node3D
 @onready var hud: CanvasLayer = $HUD
 
 const NPCScript = preload("res://scripts/npc_character.gd")
+const MilitaryScript = preload("res://scripts/military_npc.gd")
 
 var _env: Environment = null
 var _sky_mat: ProceduralSkyMaterial = null
@@ -269,6 +270,26 @@ func _spawn_npcs() -> void:
 		npc.set_player_ref(jason)
 		_npcs.append(npc)
 
+	# Tactical Military Soldier NPC patrolling the courtyard with two-handed M4A4
+	var soldier := MilitaryScript.new()
+	soldier.setup({
+		"name": "Сержант",
+		"role": "Военный • M4A4",
+		"pos": Vector3(1.2, 0.05, -0.4),
+		"patrol": [
+			Vector3(1.2, 0.05, -0.4),
+			Vector3(2.8, 0.05, -5.8),
+			Vector3(0.4, 0.05, -5.6),
+			Vector3(2.4, 0.05, 5.2),
+		]
+	})
+	add_child(soldier)
+	soldier.set_player_ref(jason)
+	soldier.npc_spoken.connect(func(n: Node, line: String):
+		_show_dialogue(n, line, false)
+	)
+	_npcs.append(soldier)
+
 func _setup_jason() -> void:
 	if jason == null:
 		return
@@ -498,7 +519,7 @@ func _process(delta: float) -> void:
 
 	# Contextual Talk button
 	if _btn_talk != null:
-		if not _dialogue_open and _nearest_npc != null and _nearest_npc.mood != NPCScript.Mood.KO:
+		if not _dialogue_open and _nearest_npc != null and _nearest_npc.get_mood_label() != "БЕЗ СОЗНАНИЯ" and _nearest_npc.get_mood_label() != "УБИТ":
 			_btn_talk.visible = true
 			_btn_talk.text = "ПОГОВОРИТЬ: " + _nearest_npc.npc_name.to_upper()
 		else:

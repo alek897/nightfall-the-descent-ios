@@ -26,7 +26,7 @@ var button_positions: Dictionary = {}
 var next_scene_path: String = "res://scenes/LivingRoom.tscn"
 var money: int = 3500
 var game_minutes: float = 1190.0 # 19:50 default evening start
-var collected_pickups: Dictionary = {}
+var collected_pickups: Array = []
 var pending_crash_report: String = ""
 var _last_stage: String = ""
 
@@ -40,7 +40,7 @@ func _ready() -> void:
 	load_settings()
 	apply_all()
 
-func get_speed_mult() -> float:
+func get_speed_mult(_idx: int = 0) -> float:
 	return 1.0
 
 func set_stage(stage: String) -> void:

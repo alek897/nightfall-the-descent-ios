@@ -1,0 +1,579 @@
+[gd_scene load_steps=26 format=3]
+
+[ext_resource type="Script" path="res://scripts/fps_player.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/models/hk416_a7.glb" id="2"]
+[ext_resource type="Texture2D" path="res://assets/ui/joy_base.png" id="3"]
+[ext_resource type="Texture2D" path="res://assets/ui/joy_knob.png" id="4"]
+[ext_resource type="Texture2D" path="res://assets/ui/btn_fire.png" id="5"]
+[ext_resource type="Texture2D" path="res://assets/ui/btn_reload.png" id="6"]
+[ext_resource type="Texture2D" path="res://assets/ui/btn_ads.png" id="7"]
+[ext_resource type="Texture2D" path="res://assets/ui/btn_switch.png" id="8"]
+[ext_resource type="Texture2D" path="res://assets/ui/btn_grenade.png" id="9"]
+[ext_resource type="Texture2D" path="res://assets/ui/btn_knife.png" id="10"]
+[ext_resource type="Texture2D" path="res://assets/ui/btn_jump.png" id="11"]
+[ext_resource type="Texture2D" path="res://assets/ui/btn_crouch.png" id="12"]
+[ext_resource type="Texture2D" path="res://assets/ui/btn_pause.png" id="13"]
+[ext_resource type="AudioStream" path="res://assets/audio/hk416_shot_1.wav" id="14"]
+[ext_resource type="AudioStream" path="res://assets/audio/hk416_shot_2.wav" id="15"]
+[ext_resource type="AudioStream" path="res://assets/audio/hk416_shot_3.wav" id="16"]
+[ext_resource type="AudioStream" path="res://assets/audio/hk416_dry_fire.wav" id="17"]
+[ext_resource type="AudioStream" path="res://assets/audio/hk416_mag_out.wav" id="18"]
+[ext_resource type="AudioStream" path="res://assets/audio/hk416_mag_in.wav" id="19"]
+[ext_resource type="AudioStream" path="res://assets/audio/hk416_bolt_rack.wav" id="20"]
+[ext_resource type="AudioStream" path="res://assets/audio/hk416_ads_in.wav" id="21"]
+[ext_resource type="AudioStream" path="res://assets/audio/hk416_ads_out.wav" id="22"]
+[ext_resource type="AudioStream" path="res://assets/audio/hk416_knife_slash.wav" id="23"]
+[ext_resource type="AudioStream" path="res://assets/audio/hk416_grenade_pull.wav" id="24"]
+[ext_resource type="AudioStream" path="res://assets/audio/hk416_footstep_1.wav" id="25"]
+[ext_resource type="AudioStream" path="res://assets/audio/hk416_footstep_2.wav" id="26"]
+[ext_resource type="AudioStream" path="res://assets/audio/hk416_horror_ambience.wav" id="27"]
+
+[sub_resource type="CapsuleShape3D" id="Shape_Player"]
+radius = 0.36
+height = 1.78
+
+[sub_resource type="StyleBoxFlat" id="Style_AmmoPanel"]
+bg_color = Color(0.08, 0.09, 0.11, 0.72)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.85, 0.88, 0.92, 0.45)
+corner_radius_top_left = 18
+corner_radius_top_right = 18
+corner_radius_bottom_right = 18
+corner_radius_bottom_left = 18
+content_margin_left = 22.0
+content_margin_top = 12.0
+content_margin_right = 22.0
+content_margin_bottom = 12.0
+
+[node name="FPSPlayer" type="CharacterBody3D"]
+collision_layer = 2
+collision_mask = 1
+script = ExtResource("1")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.89, 0)
+shape = SubResource("Shape_Player")
+
+[node name="Head" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.62, 0)
+
+[node name="Camera3D" type="Camera3D" parent="Head"]
+current = true
+fov = 72.0
+near = 0.03
+far = 260.0
+
+[node name="WeaponPivot" type="Node3D" parent="Head/Camera3D"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.02, -0.06, -0.1)
+
+[node name="HK416Model" parent="Head/Camera3D/WeaponPivot" instance=ExtResource("2")]
+transform = Transform3D(-0.18, 0, 0, 0, 0.18, 0, 0, 0, -0.18, 0, -0.22, -0.18)
+
+[node name="MuzzleFlash" type="OmniLight3D" parent="Head/Camera3D/WeaponPivot"]
+visible = false
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.08, 0.02, -0.78)
+light_color = Color(1, 0.78, 0.42, 1)
+light_energy = 7.5
+omni_range = 8.0
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="BtnPause" type="TextureButton" parent="HUD"]
+offset_left = 48.0
+offset_top = 42.0
+offset_right = 136.0
+offset_bottom = 130.0
+texture_normal = ExtResource("13")
+ignore_texture_size = true
+stretch_mode = 5
+
+[node name="AmmoPanel" type="PanelContainer" parent="HUD"]
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -356.0
+offset_top = 36.0
+offset_right = -48.0
+offset_bottom = 148.0
+theme_override_styles/panel = SubResource("Style_AmmoPanel")
+
+[node name="HBox" type="HBoxContainer" parent="HUD/AmmoPanel"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="MagLabel" type="Label" parent="HUD/AmmoPanel/HBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 52
+text = "30"
+
+[node name="ResLabel" type="Label" parent="HUD/AmmoPanel/HBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.76, 0.79, 0.82, 0.9)
+theme_override_font_sizes/font_size = 28
+text = "/ 120"
+vertical_alignment = 2
+
+[node name="WeaponName" type="Label" parent="HUD/AmmoPanel/HBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.98, 0.76, 0.24, 1)
+theme_override_font_sizes/font_size = 22
+text = "HK416 A7"
+horizontal_alignment = 2
+
+[node name="PipRow" type="HBoxContainer" parent="HUD/AmmoPanel"]
+layout_mode = 2
+size_flags_vertical = 8
+theme_override_constants/separation = 6
+
+[node name="Pip1" type="ColorRect" parent="HUD/AmmoPanel/PipRow"]
+custom_minimum_size = Vector2(14, 10)
+layout_mode = 2
+color = Color(0.98, 0.74, 0.22, 0.95)
+
+[node name="Pip2" type="ColorRect" parent="HUD/AmmoPanel/PipRow"]
+custom_minimum_size = Vector2(14, 10)
+layout_mode = 2
+color = Color(0.98, 0.74, 0.22, 0.95)
+
+[node name="Pip3" type="ColorRect" parent="HUD/AmmoPanel/PipRow"]
+custom_minimum_size = Vector2(14, 10)
+layout_mode = 2
+color = Color(0.98, 0.74, 0.22, 0.95)
+
+[node name="Pip4" type="ColorRect" parent="HUD/AmmoPanel/PipRow"]
+custom_minimum_size = Vector2(14, 10)
+layout_mode = 2
+color = Color(0.98, 0.74, 0.22, 0.95)
+
+[node name="Pip5" type="ColorRect" parent="HUD/AmmoPanel/PipRow"]
+custom_minimum_size = Vector2(14, 10)
+layout_mode = 2
+color = Color(0.98, 0.74, 0.22, 0.95)
+
+[node name="Pip6" type="ColorRect" parent="HUD/AmmoPanel/PipRow"]
+custom_minimum_size = Vector2(14, 10)
+layout_mode = 2
+color = Color(0.98, 0.74, 0.22, 0.95)
+
+[node name="Pip7" type="ColorRect" parent="HUD/AmmoPanel/PipRow"]
+custom_minimum_size = Vector2(14, 10)
+layout_mode = 2
+color = Color(0.98, 0.74, 0.22, 0.95)
+
+[node name="Pip8" type="ColorRect" parent="HUD/AmmoPanel/PipRow"]
+custom_minimum_size = Vector2(14, 10)
+layout_mode = 2
+color = Color(0.98, 0.74, 0.22, 0.95)
+
+[node name="Pip9" type="ColorRect" parent="HUD/AmmoPanel/PipRow"]
+custom_minimum_size = Vector2(14, 10)
+layout_mode = 2
+color = Color(0.98, 0.74, 0.22, 0.95)
+
+[node name="Pip10" type="ColorRect" parent="HUD/AmmoPanel/PipRow"]
+custom_minimum_size = Vector2(14, 10)
+layout_mode = 2
+color = Color(0.98, 0.74, 0.22, 0.95)
+
+[node name="Pip11" type="ColorRect" parent="HUD/AmmoPanel/PipRow"]
+custom_minimum_size = Vector2(14, 10)
+layout_mode = 2
+color = Color(0.98, 0.74, 0.22, 0.95)
+
+[node name="Pip12" type="ColorRect" parent="HUD/AmmoPanel/PipRow"]
+custom_minimum_size = Vector2(14, 10)
+layout_mode = 2
+color = Color(0.98, 0.74, 0.22, 0.95)
+
+[node name="Crosshair" type="Control" parent="HUD"]
+layout_mode = 3
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+mouse_filter = 2
+
+[node name="Dot" type="ColorRect" parent="HUD/Crosshair"]
+offset_left = -2.0
+offset_top = -2.0
+offset_right = 2.0
+offset_bottom = 2.0
+mouse_filter = 2
+color = Color(1, 0.22, 0.22, 0.95)
+
+[node name="Top" type="ColorRect" parent="HUD/Crosshair"]
+offset_left = -1.0
+offset_top = -22.0
+offset_right = 1.0
+offset_bottom = -12.0
+mouse_filter = 2
+
+[node name="Bottom" type="ColorRect" parent="HUD/Crosshair"]
+offset_left = -1.0
+offset_top = 12.0
+offset_right = 1.0
+offset_bottom = 22.0
+mouse_filter = 2
+
+[node name="Left" type="ColorRect" parent="HUD/Crosshair"]
+offset_left = -22.0
+offset_top = -1.0
+offset_right = -12.0
+offset_bottom = 1.0
+mouse_filter = 2
+
+[node name="Right" type="ColorRect" parent="HUD/Crosshair"]
+offset_left = 12.0
+offset_top = -1.0
+offset_right = 22.0
+offset_bottom = 1.0
+mouse_filter = 2
+
+[node name="JoystickBase" type="TextureRect" parent="HUD"]
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 88.0
+offset_top = -360.0
+offset_right = 338.0
+offset_bottom = -110.0
+mouse_filter = 2
+texture = ExtResource("3")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Knob" type="TextureRect" parent="HUD/JoystickBase"]
+layout_mode = 0
+offset_left = 73.0
+offset_top = 73.0
+offset_right = 177.0
+offset_bottom = 177.0
+mouse_filter = 2
+texture = ExtResource("4")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="BtnKnife" type="TextureButton" parent="HUD"]
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 368.0
+offset_top = -180.0
+offset_right = 468.0
+offset_bottom = -80.0
+texture_normal = ExtResource("10")
+ignore_texture_size = true
+stretch_mode = 5
+
+[node name="LblKnife" type="Label" parent="HUD"]
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 368.0
+offset_top = -78.0
+offset_right = 468.0
+offset_bottom = -50.0
+theme_override_font_sizes/font_size = 18
+text = "НОЖ"
+horizontal_alignment = 1
+
+[node name="BtnFire" type="TextureButton" parent="HUD"]
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -336.0
+offset_top = -426.0
+offset_right = -116.0
+offset_bottom = -206.0
+texture_normal = ExtResource("5")
+ignore_texture_size = true
+stretch_mode = 5
+
+[node name="BtnReload" type="TextureButton" parent="HUD"]
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -164.0
+offset_top = -540.0
+offset_right = -44.0
+offset_bottom = -420.0
+texture_normal = ExtResource("6")
+ignore_texture_size = true
+stretch_mode = 5
+
+[node name="LblReload" type="Label" parent="HUD"]
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -184.0
+offset_top = -418.0
+offset_right = -24.0
+offset_bottom = -390.0
+theme_override_font_sizes/font_size = 17
+text = "ПЕРЕЗАР."
+horizontal_alignment = 1
+
+[node name="BtnADS" type="TextureButton" parent="HUD"]
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -476.0
+offset_top = -530.0
+offset_right = -362.0
+offset_bottom = -416.0
+texture_normal = ExtResource("7")
+ignore_texture_size = true
+stretch_mode = 5
+
+[node name="LblADS" type="Label" parent="HUD"]
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -476.0
+offset_top = -414.0
+offset_right = -362.0
+offset_bottom = -386.0
+theme_override_font_sizes/font_size = 17
+text = "ЦЕЛЬ"
+horizontal_alignment = 1
+
+[node name="BtnSwitch" type="TextureButton" parent="HUD"]
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -368.0
+offset_top = -636.0
+offset_right = -260.0
+offset_bottom = -528.0
+texture_normal = ExtResource("8")
+ignore_texture_size = true
+stretch_mode = 5
+
+[node name="LblSwitch" type="Label" parent="HUD"]
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -368.0
+offset_top = -526.0
+offset_right = -260.0
+offset_bottom = -498.0
+theme_override_font_sizes/font_size = 17
+text = "СМЕНА"
+horizontal_alignment = 1
+
+[node name="BtnGrenade" type="TextureButton" parent="HUD"]
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -520.0
+offset_top = -700.0
+offset_right = -416.0
+offset_bottom = -596.0
+texture_normal = ExtResource("9")
+ignore_texture_size = true
+stretch_mode = 5
+
+[node name="LblGrenade" type="Label" parent="HUD"]
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -530.0
+offset_top = -594.0
+offset_right = -406.0
+offset_bottom = -566.0
+theme_override_font_sizes/font_size = 17
+text = "ГРАНАТА"
+horizontal_alignment = 1
+
+[node name="BtnJump" type="TextureButton" parent="HUD"]
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -492.0
+offset_top = -196.0
+offset_right = -384.0
+offset_bottom = -88.0
+texture_normal = ExtResource("11")
+ignore_texture_size = true
+stretch_mode = 5
+
+[node name="LblJump" type="Label" parent="HUD"]
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -492.0
+offset_top = -86.0
+offset_right = -384.0
+offset_bottom = -58.0
+theme_override_font_sizes/font_size = 17
+text = "ПРЫЖОК"
+horizontal_alignment = 1
+
+[node name="BtnCrouch" type="TextureButton" parent="HUD"]
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -152.0
+offset_top = -192.0
+offset_right = -52.0
+offset_bottom = -92.0
+texture_normal = ExtResource("12")
+ignore_texture_size = true
+stretch_mode = 5
+
+[node name="StatusToast" type="Label" parent="HUD"]
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -240.0
+offset_top = 56.0
+offset_right = 240.0
+offset_bottom = 98.0
+theme_override_colors/font_color = Color(0.98, 0.85, 0.45, 1)
+theme_override_font_sizes/font_size = 24
+horizontal_alignment = 1
+
+[node name="PauseOverlay" type="ColorRect" parent="HUD"]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.02, 0.025, 0.03, 0.82)
+
+[node name="Panel" type="PanelContainer" parent="HUD/PauseOverlay"]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -240.0
+offset_top = -220.0
+offset_right = 240.0
+offset_bottom = 220.0
+
+[node name="VBox" type="VBoxContainer" parent="HUD/PauseOverlay/Panel"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="Title" type="Label" parent="HUD/PauseOverlay/Panel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 32
+text = "ПАУЗА"
+horizontal_alignment = 1
+
+[node name="BtnResume" type="Button" parent="HUD/PauseOverlay/Panel/VBox"]
+custom_minimum_size = Vector2(0, 52)
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "ПРОДОЛЖИТЬ"
+
+[node name="BtnRefill" type="Button" parent="HUD/PauseOverlay/Panel/VBox"]
+custom_minimum_size = Vector2(0, 52)
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "ПОПОЛНИТЬ ПАТРОНЫ"
+
+[node name="BtnFPS" type="Button" parent="HUD/PauseOverlay/Panel/VBox"]
+custom_minimum_size = Vector2(0, 52)
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "FPS: 60"
+
+[node name="SensLabel" type="Label" parent="HUD/PauseOverlay/Panel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "Чувствительность камеры"
+
+[node name="SensSlider" type="HSlider" parent="HUD/PauseOverlay/Panel/VBox"]
+layout_mode = 2
+min_value = 1.5
+max_value = 9.0
+step = 0.25
+value = 4.0
+
+[node name="VolLabel" type="Label" parent="HUD/PauseOverlay/Panel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "Громкость"
+
+[node name="VolSlider" type="HSlider" parent="HUD/PauseOverlay/Panel/VBox"]
+layout_mode = 2
+min_value = 0.0
+max_value = 1.0
+step = 0.05
+value = 0.88
+
+[node name="Audio" type="Node" parent="."]
+
+[node name="Shot1" type="AudioStreamPlayer" parent="Audio"]
+stream = ExtResource("14")
+
+[node name="Shot2" type="AudioStreamPlayer" parent="Audio"]
+stream = ExtResource("15")
+
+[node name="Shot3" type="AudioStreamPlayer" parent="Audio"]
+stream = ExtResource("16")
+
+[node name="DryFire" type="AudioStreamPlayer" parent="Audio"]
+stream = ExtResource("17")
+
+[node name="MagOut" type="AudioStreamPlayer" parent="Audio"]
+stream = ExtResource("18")
+
+[node name="MagIn" type="AudioStreamPlayer" parent="Audio"]
+stream = ExtResource("19")
+
+[node name="BoltRack" type="AudioStreamPlayer" parent="Audio"]
+stream = ExtResource("20")
+
+[node name="AdsIn" type="AudioStreamPlayer" parent="Audio"]
+stream = ExtResource("21")
+
+[node name="AdsOut" type="AudioStreamPlayer" parent="Audio"]
+stream = ExtResource("22")
+
+[node name="Knife" type="AudioStreamPlayer" parent="Audio"]
+stream = ExtResource("23")
+
+[node name="Grenade" type="AudioStreamPlayer" parent="Audio"]
+stream = ExtResource("24")
+
+[node name="Step1" type="AudioStreamPlayer" parent="Audio"]
+stream = ExtResource("25")
+
+[node name="Step2" type="AudioStreamPlayer" parent="Audio"]
+stream = ExtResource("26")
+
+[node name="Ambience" type="AudioStreamPlayer" parent="Audio"]
+stream = ExtResource("27")
+volume_db = -10.0

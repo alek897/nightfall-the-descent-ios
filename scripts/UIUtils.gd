@@ -67,24 +67,19 @@ static func attach_spring_press(ctrl: Control, scale_down: float = 0.96) -> void
 					tw.tween_property(ctrl, "scale", Vector2.ONE, 0.28)
 	)
 
-static func make_rounded_icon(tex_path: String, icon_size: float, corner_radius: int = 15) -> Control:
-	var holder := PanelContainer.new()
-	holder.custom_minimum_size = Vector2(icon_size, icon_size)
-	holder.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
-	holder.add_theme_stylebox_override("panel", style_box(Color(0.18, 0.18, 0.20), corner_radius, Color(1, 1, 1, 0.12), 1))
-	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-
+# Zero clip_children! Uses pre-masked antialiased squircle PNGs directly for 100% iOS Mobile renderer reliability.
+static func make_rounded_icon(tex_path: String, icon_size: float, _corner_radius: int = 15) -> Control:
 	var tex_rect := TextureRect.new()
 	tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	tex_rect.custom_minimum_size = Vector2(icon_size, icon_size)
-	tex_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tex_rect.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tex_rect.size = Vector2(icon_size, icon_size)
+	tex_rect.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	tex_rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if ResourceLoader.exists(tex_path):
 		tex_rect.texture = load(tex_path)
-	holder.add_child(tex_rect)
-	return holder
+	return tex_rect
 
 static func make_separator(color: Color, left_indent: int = 0) -> Control:
 	var m := MarginContainer.new()

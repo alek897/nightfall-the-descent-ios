@@ -8,6 +8,7 @@ extends Control
 
 var progress: float = 0.0
 var done: bool = false
+var target_scene: String = "res://scenes/rpd_station.tscn"
 
 var tips_en := [
     "Tip: Headshots slow enemies down, but leg shots can stagger them reliably.",
@@ -24,20 +25,30 @@ var tips_ru := [
 ]
 
 func _ready() -> void:
+    if SaveManager.pending_load_target != "" and ResourceLoader.exists(SaveManager.pending_load_target):
+        target_scene = SaveManager.pending_load_target
     status_label.text = "LOADING  —  " + SaveManager.pending_load_label.to_upper()
     var tips := tips_ru if SettingsManager.language == "ru" else tips_en
     tip_label.text = tips[randi() % tips.size()]
     return_btn.visible = false
     return_btn.text = "RETURN TO MAIN MENU" if SettingsManager.language == "en" else "ВЕРНУТЬСЯ В МЕНЮ"
     return_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
+    ResourceLoader.load_threaded_request(target_scene)
 
 func _process(delta: float) -> void:
     spinner.rotation += delta * 2.8
     if done:
         return
-    progress = min(progress + delta * 0.42, 1.0)
+    var arr := []
+    var st := ResourceLoader.load_threaded_get_status(target_scene, arr)
+    var real_p := float(arr[0]) if arr.size() > 0 else 0.0
+    progress = max(progress + delta * 0.65, real_p)
+    progress = min(progress, 1.0)
     progress_bar.value = progress * 100.0
-    if progress >= 1.0:
+    if st == ResourceLoader.THREAD_LOAD_LOADED and progress >= 1.0:
         done = true
-        status_label.text = ("READY  —  " if SettingsManager.language == "en" else "ГОТОВО  —  ") + SaveManager.pending_load_label.to_upper()
-        return_btn.visible = true
+        var packed := ResourceLoader.load_threaded_get(target_scene) as PackedScene
+        if packed:
+            get_tree().change_scene_to_packed(packed)
+        else:
+            get_tree().change_scene_to_file(target_scene)

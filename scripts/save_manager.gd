@@ -6,8 +6,8 @@ var selected_campaign: String = "Leon S. Kennedy [1st Run]"
 var selected_difficulty: String = "Standard"
 var selected_costume_leon: String = "R.P.D."
 var selected_costume_claire: String = "Jacket"
-var pending_load_target: String = "res://scenes/main_menu.tscn"
-var pending_load_label: String = "Raccoon City — Gas Station"
+var pending_load_target: String = "res://scenes/rpd_station.tscn"
+var pending_load_label: String = "R.P.D. Police Station"
 
 # Each slot: { "exists": bool, "character": String, "location": String, "time": String, "difficulty": String }
 var slots: Array[Dictionary] = []

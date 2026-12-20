@@ -44,8 +44,8 @@ func _show_slide(i: int) -> void:
 func _input(event: InputEvent) -> void:
     if advancing:
         return
-    var tapped := (event is InputEventMouseButton and event.pressed) or (event is InputEventScreenTouch and event.pressed)
-    var pressed_key := event is InputEventKey and event.pressed and not event.echo
+    var tapped: bool = (event is InputEventMouseButton and event.pressed) or (event is InputEventScreenTouch and event.pressed)
+    var pressed_key: bool = event is InputEventKey and event.pressed and not event.echo
     if tapped or pressed_key:
         advancing = true
         if tween and tween.is_valid():
@@ -55,6 +55,6 @@ func _input(event: InputEvent) -> void:
         tween.tween_callback(func(): _show_slide(idx + 1))
 
 func _go_to_main_menu() -> void:
-    SaveManager.pending_load_target = "res://scenes/main_menu.tscn"
-    SaveManager.pending_load_label = "Raccoon City"
+    SaveManager.pending_load_target = "res://scenes/rpd_station.tscn"
+    SaveManager.pending_load_label = "R.P.D. Police Station"
     get_tree().change_scene_to_file("res://scenes/main_menu.tscn")

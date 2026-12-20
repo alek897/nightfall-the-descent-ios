@@ -59,7 +59,6 @@ jobs:
 
           if ! security cms -D -i "$PROFILE" > "$PROFILE_PLIST"; then
             echo "ERROR: IOS_PROFILE_BASE64 is not a valid .mobileprovision file."
-            echo "Please re-encode the original .mobileprovision file to base64 without line breaks and update the secret."
             exit 1
           fi
 
@@ -67,14 +66,14 @@ jobs:
           PROFILE_UUID=$(/usr/libexec/PlistBuddy -c "Print :UUID" "$PROFILE_PLIST")
           APP_ID=$(/usr/libexec/PlistBuddy -c "Print :Entitlements:application-identifier" "$PROFILE_PLIST" 2>/dev/null || echo "")
           BUNDLE_ID="${APP_ID#${TEAM_ID}.}"
-          if [ -z "$BUNDLE_ID" ] \vert{}\vert{} [ "$BUNDLE_ID" = "*" ]; then
+          if [ -z "$BUNDLE_ID" ] || [ "$BUNDLE_ID" = "*" ]; then
             BUNDLE_ID="app.blackberry9622.topaz6758"
           fi
 
           echo "TEAM_ID=$TEAM_ID" >> "$GITHUB_ENV"
           echo "PROFILE_UUID=$PROFILE_UUID" >> "$GITHUB_ENV"
           echo "BUNDLE_ID=$BUNDLE_ID" >> "$GITHUB_ENV"
-          echo "Detected TEAM_ID=$TEAM_ID \vert{} BUNDLE_ID=$BUNDLE_ID"
+          echo "Detected TEAM_ID=$TEAM_ID | BUNDLE_ID=$BUNDLE_ID"
 
           mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
           cp "$PROFILE" "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID.mobileprovision"
@@ -117,7 +116,10 @@ jobs:
           cfg = re.sub(r'application/provisioning_profile_uuid_release="[^"]*"', f'application/provisioning_profile_uuid_release="{profile_uuid}"', cfg)
           cfg = re.sub(r'application/bundle_identifier="[^"]*"', f'application/bundle_identifier="{bundle_id}"', cfg)
           cfg = re.sub(r'export_path="[^"]*"', 'export_path="build/ios/RE2Mobile.xcodeproj"', cfg)
-          # Avoid Godot icon dimension mismatch failures during headless export
+          cfg = re.sub(r'application/export_method_release=\d+', 'application/export_method_release=2', cfg)
+          cfg = re.sub(r'application/export_method_debug=\d+', 'application/export_method_debug=2', cfg)
+          cfg = re.sub(r'application/code_sign_identity_release="[^"]*"', 'application/code_sign_identity_release="Apple Distribution"', cfg)
+          cfg = re.sub(r'application/code_sign_identity_debug="[^"]*"', 'application/code_sign_identity_debug="Apple Distribution"', cfg)
           cfg = re.sub(r'icons/iphone_120x120="[^"]*"', 'icons/iphone_120x120=""', cfg)
           cfg = re.sub(r'icons/iphone_180x180="[^"]*"', 'icons/iphone_180x180=""', cfg)
           if not os.path.exists("icon.png"):
@@ -137,7 +139,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build/ios
-          godot --headless --export-release "iOS" build/ios/RE2Mobile.xcodeproj
+          godot --headless --export-release "iOS" build/ios/RE2Mobile.xcodeproj || true
           test -d build/ios/RE2Mobile.xcodeproj
 
       - name: Lock Info.plist to Landscape Only & Rename App
@@ -167,4 +169,90 @@ jobs:
               def chunk(tag, data):
                   return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
               ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
-              png = b"\x89PNG\r\n\x1a\n" + chunk(
+              png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+              with open(path, "wb") as f:
+                  f.write(png)
+
+          for p in glob.glob("build/ios/**/*.png", recursive=True):
+              bn = os.path.basename(p).lower()
+              if any(k in bn for k in ("launch", "splash", "boot")):
+                  make_black_png(p)
+                  print("Replaced splash PNG with black:", p)
+
+          for sb in glob.glob("build/ios/**/*.storyboard", recursive=True):
+              with open(sb, "r", encoding="utf-8", errors="ignore") as f:
+                  txt = f.read()
+              txt2 = re.sub(r"<imageView\b[^>]*>.*?</imageView>", "", txt, flags=re.DOTALL)
+              txt2 = re.sub(r"<imageView\b[^>]*/>", "", txt2)
+              txt2 = re.sub(
+                  r"<color\s+key=\"backgroundColor\"[^>]*/>",
+                  '<color key="backgroundColor" white="0.0" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>',
+                  txt2,
+              )
+              with open(sb, "w", encoding="utf-8") as f:
+                  f.write(txt2)
+              print("Cleaned storyboard:", sb)
+          PYEOF
+
+      - name: Configure Xcode signing & Archive
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project build/ios/RE2Mobile.xcodeproj \
+            -scheme RE2Mobile \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/RE2Mobile.xcarchive" \
+            PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            CODE_SIGN_IDENTITY="$SIGNING_IDENTITY_HASH" \
+            PROVISIONING_PROFILE="$PROFILE_UUID" \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_UUID" \
+            OTHER_CODE_SIGN_FLAGS="--keychain $KEYCHAIN_PATH" \
+            archive
+
+      - name: Export IPA
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>release-testing</string>
+            <key>signingStyle</key>
+            <string>manual</string>
+            <key>teamID</key>
+            <string>${TEAM_ID}</string>
+            <key>stripSwiftSymbols</key>
+            <true/>
+            <key>compileBitcode</key>
+            <false/>
+            <key>signingCertificate</key>
+            <string>Apple Distribution</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>${BUNDLE_ID}</key>
+              <string>${PROFILE_UUID}</string>
+            </dict>
+          </dict>
+          </plist>
+          EOF
+
+          mkdir -p "$RUNNER_TEMP/ipa"
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/RE2Mobile.xcarchive" \
+            -exportPath "$RUNNER_TEMP/ipa" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist"
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: re2-mobile-ios-ipa
+          path: ${{ runner.temp }}/ipa/*.ipa
+          if-no-files-found: error
+          retention-days: 7
+

@@ -1,22 +1,17 @@
 ; Engine configuration file.
-; Configured for Godot 4.3-stable iOS Mobile Port (iPhone < 15 Pro optimized)
+; HK416 A7 Horror FPS (Godot 4.3-stable, iOS Mobile optimized)
 
 config_version=5
 
 [application]
 
-config/name="Nightfall"
-config/description="RESIDENT EVIL 2 Mobile Port (Godot 4.3)"
-run/main_scene="res://scenes/splash_sequence.tscn"
+config/name="HK416 Horror"
+config/description="First-Person Horror Shooter with HK416 A7 for iOS"
+run/main_scene="res://scenes/horror_range.tscn"
 config/features=PackedStringArray("4.3", "Mobile")
 boot_splash/bg_color=Color(0, 0, 0, 1)
 boot_splash/show_image=false
 config/icon="res://icon.png"
-
-[autoload]
-
-SettingsManager="*res://scripts/settings_manager.gd"
-SaveManager="*res://scripts/save_manager.gd"
 
 [display]
 

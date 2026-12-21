@@ -13,6 +13,11 @@ var engine_volume: float = 0.85
 var graphics_quality: int = 1 # 0=Low, 1=Medium, 2=High
 var target_fps: int = 60      # 30 or 60
 var shadows_enabled: bool = true
+var adaptive_resolution: bool = true
+var _fps_sample_timer: float = 0.0
+var _fps_accum: float = 0.0
+var _fps_frames: int = 0
+var _dyn_scale: float = 0.88
 
 # Controls & Sensitivity
 var cam_sensitivity: float = 1.0
@@ -135,3 +140,27 @@ func load_settings() -> void:
 			var arr = cfg.get_value("buttons", k, null)
 			if arr is Array and arr.size() == 2:
 				button_positions[String(k)] = Vector2(float(arr[0]), float(arr[1]))
+
+func _process(delta: float) -> void:
+	if not adaptive_resolution:
+		return
+	_fps_sample_timer += delta
+	_fps_accum += delta
+	_fps_frames += 1
+	if _fps_sample_timer >= 1.5 and _fps_frames > 0:
+		var avg_fps: float = float(_fps_frames) / maxf(0.01, _fps_accum)
+		_fps_sample_timer = 0.0
+		_fps_accum = 0.0
+		_fps_frames = 0
+		var vp: Viewport = get_viewport()
+		if vp == null:
+			return
+		var min_sc: float = 0.65 if graphics_quality == 0 else (0.76 if graphics_quality == 1 else 0.85)
+		var max_sc: float = 0.82 if graphics_quality == 0 else (0.92 if graphics_quality == 1 else 1.0)
+		var goal_fps: float = float(target_fps)
+		if avg_fps < goal_fps * 0.82:
+			_dyn_scale = maxf(min_sc, _dyn_scale - 0.04)
+			vp.scaling_3d_scale = _dyn_scale
+		elif avg_fps > goal_fps * 0.96 and _dyn_scale < max_sc:
+			_dyn_scale = minf(max_sc, _dyn_scale + 0.02)
+			vp.scaling_3d_scale = _dyn_scale

@@ -8,7 +8,7 @@ extends Node3D
 @onready var jason: CharacterBody3D = $Jason
 @onready var hud: CanvasLayer = $HUD
 
-const PLAYER_SPAWN := Vector3(0.0, 2.2, 18.0)
+const PLAYER_SPAWN := Vector3(0.0, 1.15, 18.0)
 const MONSTER_SPAWN := Vector3(0.0, 2.0, -6.5)
 
 var _monster: SpikyMonster = null
@@ -40,30 +40,30 @@ func _build_horror_environment() -> void:
 	var we := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.06, 0.055, 0.06)
-	# Moody pale twilight moonlight
+	env.background_color = Color(0.11, 0.12, 0.16)
+	# Moody visible RE4 twilight moonlight (readable on iPhone OLED/LCD)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.32, 0.30, 0.28)
-	env.ambient_light_energy = 0.52
-	# Iconic thick creepy RE4 village fog!
+	env.ambient_light_color = Color(0.50, 0.52, 0.62)
+	env.ambient_light_energy = 1.15
+	# Atmospheric creepy village mist without turning the screen pitch black
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.14, 0.12, 0.11)
-	env.fog_light_energy = 0.72
-	env.fog_density = 0.028
-	env.fog_sky_affect = 0.85
+	env.fog_light_color = Color(0.24, 0.25, 0.30)
+	env.fog_light_energy = 0.95
+	env.fog_density = 0.011
+	env.fog_sky_affect = 0.65
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.04
+	env.tonemap_exposure = 1.25
 	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.14
-	env.adjustment_saturation = 0.84
+	env.adjustment_contrast = 1.08
+	env.adjustment_saturation = 0.90
 	we.environment = env
 	add_child(we)
 
-	# Pale haunting moonlight casting gentle depth
+	# Clear haunting moonlight casting depth across houses and road
 	var moon := DirectionalLight3D.new()
 	moon.rotation_degrees = Vector3(-42.0, -28.0, 0.0)
-	moon.light_color = Color(0.72, 0.74, 0.86)
-	moon.light_energy = 0.85
+	moon.light_color = Color(0.80, 0.84, 0.96)
+	moon.light_energy = 1.65
 	moon.shadow_enabled = false
 	add_child(moon)
 
@@ -125,8 +125,8 @@ func _add_halloween_lights() -> void:
 		var ol := OmniLight3D.new()
 		ol.position = p
 		ol.light_color = Color(1.0, 0.42, 0.10) # Spooky Halloween pumpkin-orange glow
-		ol.light_energy = 2.6
-		ol.omni_range = 16.0
+		ol.light_energy = 4.2
+		ol.omni_range = 22.0
 		ol.shadow_enabled = false
 		add_child(ol)
 
@@ -166,10 +166,10 @@ func _setup_jason() -> void:
 		var fl := SpotLight3D.new()
 		fl.position = Vector3(0.0, -0.08, -0.1)
 		fl.light_color = Color(1.0, 0.93, 0.80)
-		fl.light_energy = 2.8
-		fl.spot_range = 24.0
-		fl.spot_angle = 36.0
-		fl.spot_attenuation = 1.25
+		fl.light_energy = 4.8
+		fl.spot_range = 36.0
+		fl.spot_angle = 44.0
+		fl.spot_attenuation = 1.0
 		fl.shadow_enabled = false
 		cam.add_child(fl)
 	if hud != null and hud.has_method("set_active_player"):

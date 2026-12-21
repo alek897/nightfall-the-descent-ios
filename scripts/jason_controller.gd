@@ -83,6 +83,7 @@ var _action_state := "" # "", "walk_to_seat", "walk_to_car", "open_car_door", "c
 var _car_exit_start := Vector3.ZERO
 var _car_exit_end := Vector3.ZERO
 var _car_door_closed_sent := false
+var _car_tuck_y := 0.0
 const ENTER_CAR_PLAY_TIME := 2.45
 const EXIT_CAR_PLAY_TIME := 2.45
 var _action_timer := 0.0
@@ -445,7 +446,7 @@ func reload_weapon() -> void:
 		return
 	is_reloading = true
 	is_firing = false
-	_reload_timer = 2.00 if weapon_id == 1 else 1.15 if weapon_id == 1 else 1.05
+	_reload_timer = 2.00 if weapon_id == 1 else 1.05
 	if weapon_id == 2 and sfx_pistol_reload:
 		sfx_pistol_reload.play()
 	elif sfx_reload:
@@ -641,7 +642,7 @@ func _finish_enter_vehicle(veh: Node) -> void:
 	visible = true
 	if model_pivot:
 		model_pivot.scale = Vector3.ONE * 0.76
-		model_pivot.position = Vector3(0.0, -0.52, 0.0)
+		model_pivot.position = Vector3(0.0, -0.56, 0.0)
 		model_pivot.rotation = Vector3(0.0, 0.0, 0.0)
 	global_transform = veh.get_driver_seat_transform()
 	if col_shape:
@@ -688,9 +689,10 @@ func exit_vehicle() -> void:
 	velocity = Vector3.ZERO
 	yaw = old_yaw
 	target_yaw = old_yaw
+	_car_tuck_y = -0.56
 	if model_pivot:
-		model_pivot.scale = Vector3.ONE
-		model_pivot.position = Vector3.ZERO
+		model_pivot.scale = Vector3.ONE * 0.76
+		model_pivot.position = Vector3(0.0, _car_tuck_y, 0.0)
 		model_pivot.rotation = Vector3(0.0, veh.rotation.y, 0.0)
 	visible = true
 	if col_shape:
@@ -914,7 +916,7 @@ func _physics_process(delta: float) -> void:
 			velocity = Vector3.ZERO
 			if model_pivot:
 				model_pivot.scale = Vector3.ONE * 0.76
-				model_pivot.position = Vector3(0.0, -0.52, 0.0)
+				model_pivot.position = Vector3(0.0, -0.56, 0.0)
 				model_pivot.rotation = Vector3(0.0, 0.0, 0.0)
 			var dw := clampf(delta * 14.0, 0.0, 1.0)
 			var st: float = float(driving_vehicle.get("_steer_angle")) if driving_vehicle.get("_steer_angle") != null else 0.0
@@ -1050,22 +1052,33 @@ func _physics_process(delta: float) -> void:
 			cur_speed = 0.0
 			if is_instance_valid(_action_vehicle):
 				var seat_p: Vector3 = _action_vehicle.get_driver_seat_transform().origin
-				var slide_u := clampf((u - 0.34) / 0.44, 0.0, 1.0)
+				var slide_u := clampf((u - 0.30) / 0.46, 0.0, 1.0)
 				var ease_u := slide_u * slide_u * (3.0 - 2.0 * slide_u)
+				var duck_u := clampf((u - 0.16) / 0.48, 0.0, 1.0)
+				var duck_e := duck_u * duck_u * (3.0 - 2.0 * duck_u)
 				global_position = _action_target_pos.lerp(seat_p, ease_u)
+				_car_tuck_y = lerpf(0.0, -0.56, duck_e)
+				if model_pivot:
+					model_pivot.scale = Vector3.ONE * lerpf(1.0, 0.76, duck_e)
 				var sit_yaw: float = _action_vehicle.rotation.y
 				model_pivot.rotation.y = lerp_angle(_action_target_yaw, sit_yaw, ease_u)
 				if u >= 0.80 and not _car_door_closed_sent:
 					_car_door_closed_sent = true
 					_action_vehicle.set_door_open(false)
 			if u >= 1.0:
+				_car_tuck_y = -0.56
 				_finish_enter_vehicle(_action_vehicle)
 		elif _action_state == "exit_car_anim":
 			var u := clampf(_action_timer / EXIT_CAR_PLAY_TIME, 0.0, 1.0)
 			cur_speed = 0.0
-			var step_u := clampf((u - 0.14) / 0.56, 0.0, 1.0)
+			var step_u := clampf((u - 0.12) / 0.56, 0.0, 1.0)
 			var ease_u := step_u * step_u * (3.0 - 2.0 * step_u)
+			var stand_u := clampf((u - 0.28) / 0.50, 0.0, 1.0)
+			var stand_e := stand_u * stand_u * (3.0 - 2.0 * stand_u)
 			global_position = _car_exit_start.lerp(_car_exit_end, ease_u)
+			_car_tuck_y = lerpf(-0.56, 0.0, stand_e)
+			if model_pivot:
+				model_pivot.scale = Vector3.ONE * lerpf(0.76, 1.0, stand_e)
 			if is_instance_valid(_action_vehicle):
 				model_pivot.rotation.y = lerp_angle(_action_vehicle.rotation.y, _action_target_yaw, ease_u)
 				if u >= 0.78 and not _car_door_closed_sent:
@@ -1077,7 +1090,9 @@ func _physics_process(delta: float) -> void:
 				_action_vehicle = null
 				_action_state = ""
 				_action_timer = 0.0
+				_car_tuck_y = 0.0
 				if model_pivot:
+					model_pivot.scale = Vector3.ONE
 					model_pivot.position = Vector3.ZERO
 					model_pivot.rotation = Vector3(0.0, _action_target_yaw, 0.0)
 				if col_shape:
@@ -1233,12 +1248,19 @@ func _set_bone(bn: String, euler_delta: Vector3, weight: float = 0.25) -> void:
 	var cur_q := skel.get_bone_pose_rotation(idx)
 	skel.set_bone_pose_rotation(idx, cur_q.slerp(target_q, weight))
 
+func _slerp_short(a: Quaternion, b: Quaternion, t: float) -> Quaternion:
+	var qa := a.normalized()
+	var qb := b.normalized()
+	if qa.dot(qb) < 0.0:
+		qb = -qb
+	return qa.slerp(qb, t)
+
 func _set_bone_quat(bn: String, target_q: Quaternion, weight: float = 0.25) -> void:
 	var idx: int = bone_idx.get(bn, -1)
 	if idx == -1 or skel == null:
 		return
 	var cur_q := skel.get_bone_pose_rotation(idx)
-	skel.set_bone_pose_rotation(idx, cur_q.slerp(target_q, weight))
+	skel.set_bone_pose_rotation(idx, _slerp_short(cur_q, target_q, weight))
 
 func _animate_jason(delta: float) -> void:
 	if skel == null:
@@ -1275,7 +1297,7 @@ func _animate_jason(delta: float) -> void:
 	if _action_state == "enter_car_anim":
 		var u_en := clampf(_action_timer / ENTER_CAR_PLAY_TIME, 0.0, 1.0)
 		var dy_en := AnimLibrary.sample_float(AnimLibrary.JASON_ENTER_CAR_HIPS_DY, u_en)
-		model_pivot.position.y = lerp(model_pivot.position.y, dy_en, delta * 14.0)
+		model_pivot.position.y = lerp(model_pivot.position.y, _car_tuck_y + dy_en * 0.25, delta * 14.0)
 		model_pivot.rotation.x = lerp(model_pivot.rotation.x, 0.0, delta * 12.0)
 		var bw_en := clampf(delta * 18.0, 0.0, 1.0)
 		for bn in AnimLibrary.JASON_ENTER_CAR.keys():
@@ -1284,7 +1306,7 @@ func _animate_jason(delta: float) -> void:
 	elif _action_state == "exit_car_anim":
 		var u_ex := clampf(_action_timer / EXIT_CAR_PLAY_TIME, 0.0, 1.0)
 		var dy_ex := AnimLibrary.sample_float(AnimLibrary.JASON_EXIT_CAR_HIPS_DY, u_ex)
-		model_pivot.position.y = lerp(model_pivot.position.y, dy_ex, delta * 14.0)
+		model_pivot.position.y = lerp(model_pivot.position.y, _car_tuck_y + dy_ex * 0.25, delta * 14.0)
 		model_pivot.rotation.x = lerp(model_pivot.rotation.x, 0.0, delta * 12.0)
 		var bw_ex := clampf(delta * 18.0, 0.0, 1.0)
 		for bn in AnimLibrary.JASON_EXIT_CAR.keys():
@@ -1378,8 +1400,11 @@ func _animate_jason(delta: float) -> void:
 		for bn in ["GLTF_created_0_rootJoint", "ValveBiped.Bip01_Spine_54", "ValveBiped.Bip01_Spine1_53", "ValveBiped.Bip01_Spine2_52", "ValveBiped.Bip01_Head1_29", "ValveBiped.Bip01_L_Clavicle_27", "ValveBiped.Bip01_R_Clavicle_50", "ValveBiped.Bip01_L_Thigh_3", "ValveBiped.Bip01_L_Calf_2", "ValveBiped.Bip01_L_Foot_1", "ValveBiped.Bip01_R_Thigh_7", "ValveBiped.Bip01_R_Calf_6", "ValveBiped.Bip01_R_Foot_5"]:
 			_set_bone_quat(bn, AnimLibrary.sample_quat(AnimLibrary.JASON_JUMP_AIR, bn, jump_u), jw)
 		if not upper_combat:
-			for bn in ["ValveBiped.Bip01_L_UpperArm_26", "ValveBiped.Bip01_L_Forearm_25", "ValveBiped.Bip01_R_UpperArm_49", "ValveBiped.Bip01_R_Forearm_48"]:
-				_set_bone_quat(bn, AnimLibrary.sample_quat(AnimLibrary.JASON_JUMP_AIR, bn, jump_u), jw)
+			# Natural balanced airborne arm pose (avoids 109 deg backward twist in baked jump arms)
+			_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.42, -0.34), jw)
+			_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.42, -0.34), jw)
+			_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(0.0, 0.0, -0.58), jw)
+			_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(0.0, 0.0, -0.58), jw)
 	elif is_crouching:
 		if moving:
 			walk_phase += delta * 5.6
@@ -1419,12 +1444,12 @@ func _animate_jason(delta: float) -> void:
 		for bn in ["GLTF_created_0_rootJoint", "ValveBiped.Bip01_Spine_54", "ValveBiped.Bip01_Spine1_53", "ValveBiped.Bip01_Spine2_52", "ValveBiped.Bip01_Head1_29", "ValveBiped.Bip01_L_Clavicle_27", "ValveBiped.Bip01_R_Clavicle_50", "ValveBiped.Bip01_L_Thigh_3", "ValveBiped.Bip01_L_Calf_2", "ValveBiped.Bip01_L_Foot_1", "ValveBiped.Bip01_R_Thigh_7", "ValveBiped.Bip01_R_Calf_6", "ValveBiped.Bip01_R_Foot_5"]:
 			var qw := AnimLibrary.sample_quat(AnimLibrary.JASON_WALK, bn, _walk_u)
 			var qr := AnimLibrary.sample_quat(AnimLibrary.JASON_RUN, bn, _walk_u)
-			_set_bone_quat(bn, qw.slerp(qr, run_blend), w)
+			_set_bone_quat(bn, _slerp_short(qw, qr, run_blend), w)
 		if not upper_combat:
 			for bn in ["ValveBiped.Bip01_L_UpperArm_26", "ValveBiped.Bip01_L_Forearm_25", "ValveBiped.Bip01_R_UpperArm_49", "ValveBiped.Bip01_R_Forearm_48"]:
 				var qw := AnimLibrary.sample_quat(AnimLibrary.JASON_WALK, bn, _walk_u)
 				var qr := AnimLibrary.sample_quat(AnimLibrary.JASON_RUN, bn, _walk_u)
-				_set_bone_quat(bn, qw.slerp(qr, run_blend), w)
+				_set_bone_quat(bn, _slerp_short(qw, qr, run_blend), w)
 	elif _land_timer > 0.0:
 		var land_u := clampf(1.0 - (_land_timer / 0.26), 0.0, 1.0)
 		var lw := clampf(delta * 20.0, 0.0, 1.0)

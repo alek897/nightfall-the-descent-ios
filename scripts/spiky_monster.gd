@@ -236,7 +236,7 @@ func take_damage(amount: float, hit_pos: Vector3, _is_bullet: bool = true) -> vo
 	hp -= amount
 	_flash_timer = 0.12
 	if get_tree() != null:
-		CombatVfx.spawn_blood(get_tree().current_scene, hit_pos, Vector3.UP)
+		CombatVFX.spawn_blood_impact(get_tree().current_scene, hit_pos, Vector3.UP)
 	if hp <= 0.0:
 		hp = 0.0
 		_enter_down_or_death()

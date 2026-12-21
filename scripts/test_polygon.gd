@@ -74,9 +74,13 @@ func _build_environment() -> void:
 	add_child(_sun)
 
 	_apply_time_of_day(false)
+	if get_node_or_null("/root/WeatherManager") != null:
+		WeatherManager.bind_outdoor_scene(_env, _sky_mat, _sun)
 
 func _apply_time_of_day(night: bool) -> void:
 	_is_night = night
+	if get_node_or_null("/root/WeatherManager") != null:
+		WeatherManager.set_time_hours(22.5 if night else 13.5)
 	if night:
 		_sky_mat.sky_top_color = Color(0.02, 0.04, 0.12)
 		_sky_mat.sky_horizon_color = Color(0.07, 0.11, 0.24)
@@ -176,7 +180,31 @@ func _build_ground_and_props() -> void:
 	var mat_grass := _make_mat(Color(0.24, 0.44, 0.20), 0.95, 0.0)
 
 	_add_mesh_box(Vector3(0.0, -0.62, 0.0), Vector3(420.0, 0.2, 420.0), mat_grass)
+	if get_node_or_null("/root/WeatherManager") != null:
+		WeatherManager.register_wet_material(mat_asphalt)
 	_add_static_box(Vector3(0.0, -0.5, 0.0), Vector3(140.0, 1.0, 140.0), mat_asphalt)
+	# Off-road test zones with real surface metadata for Raptor grip & suspension
+	var mat_sand := _make_mat(Color(0.76, 0.66, 0.44), 0.94, 0.0)
+	var mat_mud := _make_mat(Color(0.26, 0.19, 0.13), 0.88, 0.02)
+	if get_node_or_null("/root/WeatherManager") != null:
+		WeatherManager.register_wet_material(mat_mud)
+	_add_static_box(Vector3(-34.0, -0.42, -16.0), Vector3(26.0, 0.25, 36.0), mat_sand)
+	get_child(get_child_count() - 1).name = "SandZone"
+	_add_static_box(Vector3(-34.0, -0.41, 24.0), Vector3(26.0, 0.25, 28.0), mat_mud)
+	get_child(get_child_count() - 1).name = "MudZone"
+	# Streetlamps auto-controlled by WeatherManager night/storm factor
+	for lz in [-32.0, -8.0, 16.0, 40.0]:
+		_add_mesh_box(Vector3(8.5, 3.6, lz), Vector3(0.24, 7.2, 0.24), mat_metal)
+		_add_mesh_box(Vector3(7.4, 7.1, lz), Vector3(2.4, 0.22, 0.36), mat_metal)
+		var sl := OmniLight3D.new()
+		sl.position = Vector3(6.6, 6.7, lz)
+		sl.light_color = Color(1.0, 0.86, 0.64)
+		sl.light_energy = 0.0
+		sl.omni_range = 20.0
+		sl.shadow_enabled = false
+		add_child(sl)
+		if get_node_or_null("/root/WeatherManager") != null:
+			WeatherManager.register_street_light(sl)
 
 	_add_static_box(Vector3(0.0, 0.9, -70.0), Vector3(140.0, 1.8, 1.6), mat_wall)
 	_add_static_box(Vector3(0.0, 0.9, 70.0), Vector3(140.0, 1.8, 1.6), mat_wall)
@@ -630,3 +658,7 @@ func _process(_delta: float) -> void:
 		if _btn_tailgate != null:
 			_btn_tailgate.visible = (d_tail < 2.65)
 			_btn_tailgate.text = "ЗАКРЫТЬ КУЗОВ" if raptor.is_tailgate_open() else "ОТКРЫТЬ КУЗОВ"
+
+func _exit_tree() -> void:
+	if get_node_or_null("/root/WeatherManager") != null:
+		WeatherManager.unbind_outdoor_scene()

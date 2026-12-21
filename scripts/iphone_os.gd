@@ -54,6 +54,26 @@ var _toast_body: Label = null
 var _toast_chat_id: String = "shirley"
 var _toast_timer: float = 0.0
 
+# Dynamic Island state
+var _di_pill: Button = null
+var _di_lbl: Label = null
+var _di_timer: float = 0.0
+var _di_expanded: bool = false
+
+# Photos & Music real runtime state
+var _captured_photos: Array[Dictionary] = [] # [{tex, time, scene}]
+var _music_player: AudioStreamPlayer = null
+var _music_idx: int = 0
+var _music_playing: bool = false
+const MUSIC_TRACKS: Array = [
+	{"title": "NYC Night Drive", "artist": "KingStar FM", "path": "res://assets/audio/speaker/track_1.mp3"},
+	{"title": "Brooklyn Bass", "artist": "DJ Jason", "path": "res://assets/audio/speaker/track_2.mp3"},
+	{"title": "Midtown Rain", "artist": "Empire Wave", "path": "res://assets/audio/speaker/track_3.mp3"},
+	{"title": "Harlem Drift", "artist": "Raptor Beats", "path": "res://assets/audio/speaker/track_4.mp3"},
+	{"title": "Hudson Sunset", "artist": "Vice NYC", "path": "res://assets/audio/speaker/track_5.mp3"},
+]
+var _browser_page: int = 0
+
 # App data (Telegram OLED dark + YouTube Premium dark)
 var _tg_tab: String = "chats" # "contacts", "calls", "chats", "settings"
 var _tg_search: String = ""
@@ -262,6 +282,11 @@ const ALL_APPS: Array = [
 	["clock", "Часы", "🕒", Color(0.12, 0.12, 0.14)],
 	["settings", "Настройки", "⚙", Color(0.42, 0.44, 0.48)],
 	["phone", "Телефон", "📞", Color(0.20, 0.78, 0.35)],
+	["weather", "Погода", "⛅", Color(0.20, 0.56, 0.94)],
+	["photos", "Фото", "🖼", Color(0.95, 0.42, 0.38)],
+	["maps", "Карты", "🗺", Color(0.22, 0.74, 0.46)],
+	["music", "Музыка", "🎵", Color(0.96, 0.22, 0.36)],
+	["browser", "Safari", "🧭", Color(0.18, 0.60, 0.96)],
 	["tv", "Пульт ТВ", "📺", Color(0.28, 0.42, 0.88)],
 ]
 
@@ -270,6 +295,9 @@ func _ready() -> void:
 	_build_toggle_button()
 	_build_toast()
 	_build_phone_overlay()
+	_build_dynamic_island()
+	_music_player = AudioStreamPlayer.new()
+	add_child(_music_player)
 
 func _make_sb(col: Color, radius: int = 12, bcol: Color = Color(0, 0, 0, 0), bw: int = 0) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
@@ -348,6 +376,7 @@ func show_notification(sender: String, text: String, chat_id: String = "shirley"
 	_toast_title.text = "Telegram • " + sender
 	_toast_body.text = text
 	_toast.visible = true
+	_di_pulse("%s: %s" % [sender, text.left(20)], 3.4)
 	_toast_timer = 7.5
 
 func _build_phone_overlay() -> void:
@@ -1177,6 +1206,11 @@ func _open_app(app_id: String) -> void:
 	elif app_id == "clock": _build_clock_app()
 	elif app_id == "phone": _build_dialer_app()
 	elif app_id == "camera": _build_camera_app()
+	elif app_id == "weather": _build_weather_app()
+	elif app_id == "photos": _build_photos_app()
+	elif app_id == "maps": _build_maps_app()
+	elif app_id == "music": _build_music_app()
+	elif app_id == "browser": _build_browser_app()
 
 	# Smooth iOS zoom-in transition
 	_app_container.pivot_offset = _app_container.size * 0.5
@@ -2531,7 +2565,10 @@ func _build_camera_app() -> void:
 	var shut := Button.new()
 	shut.position = Vector2(100, 386); shut.size = Vector2(54, 54)
 	shut.add_theme_stylebox_override("normal", _make_sb(Color.WHITE, 27, Color(0.75, 0.75, 0.78), 3))
-	shut.pressed.connect(func() -> void: flbl.text = "Фото сохранено!")
+	shut.pressed.connect(func() -> void:
+		_capture_photo_now()
+		flbl.text = "Снимок в Фото (%d)!" % _captured_photos.size()
+	)
 	_app_container.add_child(shut)
 
 func _on_screen_input(event: InputEvent) -> void:
@@ -2567,3 +2604,361 @@ func _process(delta: float) -> void:
 		_toast_timer -= delta
 		if _toast_timer <= 0.0:
 			_toast.visible = false
+	if _di_expanded and _di_timer > 0.0:
+		_di_timer -= delta
+		if _di_timer <= 0.0:
+			_di_collapse()
+
+func _build_dynamic_island() -> void:
+	if _screen_clip == null:
+		return
+	_di_pill = Button.new()
+	_di_pill.position = Vector2((PHONE_W - 16.0 - 88.0) * 0.5, 8.0)
+	_di_pill.size = Vector2(88.0, 22.0)
+	_di_pill.focus_mode = Control.FOCUS_NONE
+	_di_pill.add_theme_stylebox_override("normal", _make_sb(Color(0.02, 0.02, 0.03, 1.0), 11, Color(1, 1, 1, 0.14), 1))
+	_di_pill.add_theme_stylebox_override("hover", _make_sb(Color(0.05, 0.05, 0.07, 1.0), 11, Color(1, 1, 1, 0.20), 1))
+	_di_pill.pressed.connect(func() -> void:
+		if _di_expanded:
+			_di_collapse()
+		elif _music_playing:
+			_di_pulse("♪ " + String(MUSIC_TRACKS[_music_idx]["title"]), 3.5)
+		elif _is_on_call:
+			_di_pulse("📞 Вызов активен", 3.5)
+		elif get_node_or_null("/root/WeatherManager") != null:
+			_di_pulse("%s %d° %s" % [WeatherManager.get_weather_icon(), WeatherManager.get_temperature_c(), WeatherManager.get_weather_name_ru()], 3.5)
+	)
+	_screen_clip.add_child(_di_pill)
+
+	_di_lbl = Label.new()
+	_di_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_di_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_di_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_di_lbl.clip_text = true
+	_di_lbl.add_theme_font_size_override("font_size", 9)
+	_di_lbl.add_theme_color_override("font_color", Color(0.95, 0.96, 1.0))
+	_di_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_di_pill.add_child(_di_lbl)
+
+func _di_pulse(txt: String, duration: float = 3.0) -> void:
+	if _di_pill == null or _di_lbl == null:
+		return
+	_di_expanded = true
+	_di_timer = duration
+	_di_lbl.text = txt
+	var target_w: float = PHONE_W - 44.0
+	var target_x: float = (PHONE_W - 16.0 - target_w) * 0.5
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(_di_pill, "position:x", target_x, 0.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_di_pill, "size:x", target_w, 0.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_di_pill, "size:y", 28.0, 0.20)
+
+func _di_collapse() -> void:
+	if _di_pill == null or _di_lbl == null:
+		return
+	_di_expanded = false
+	_di_timer = 0.0
+	_di_lbl.text = ""
+	var target_x: float = (PHONE_W - 16.0 - 88.0) * 0.5
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(_di_pill, "position:x", target_x, 0.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_di_pill, "size:x", 88.0, 0.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_di_pill, "size:y", 22.0, 0.20)
+
+func _capture_photo_now() -> void:
+	var vp := get_viewport()
+	if vp == null:
+		return
+	var tex := vp.get_texture()
+	if tex == null:
+		return
+	var img: Image = tex.get_image()
+	if img == null:
+		return
+	var img_tex := ImageTexture.create_from_image(img)
+	var sc_name: String = get_tree().current_scene.name if get_tree().current_scene != null else "NYC"
+	_captured_photos.push_front({"tex": img_tex, "time": GameSettings.get_time_string(), "scene": sc_name})
+	if _captured_photos.size() > 12:
+		_captured_photos.pop_back()
+	DirAccess.make_dir_recursive_absolute("user://nyc_photos")
+	img.save_png("user://nyc_photos/photo_%d.png" % Time.get_unix_time_from_system())
+	_di_pulse("📸 Фото сохранено", 2.5)
+
+func _build_weather_app() -> void:
+	var bg := ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.08, 0.16, 0.30, 1.0)
+	_app_container.add_child(bg)
+	_make_app_header("Погода NYC", _go_home, Color(0.08, 0.14, 0.26, 0.96))
+
+	var wm := get_node_or_null("/root/WeatherManager")
+	var icon: String = wm.get_weather_icon() if wm != null else "☀"
+	var temp: int = wm.get_temperature_c() if wm != null else 22
+	var wname: String = wm.get_weather_name_ru() if wm != null else "Ясно"
+	var wet_pct: int = int(round((wm.get_wetness() if wm != null else 0.0) * 100.0))
+	var wind_kmh: int = int(round((wm.get_wind_strength() if wm != null else 0.15) * 42.0))
+	var vis_km: float = wm.get_visibility_km() if wm != null else 18.0
+
+	var hero := Label.new()
+	hero.text = "%s  %d°C" % [icon, temp]
+	hero.position = Vector2(12, 84); hero.size = Vector2(PHONE_W - 40, 44)
+	hero.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hero.add_theme_font_size_override("font_size", 32)
+	hero.add_theme_color_override("font_color", Color.WHITE)
+	_app_container.add_child(hero)
+
+	var sub := Label.new()
+	sub.text = "%s  •  Влажность дорог: %d%%" % [wname, wet_pct]
+	sub.position = Vector2(12, 128); sub.size = Vector2(PHONE_W - 40, 22)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.add_theme_font_size_override("font_size", 11)
+	sub.add_theme_color_override("font_color", Color(0.84, 0.91, 1.0))
+	_app_container.add_child(sub)
+
+	var info_card := PanelContainer.new()
+	info_card.position = Vector2(14, 158); info_card.size = Vector2(PHONE_W - 44, 52)
+	info_card.add_theme_stylebox_override("panel", _make_sb(Color(1, 1, 1, 0.12), 14))
+	_app_container.add_child(info_card)
+	var il := Label.new()
+	il.text = "  Ветер: %d км/ч   •   Видимость: %.1f км
+  Время мира: %s" % [wind_kmh, vis_km, GameSettings.get_time_string()]
+	il.add_theme_font_size_override("font_size", 10)
+	il.add_theme_color_override("font_color", Color(0.92, 0.95, 1.0))
+	info_card.add_child(il)
+
+	if wm != null:
+		var fc_card := PanelContainer.new()
+		fc_card.position = Vector2(14, 218); fc_card.size = Vector2(PHONE_W - 44, 128)
+		fc_card.add_theme_stylebox_override("panel", _make_sb(Color(1, 1, 1, 0.10), 14))
+		_app_container.add_child(fc_card)
+		var fvb := VBoxContainer.new()
+		fvb.add_theme_constant_override("separation", 3)
+		fc_card.add_child(fvb)
+		for f in wm.get_forecast_hours():
+			var fl := Label.new()
+			fl.text = "  %s    %s   %d°   %s" % [f["time"], f["icon"], int(f["temp"]), f["name"]]
+			fl.add_theme_font_size_override("font_size", 10)
+			fl.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
+			fvb.add_child(fl)
+
+		var grid := GridContainer.new()
+		grid.columns = 3
+		grid.position = Vector2(14, 356); grid.size = Vector2(PHONE_W - 44, 130)
+		grid.add_theme_constant_override("h_separation", 6)
+		grid.add_theme_constant_override("v_separation", 6)
+		_app_container.add_child(grid)
+		var presets: Array = [
+			["☀ Ясно", 0], ["⛅ Обл.", 1], ["☁ Пас.", 2],
+			["🌦 Дождь", 3], ["🌧 Ливень", 4], ["⛈ Гроза", 5],
+			["🌫 Туман", 6], ["💨 Ветер", 7], ["🌤 Дымка", 8],
+		]
+		for pr in presets:
+			var pb := Button.new()
+			pb.text = String(pr[0])
+			pb.focus_mode = Control.FOCUS_NONE
+			pb.add_theme_font_size_override("font_size", 9)
+			pb.add_theme_color_override("font_color", Color.WHITE)
+			pb.add_theme_stylebox_override("normal", _make_sb(Color(0.20, 0.42, 0.72, 0.85), 10))
+			var w_id: int = int(pr[1])
+			pb.pressed.connect(func() -> void:
+				wm.set_weather(w_id, false)
+				_di_pulse("%s %s" % [wm.get_weather_icon(), wm.get_weather_name_ru()], 2.6)
+				_open_app("weather")
+			)
+			grid.add_child(pb)
+
+func _build_photos_app() -> void:
+	_make_app_header("Фото (%d)" % _captured_photos.size(), _go_home)
+	if _captured_photos.is_empty():
+		var el := Label.new()
+		el.text = "Снимков пока нет.
+Откройте «Камера» и сделайте фото!"
+		el.position = Vector2(16, 180); el.size = Vector2(PHONE_W - 48, 80)
+		el.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		el.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		el.add_theme_color_override("font_color", Color(0.75, 0.78, 0.84))
+		_app_container.add_child(el)
+		return
+	var scroll := ScrollContainer.new()
+	scroll.position = Vector2(10, 74); scroll.size = Vector2(PHONE_W - 36, PHONE_H - 120)
+	_app_container.add_child(scroll)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
+	scroll.add_child(grid)
+	for item in _captured_photos:
+		var box := VBoxContainer.new()
+		var tr := TextureRect.new()
+		tr.texture = item["tex"]
+		tr.custom_minimum_size = Vector2(108, 70)
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		box.add_child(tr)
+		var cl := Label.new()
+		cl.text = "%s • %s" % [item["time"], item["scene"]]
+		cl.add_theme_font_size_override("font_size", 8)
+		cl.add_theme_color_override("font_color", Color(0.82, 0.84, 0.88))
+		box.add_child(cl)
+		grid.add_child(box)
+
+func _build_maps_app() -> void:
+	_make_app_header("Карты NYC", _go_home, Color(0.10, 0.24, 0.16, 1.0))
+	var card := Panel.new()
+	card.position = Vector2(14, 78); card.size = Vector2(PHONE_W - 44, 240)
+	card.add_theme_stylebox_override("panel", _make_sb(Color(0.12, 0.22, 0.16, 1.0), 16, Color(0.32, 0.72, 0.45, 0.6), 1))
+	_app_container.add_child(card)
+	var sc_name: String = get_tree().current_scene.name if get_tree().current_scene != null else "NYC"
+	var player_pos := Vector3.ZERO
+	var j := get_tree().current_scene.find_child("Jason", true, false) if get_tree().current_scene != null else null
+	if j is Node3D:
+		player_pos = (j as Node3D).global_position
+	var dot := Panel.new()
+	var dx: float = clampf(106.0 + player_pos.x * 1.2, 16.0, 204.0)
+	var dy: float = clampf(114.0 + player_pos.z * 1.2, 16.0, 214.0)
+	dot.position = Vector2(dx, dy); dot.size = Vector2(12, 12)
+	dot.add_theme_stylebox_override("panel", _make_sb(Color(0.20, 0.64, 1.0), 6, Color.WHITE, 2))
+	card.add_child(dot)
+
+	var loc_lbl := Label.new()
+	loc_lbl.position = Vector2(16, 332); loc_lbl.size = Vector2(PHONE_W - 48, 86)
+	loc_lbl.add_theme_font_size_override("font_size", 11)
+	loc_lbl.add_theme_color_override("font_color", Color(0.92, 0.96, 0.94))
+	var wm := get_node_or_null("/root/WeatherManager")
+	var w_txt: String = ("%s %d°C" % [wm.get_weather_icon(), wm.get_temperature_c()]) if wm != null else "☀ 22°C"
+	loc_lbl.text = "Локация: %s
+Координаты: X %.1f / Z %.1f
+Погода: %s
+Время: %s" % [sc_name, player_pos.x, player_pos.z, w_txt, GameSettings.get_time_string()]
+	_app_container.add_child(loc_lbl)
+
+func _music_load_and_play(idx: int) -> void:
+	_music_idx = posmod(idx, MUSIC_TRACKS.size())
+	var tr: Dictionary = MUSIC_TRACKS[_music_idx]
+	if _music_player != null and ResourceLoader.exists(String(tr["path"])):
+		var st: AudioStream = load(String(tr["path"])) as AudioStream
+		if st != null:
+			_music_player.stream = st
+			_music_player.volume_db = -6.0 + linear_to_db(maxf(0.05, GameSettings.master_volume))
+			_music_player.play()
+			_music_playing = true
+			_di_pulse("♪ " + String(tr["title"]), 3.0)
+
+func _build_music_app() -> void:
+	var bg := ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.16, 0.05, 0.09, 1.0)
+	_app_container.add_child(bg)
+	_make_app_header("Музыка", _go_home, Color(0.20, 0.06, 0.11, 0.96))
+	var tr: Dictionary = MUSIC_TRACKS[_music_idx]
+	var art := PanelContainer.new()
+	art.position = Vector2(44, 86); art.size = Vector2(PHONE_W - 104, 150)
+	art.add_theme_stylebox_override("panel", _make_sb(Color(0.88, 0.20, 0.34, 0.92), 20))
+	_app_container.add_child(art)
+	var al := Label.new()
+	al.text = "🎵"
+	al.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	al.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	al.add_theme_font_size_override("font_size", 52)
+	art.add_child(al)
+	var tl := Label.new()
+	tl.text = String(tr["title"])
+	tl.position = Vector2(14, 250); tl.size = Vector2(PHONE_W - 44, 28)
+	tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tl.add_theme_font_size_override("font_size", 15)
+	tl.add_theme_color_override("font_color", Color.WHITE)
+	_app_container.add_child(tl)
+	var sl := Label.new()
+	sl.text = String(tr["artist"])
+	sl.position = Vector2(14, 276); sl.size = Vector2(PHONE_W - 44, 20)
+	sl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sl.add_theme_font_size_override("font_size", 11)
+	sl.add_theme_color_override("font_color", Color(0.95, 0.72, 0.78))
+	_app_container.add_child(sl)
+
+	var row := HBoxContainer.new()
+	row.position = Vector2(28, 326); row.size = Vector2(PHONE_W - 72, 52)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 18)
+	_app_container.add_child(row)
+	for btn_def in [["⏮", -1], ["⏸" if _music_playing else "▶", 0], ["⏭", 1]]:
+		var b := Button.new()
+		b.text = String(btn_def[0])
+		b.custom_minimum_size = Vector2(48, 48)
+		b.focus_mode = Control.FOCUS_NONE
+		b.add_theme_font_size_override("font_size", 20)
+		b.add_theme_stylebox_override("normal", _make_sb(Color(1, 1, 1, 0.16), 24))
+		var act: int = int(btn_def[1])
+		b.pressed.connect(func() -> void:
+			if act == 0:
+				if _music_playing and _music_player != null:
+					_music_player.stop()
+					_music_playing = false
+				else:
+					_music_load_and_play(_music_idx)
+			else:
+				_music_load_and_play(_music_idx + act)
+			_open_app("music")
+		)
+		row.add_child(b)
+
+func _build_browser_app() -> void:
+	_make_app_header("Safari • NYC Web", _go_home, Color(0.10, 0.13, 0.18, 1.0))
+	var tabs := HBoxContainer.new()
+	tabs.position = Vector2(12, 74); tabs.size = Vector2(PHONE_W - 40, 28)
+	tabs.add_theme_constant_override("separation", 4)
+	_app_container.add_child(tabs)
+	var titles := ["Новости", "Raptor", "Погода"]
+	for i in range(3):
+		var tb := Button.new()
+		tb.text = titles[i]
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tb.focus_mode = Control.FOCUS_NONE
+		tb.add_theme_font_size_override("font_size", 9)
+		tb.add_theme_stylebox_override("normal", _make_sb(Color(0.18, 0.48, 0.90) if _browser_page == i else Color(0.18, 0.20, 0.24), 8))
+		var pi: int = i
+		tb.pressed.connect(func() -> void:
+			_browser_page = pi
+			_open_app("browser")
+		)
+		tabs.add_child(tb)
+	var body := Label.new()
+	body.position = Vector2(16, 114); body.size = Vector2(PHONE_W - 48, 360)
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_theme_font_size_override("font_size", 11)
+	body.add_theme_color_override("font_color", Color(0.92, 0.94, 0.98))
+	if _browser_page == 0:
+		body.text = "nyc-daily.local
+
+Нью-Йорк: Новое обновление города
+
+• Добавлена динамическая погода с дождём, туманом и грозой.
+• Полигон полностью готов к испытаниям Ford F-150 Raptor (асфальт, песок, грязь).
+• В Хэллоуин-деревне исправлен свет и анимации персонажа."
+	elif _browser_page == 1:
+		body.text = "ford-raptor.local
+
+Ford F-150 Raptor
+
+• Двигатель: EcoBoost V6 Twin-Turbo
+• Коробка: 6-ступ. автомат с плавным переключением
+• Подвеска: независимая длинноходная 4x4
+• Масса: 2580 кг
+• Режимы покрытия: асфальт / песок / грязь / трава / дождь."
+	else:
+		var wm := get_node_or_null("/root/WeatherManager")
+		if wm != null:
+			body.text = "weather.nyc
+
+Сводка погоды
+
+%s %s
+Температура: %d°C
+Влажность дороги: %d%%
+Ветер: %d км/ч
+Видимость: %.1f км" % [wm.get_weather_icon(), wm.get_weather_name_ru(), wm.get_temperature_c(), int(round(wm.get_wetness() * 100.0)), int(round(wm.get_wind_strength() * 42.0)), wm.get_visibility_km()]
+		else:
+			body.text = "weather.nyc
+
+Ясно, 22°C."
+	_app_container.add_child(body)

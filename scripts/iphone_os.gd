@@ -288,6 +288,15 @@ const ALL_APPS: Array = [
 	["music", "Музыка", "🎵", Color(0.96, 0.22, 0.36)],
 	["browser", "Safari", "🧭", Color(0.18, 0.60, 0.96)],
 	["tv", "Пульт ТВ", "📺", Color(0.28, 0.42, 0.88)],
+	["calendar", "Календарь", "📅", Color(0.92, 0.24, 0.24)],
+	["reminders", "Напомин.", "☑", Color(0.96, 0.56, 0.14)],
+	["contacts", "Контакты", "👤", Color(0.46, 0.48, 0.54)],
+	["appstore", "App Store", "🅰", Color(0.10, 0.50, 0.96)],
+	["wallet", "Wallet", "💳", Color(0.14, 0.14, 0.16)],
+	["health", "Здоровье", "❤", Color(0.94, 0.20, 0.36)],
+	["compass", "Компас", "🧭", Color(0.18, 0.18, 0.20)],
+	["voicememos", "Диктофон", "🎙", Color(0.88, 0.16, 0.24)],
+	["files", "Файлы", "📁", Color(0.18, 0.56, 0.94)],
 ]
 
 func _ready() -> void:
@@ -298,6 +307,13 @@ func _ready() -> void:
 	_build_dynamic_island()
 	_music_player = AudioStreamPlayer.new()
 	add_child(_music_player)
+	var pm := get_node_or_null("/root/PhoneManager")
+	if pm != null:
+		if pm.notif_mgr != null:
+			pm.notif_mgr.notification_added.connect(_on_pm_notif_added)
+			pm.notif_mgr.notifications_cleared.connect(_on_pm_notifs_cleared)
+		pm.app_install_changed.connect(_on_pm_app_install_changed)
+		pm.timer_finished.connect(_on_pm_timer_finished)
 
 func _make_sb(col: Color, radius: int = 12, bcol: Color = Color(0, 0, 0, 0), bw: int = 0) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
@@ -785,31 +801,20 @@ func _build_notification_center() -> void:
 	close_b.pressed.connect(func() -> void: _toggle_shade(""))
 	_notif_panel.add_child(close_b)
 
-	var items: Array = [
-		["Ширли • 20 мин назад", "Зацени телик над камином и напиши 😉", "shirley"],
-		["Дэвид • 1 ч назад", "Холодильник ЗИЛ привезли?", "david"],
-		["NYC News • Сегодня", "Утром ожидается солнечная погода.", "nyc"],
-		["Экранное время", "Доступен отчёт за неделю: 3ч 20м в день.", ""],
-	]
-	for i in range(items.size()):
-		var it: Array = items[i]
-		var card := Button.new()
-		card.position = Vector2(12, 86 + float(i) * 76)
-		card.size = Vector2(PHONE_W - 40, 66)
-		card.focus_mode = Control.FOCUS_NONE
-		card.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		card.text = "  %s\n  %s" % [String(it[0]), String(it[1])]
-		card.add_theme_font_size_override("font_size", 11)
-		card.add_theme_color_override("font_color", Color.WHITE)
-		card.add_theme_stylebox_override("normal", _make_sb(Color(0.14, 0.16, 0.22, 0.88), 16, Color(1, 1, 1, 0.14), 1))
-		var cid: String = String(it[2])
-		card.pressed.connect(func() -> void:
-			_toggle_shade("")
-			if cid != "":
-				_open_chat_id = cid
-				_open_app("telegram")
-		)
-		_notif_panel.add_child(card)
+	var clear_b := Button.new()
+	clear_b.text = "Очистить"
+	clear_b.position = Vector2(PHONE_W - 128, 42)
+	clear_b.size = Vector2(64, 26)
+	clear_b.focus_mode = Control.FOCUS_NONE
+	clear_b.add_theme_font_size_override("font_size", 10)
+	clear_b.add_theme_stylebox_override("normal", _make_sb(Color(1, 1, 1, 0.14), 12))
+	clear_b.pressed.connect(func() -> void:
+		var pm := get_node_or_null("/root/PhoneManager")
+		if pm != null and pm.notif_mgr != null:
+			pm.notif_mgr.clear_all()
+	)
+	_notif_panel.add_child(clear_b)
+	_rebuild_notification_cards()
 
 # ---------------- CONTROL CENTER ----------------
 func _build_control_center() -> void:
@@ -1046,17 +1051,65 @@ func _rebuild_home_screen() -> void:
 		wl2.add_theme_color_override("font_color", Color(0.35, 0.95, 0.55))
 		wvb.add_child(wl2)
 
-	var start_idx: int = 0 if _home_page == 0 else 8
-	var end_idx: int = mini(ALL_APPS.size(), 8 if _home_page == 0 else ALL_APPS.size())
+	var pm_hs := get_node_or_null("/root/PhoneManager")
+	var visible_apps: Array = []
+	for app_entry in ALL_APPS:
+		if pm_hs == null or pm_hs.is_app_installed(String(app_entry[0])):
+			visible_apps.append(app_entry)
+	var page0_cap: int = 8
+	var page_cap: int = 12
+	var total_pages: int = 1
+	if visible_apps.size() > page0_cap:
+		total_pages = 1 + int(ceil(float(visible_apps.size() - page0_cap) / float(page_cap)))
+	_home_page = clampi(_home_page, 0, total_pages - 1)
+	var start_idx: int = 0 if _home_page == 0 else (page0_cap + (_home_page - 1) * page_cap)
+	var end_idx: int = mini(visible_apps.size(), page0_cap if _home_page == 0 else (start_idx + page_cap))
 	var start_y: float = 138.0 if _home_page == 0 else 62.0
 	for i in range(start_idx, end_idx):
 		var local_i: int = i - start_idx
-		var a: Array = ALL_APPS[i]
+		var a: Array = visible_apps[i]
 		var col_i: int = local_i % 4
 		var row_i: int = int(local_i / 4)
 		var px: float = 14.0 + float(col_i) * 59.0
 		var py: float = start_y + float(row_i) * 80.0
 		_add_app_icon(_home_view, String(a[0]), String(a[1]), String(a[2]), a[3] as Color, Vector2(px, py))
+	# Page switcher dots + prev/next
+	if total_pages > 1:
+		var dots_lbl := Label.new()
+		var dots_str: String = ""
+		for pi in range(total_pages):
+			dots_str += "● " if pi == _home_page else "○ "
+		dots_lbl.text = dots_str.strip_edges()
+		dots_lbl.position = Vector2(0, PHONE_H - 160)
+		dots_lbl.size = Vector2(PHONE_W - 16, 18)
+		dots_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		dots_lbl.add_theme_font_size_override("font_size", 10)
+		dots_lbl.add_theme_color_override("font_color", Color(1, 1, 1, 0.78))
+		_home_view.add_child(dots_lbl)
+		if _home_page > 0:
+			var prev_p := Button.new()
+			prev_p.text = "‹"
+			prev_p.position = Vector2(22, PHONE_H - 164)
+			prev_p.size = Vector2(26, 22)
+			prev_p.focus_mode = Control.FOCUS_NONE
+			prev_p.add_theme_stylebox_override("normal", _make_sb(Color(1, 1, 1, 0.16), 11))
+			prev_p.pressed.connect(func() -> void:
+				_home_page = maxi(0, _home_page - 1)
+				_rebuild_home_screen()
+			)
+			_home_view.add_child(prev_p)
+		if _home_page < total_pages - 1:
+			var next_p := Button.new()
+			next_p.text = "›"
+			next_p.position = Vector2(PHONE_W - 64, PHONE_H - 164)
+			next_p.size = Vector2(26, 22)
+			next_p.focus_mode = Control.FOCUS_NONE
+			next_p.add_theme_stylebox_override("normal", _make_sb(Color(1, 1, 1, 0.16), 11))
+			next_p.pressed.connect(func() -> void:
+				_home_page = mini(total_pages - 1, _home_page + 1)
+				_rebuild_home_screen()
+			)
+			_home_view.add_child(next_p)
 
 	# Spotlight Search pill (just like the video!)
 	var sp := Button.new()
@@ -1211,6 +1264,15 @@ func _open_app(app_id: String) -> void:
 	elif app_id == "maps": _build_maps_app()
 	elif app_id == "music": _build_music_app()
 	elif app_id == "browser": _build_browser_app()
+	elif app_id == "calendar": _build_calendar_app()
+	elif app_id == "reminders": _build_reminders_app()
+	elif app_id == "contacts": _build_contacts_app()
+	elif app_id == "appstore": _build_appstore_app()
+	elif app_id == "wallet": _build_wallet_app()
+	elif app_id == "health": _build_health_app()
+	elif app_id == "compass": _build_compass_app()
+	elif app_id == "voicememos": _build_voicememos_app()
+	elif app_id == "files": _build_files_app()
 
 	# Smooth iOS zoom-in transition
 	_app_container.pivot_offset = _app_container.size * 0.5
@@ -2595,6 +2657,12 @@ func _on_screen_input(event: InputEvent) -> void:
 				_rebuild_home_screen()
 
 func _process(delta: float) -> void:
+	if _memo_recording:
+		_memo_timer += delta
+		if _memo_lbl_timer != null and is_instance_valid(_memo_lbl_timer):
+			_memo_lbl_timer.text = "● 00:%02d" % mini(59, int(_memo_timer))
+	if _cur_app == "compass" and is_open:
+		_refresh_compass_labels()
 	var tstr: String = GameSettings.get_time_string()
 	if _status_time:
 		_status_time.text = tstr
@@ -2962,3 +3030,569 @@ Ford F-150 Raptor
 
 Ясно, 22°C."
 	_app_container.add_child(body)
+
+# ---------------- PHONEMANAGER CALLBACKS & LIVE NOTIFICATIONS ----------------
+var _notif_cards_root: Control = null
+var _memo_recording: bool = false
+var _memo_timer: float = 0.0
+var _memo_lbl_timer: Label = null
+var _compass_lbl_deg: Label = null
+var _compass_lbl_pos: Label = null
+var _health_lbl_steps: Label = null
+
+func _on_pm_notif_added(item: Dictionary) -> void:
+	if _notif_panel != null:
+		_rebuild_notification_cards()
+	if not is_open:
+		show_notification(String(item.get("sender", "iPhone")), String(item.get("body", "")), String(item.get("chat_id", "shirley")))
+
+func _on_pm_notifs_cleared() -> void:
+	if _notif_panel != null:
+		_rebuild_notification_cards()
+
+func _on_pm_app_install_changed(_app_id: String, _installed: bool) -> void:
+	if _home_view != null and _cur_app == "home":
+		_rebuild_home_screen()
+
+func _on_pm_timer_finished() -> void:
+	show_notification("Таймер", "Время вышло!", "")
+
+func _rebuild_notification_cards() -> void:
+	if _notif_panel == null:
+		return
+	if _notif_cards_root != null and is_instance_valid(_notif_cards_root):
+		_notif_cards_root.queue_free()
+	_notif_cards_root = Control.new()
+	_notif_cards_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_notif_cards_root.mouse_filter = Control.MOUSE_FILTER_PASS
+	_notif_panel.add_child(_notif_cards_root)
+
+	var scroll := ScrollContainer.new()
+	scroll.position = Vector2(12, 84)
+	scroll.size = Vector2(PHONE_W - 40, PHONE_H - 120)
+	_notif_cards_root.add_child(scroll)
+
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 8)
+	scroll.add_child(vb)
+
+	var pm := get_node_or_null("/root/PhoneManager")
+	var items: Array = []
+	if pm != null and pm.notif_mgr != null:
+		items = pm.notif_mgr.history
+	if items.is_empty():
+		var empty_l := Label.new()
+		empty_l.text = "Нет новых уведомлений"
+		empty_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		empty_l.add_theme_font_size_override("font_size", 11)
+		empty_l.add_theme_color_override("font_color", Color(0.65, 0.70, 0.80))
+		vb.add_child(empty_l)
+		return
+	for i in range(mini(items.size(), 12)):
+		var it: Dictionary = items[i]
+		var card := Button.new()
+		card.custom_minimum_size = Vector2(PHONE_W - 48, 60)
+		card.focus_mode = Control.FOCUS_NONE
+		card.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		card.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		card.text = "  %s • %s\n  %s" % [String(it.get("sender", "")), String(it.get("time", "")), String(it.get("body", ""))]
+		card.add_theme_font_size_override("font_size", 10)
+		card.add_theme_color_override("font_color", Color.WHITE)
+		card.add_theme_stylebox_override("normal", _make_sb(Color(0.14, 0.16, 0.22, 0.90), 14, Color(1, 1, 1, 0.14), 1))
+		var target_app: String = String(it.get("app_id", "telegram"))
+		var cid: String = String(it.get("chat_id", ""))
+		card.pressed.connect(func() -> void:
+			_toggle_shade("")
+			if target_app == "telegram" and cid != "":
+				_open_chat_id = cid
+			_open_app(target_app)
+		)
+		vb.add_child(card)
+
+# ---------------- NEW APPS (SUITE TO 24) ----------------
+func _build_calendar_app() -> void:
+	_make_app_header("Календарь", _go_home, Color(0.10, 0.10, 0.12))
+	var pm := get_node_or_null("/root/PhoneManager")
+	var hdr := Label.new()
+	hdr.text = "Декабрь 2026"
+	hdr.position = Vector2(16, 74)
+	hdr.add_theme_font_size_override("font_size", 15)
+	hdr.add_theme_color_override("font_color", Color(0.95, 0.30, 0.30))
+	_app_container.add_child(hdr)
+
+	var grid := GridContainer.new()
+	grid.columns = 7
+	grid.position = Vector2(12, 102)
+	grid.size = Vector2(PHONE_W - 40, 150)
+	grid.add_theme_constant_override("h_separation", 4)
+	grid.add_theme_constant_override("v_separation", 4)
+	_app_container.add_child(grid)
+
+	var days := ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
+	for dn in days:
+		var dl := Label.new()
+		dl.text = dn
+		dl.custom_minimum_size = Vector2(28, 18)
+		dl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		dl.add_theme_font_size_override("font_size", 9)
+		dl.add_theme_color_override("font_color", Color(0.65, 0.68, 0.75))
+		grid.add_child(dl)
+
+	for d in range(1, 32):
+		var db := Label.new()
+		db.text = str(d)
+		db.custom_minimum_size = Vector2(28, 20)
+		db.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		db.add_theme_font_size_override("font_size", 10)
+		if d == 21:
+			db.add_theme_color_override("font_color", Color(1.0, 0.32, 0.32))
+		else:
+			db.add_theme_color_override("font_color", Color.WHITE)
+		grid.add_child(db)
+
+	var ev_hdr := Label.new()
+	ev_hdr.text = "Ближайшие события"
+	ev_hdr.position = Vector2(16, 260)
+	ev_hdr.add_theme_font_size_override("font_size", 12)
+	ev_hdr.add_theme_color_override("font_color", Color(0.85, 0.88, 0.94))
+	_app_container.add_child(ev_hdr)
+
+	var scroll := ScrollContainer.new()
+	scroll.position = Vector2(12, 286)
+	scroll.size = Vector2(PHONE_W - 40, 172)
+	_app_container.add_child(scroll)
+
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 6)
+	scroll.add_child(vb)
+
+	var events: Array = pm.save_sys.data.get("calendar_events", []) if pm != null else []
+	for ev in events:
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", _make_sb(Color(0.14, 0.14, 0.18), 10))
+		var lbl := Label.new()
+		lbl.text = "  %d дек — %s" % [int(ev.get("day", 21)), String(ev.get("title", "Событие"))]
+		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.add_theme_color_override("font_color", Color.WHITE)
+		card.add_child(lbl)
+		vb.add_child(card)
+
+	var add_b := Button.new()
+	add_b.text = "+ Добавить событие"
+	add_b.position = Vector2(16, PHONE_H - 96)
+	add_b.size = Vector2(PHONE_W - 48, 34)
+	add_b.focus_mode = Control.FOCUS_NONE
+	add_b.add_theme_font_size_override("font_size", 11)
+	add_b.add_theme_stylebox_override("normal", _make_sb(Color(0.92, 0.24, 0.24), 12))
+	add_b.pressed.connect(func() -> void:
+		if pm != null:
+			var arr: Array = pm.save_sys.data.get("calendar_events", [])
+			arr.append({"day": 23 + (arr.size() % 7), "title": "Встреча в NYC #%d" % (arr.size() + 1)})
+			pm.save_sys.data["calendar_events"] = arr
+			pm.save_sys.save_state()
+			_open_app("calendar")
+	)
+	_app_container.add_child(add_b)
+
+func _build_reminders_app() -> void:
+	_make_app_header("Напоминания", _go_home, Color(0.10, 0.10, 0.12))
+	var pm := get_node_or_null("/root/PhoneManager")
+	var scroll := ScrollContainer.new()
+	scroll.position = Vector2(12, 76)
+	scroll.size = Vector2(PHONE_W - 40, PHONE_H - 220)
+	_app_container.add_child(scroll)
+
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 8)
+	scroll.add_child(vb)
+
+	var rems: Array = pm.save_sys.data.get("reminders", []) if pm != null else []
+	for i in range(rems.size()):
+		var rm: Dictionary = rems[i]
+		var done: bool = bool(rm.get("done", false))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		var cb := Button.new()
+		cb.text = ("✓ " if done else "○ ") + String(rm.get("text", ""))
+		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cb.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		cb.focus_mode = Control.FOCUS_NONE
+		cb.add_theme_font_size_override("font_size", 11)
+		cb.add_theme_color_override("font_color", Color(0.55, 0.60, 0.65) if done else Color.WHITE)
+		cb.add_theme_stylebox_override("normal", _make_sb(Color(0.14, 0.14, 0.18), 10))
+		var idx: int = i
+		cb.pressed.connect(func() -> void:
+			if pm != null:
+				var arr: Array = pm.save_sys.data.get("reminders", [])
+				if idx < arr.size():
+					arr[idx]["done"] = not bool(arr[idx].get("done", false))
+					pm.save_sys.data["reminders"] = arr
+					pm.save_sys.save_state()
+					_open_app("reminders")
+		)
+		row.add_child(cb)
+
+		var del_b := Button.new()
+		del_b.text = "✕"
+		del_b.custom_minimum_size = Vector2(28, 30)
+		del_b.focus_mode = Control.FOCUS_NONE
+		del_b.add_theme_stylebox_override("normal", _make_sb(Color(0.32, 0.12, 0.14), 8))
+		del_b.pressed.connect(func() -> void:
+			if pm != null:
+				var arr: Array = pm.save_sys.data.get("reminders", [])
+				if idx < arr.size():
+					arr.remove_at(idx)
+					pm.save_sys.data["reminders"] = arr
+					pm.save_sys.save_state()
+					_open_app("reminders")
+		)
+		row.add_child(del_b)
+		vb.add_child(row)
+
+	var input := LineEdit.new()
+	input.placeholder_text = "Новое напоминание..."
+	input.position = Vector2(12, PHONE_H - 134)
+	input.size = Vector2(PHONE_W - 102, 34)
+	input.add_theme_font_size_override("font_size", 11)
+	_app_container.add_child(input)
+
+	var add_b := Button.new()
+	add_b.text = "+"
+	add_b.position = Vector2(PHONE_W - 84, PHONE_H - 134)
+	add_b.size = Vector2(56, 34)
+	add_b.focus_mode = Control.FOCUS_NONE
+	add_b.add_theme_stylebox_override("normal", _make_sb(Color(0.96, 0.56, 0.14), 10))
+	add_b.pressed.connect(func() -> void:
+		var t: String = input.text.strip_edges()
+		if t != "" and pm != null:
+			var arr: Array = pm.save_sys.data.get("reminders", [])
+			arr.append({"text": t, "done": false})
+			pm.save_sys.data["reminders"] = arr
+			pm.save_sys.save_state()
+			_open_app("reminders")
+	)
+	_app_container.add_child(add_b)
+
+func _build_contacts_app() -> void:
+	_make_app_header("Контакты", _go_home, Color(0.10, 0.10, 0.12))
+	var list := [
+		["Ширли", "+1 (212) 555-0142", "shirley"],
+		["Дэвид", "+1 (212) 555-0198", "david"],
+		["NYC News", "+1 (212) 555-0100", "nyc"],
+		["Ford Service NYC", "+1 (212) 555-0177", ""],
+		["Служба 911", "911", ""],
+	]
+	for i in range(list.size()):
+		var c: Array = list[i]
+		var card := PanelContainer.new()
+		card.position = Vector2(12, 78 + float(i) * 72)
+		card.size = Vector2(PHONE_W - 40, 62)
+		card.add_theme_stylebox_override("panel", _make_sb(Color(0.13, 0.14, 0.18), 14))
+		_app_container.add_child(card)
+		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 6)
+		card.add_child(hb)
+		var info := Label.new()
+		info.text = "  %s\n  %s" % [String(c[0]), String(c[1])]
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.add_theme_font_size_override("font_size", 10)
+		info.add_theme_color_override("font_color", Color.WHITE)
+		hb.add_child(info)
+		var call_b := Button.new()
+		call_b.text = "📞"
+		call_b.custom_minimum_size = Vector2(36, 36)
+		call_b.focus_mode = Control.FOCUS_NONE
+		call_b.add_theme_stylebox_override("normal", _make_sb(Color(0.20, 0.78, 0.35), 18))
+		var num_s: String = String(c[1])
+		call_b.pressed.connect(func() -> void:
+			_dial_num = num_s
+			_open_app("phone")
+		)
+		hb.add_child(call_b)
+		if String(c[2]) != "":
+			var tg_b := Button.new()
+			tg_b.text = "✈"
+			tg_b.custom_minimum_size = Vector2(36, 36)
+			tg_b.focus_mode = Control.FOCUS_NONE
+			tg_b.add_theme_stylebox_override("normal", _make_sb(Color(0.16, 0.62, 0.92), 18))
+			var cid: String = String(c[2])
+			tg_b.pressed.connect(func() -> void:
+				_open_chat_id = cid
+				_open_app("telegram")
+			)
+			hb.add_child(tg_b)
+
+func _build_appstore_app() -> void:
+	_make_app_header("App Store", _go_home, Color(0.08, 0.12, 0.20))
+	var pm := get_node_or_null("/root/PhoneManager")
+	var catalog := [
+		["wallet", "Wallet", "Карты и баланс NYC", Color(0.18, 0.18, 0.22)],
+		["health", "Здоровье", "Шагомер и дистанция", Color(0.94, 0.20, 0.36)],
+		["compass", "Компас", "Азимут и координаты", Color(0.22, 0.22, 0.26)],
+		["voicememos", "Диктофон", "Голосовые заметки", Color(0.88, 0.16, 0.24)],
+		["files", "Файлы", "Фото и сохранения", Color(0.18, 0.56, 0.94)],
+	]
+	for i in range(catalog.size()):
+		var it: Array = catalog[i]
+		var aid: String = String(it[0])
+		var inst: bool = true if pm == null else pm.is_app_installed(aid)
+		var card := PanelContainer.new()
+		card.position = Vector2(12, 78 + float(i) * 74)
+		card.size = Vector2(PHONE_W - 40, 64)
+		card.add_theme_stylebox_override("panel", _make_sb(Color(0.12, 0.14, 0.20), 14))
+		_app_container.add_child(card)
+		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 8)
+		card.add_child(hb)
+		var badge := Label.new()
+		badge.text = "  %s\n  %s" % [String(it[1]), String(it[2])]
+		badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		badge.add_theme_font_size_override("font_size", 10)
+		badge.add_theme_color_override("font_color", Color.WHITE)
+		hb.add_child(badge)
+		var act := Button.new()
+		act.text = "Удалить" if inst else "Скачать"
+		act.custom_minimum_size = Vector2(68, 30)
+		act.focus_mode = Control.FOCUS_NONE
+		act.add_theme_font_size_override("font_size", 10)
+		act.add_theme_stylebox_override("normal", _make_sb(Color(0.26, 0.28, 0.34) if inst else Color(0.10, 0.50, 0.96), 14))
+		act.pressed.connect(func() -> void:
+			if pm != null:
+				pm.toggle_app_installed(aid)
+				_open_app("appstore")
+		)
+		hb.add_child(act)
+
+func _build_wallet_app() -> void:
+	_make_app_header("Wallet", _go_home, Color(0.06, 0.06, 0.08))
+	var pm := get_node_or_null("/root/PhoneManager")
+	var card := PanelContainer.new()
+	card.position = Vector2(14, 80)
+	card.size = Vector2(PHONE_W - 44, 128)
+	card.add_theme_stylebox_override("panel", _make_sb(Color(0.11, 0.14, 0.22), 18, Color(0.45, 0.72, 1.0, 0.35), 1))
+	_app_container.add_child(card)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 6)
+	card.add_child(vb)
+	var title := Label.new()
+	title.text = "  NYC BLACK CARD"
+	title.add_theme_font_size_override("font_size", 11)
+	title.add_theme_color_override("font_color", Color(0.75, 0.85, 1.0))
+	vb.add_child(title)
+	var bal := Label.new()
+	bal.text = "  $ %d" % GameSettings.money
+	bal.add_theme_font_size_override("font_size", 28)
+	bal.add_theme_color_override("font_color", Color(0.35, 0.95, 0.55))
+	vb.add_child(bal)
+	var num := Label.new()
+	num.text = "  ••••  ••••  ••••  4829"
+	num.add_theme_font_size_override("font_size", 12)
+	num.add_theme_color_override("font_color", Color(0.82, 0.86, 0.94))
+	vb.add_child(num)
+
+	var b_add := Button.new()
+	b_add.text = "+ $250"
+	b_add.position = Vector2(14, 222)
+	b_add.size = Vector2((PHONE_W - 52) * 0.5, 34)
+	b_add.focus_mode = Control.FOCUS_NONE
+	b_add.add_theme_stylebox_override("normal", _make_sb(Color(0.18, 0.68, 0.36), 12))
+	b_add.pressed.connect(func() -> void:
+		GameSettings.money += 250
+		if pm != null:
+			pm.record_wallet_tx("Пополнение", 250)
+		_open_app("wallet")
+	)
+	_app_container.add_child(b_add)
+
+	var b_sub := Button.new()
+	b_sub.text = "- $100"
+	b_sub.position = Vector2(20 + (PHONE_W - 52) * 0.5, 222)
+	b_sub.size = Vector2((PHONE_W - 52) * 0.5, 34)
+	b_sub.focus_mode = Control.FOCUS_NONE
+	b_sub.add_theme_stylebox_override("normal", _make_sb(Color(0.68, 0.22, 0.24), 12))
+	b_sub.pressed.connect(func() -> void:
+		if GameSettings.money >= 100:
+			GameSettings.money -= 100
+			if pm != null:
+				pm.record_wallet_tx("Покупка", -100)
+			_open_app("wallet")
+	)
+	_app_container.add_child(b_sub)
+
+	var scroll := ScrollContainer.new()
+	scroll.position = Vector2(14, 268)
+	scroll.size = Vector2(PHONE_W - 44, PHONE_H - 310)
+	_app_container.add_child(scroll)
+	var hvb := VBoxContainer.new()
+	hvb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hvb.add_theme_constant_override("separation", 6)
+	scroll.add_child(hvb)
+	var hist: Array = pm.save_sys.data.get("wallet_history", []) if pm != null else []
+	for tx in hist:
+		var amt: int = int(tx.get("amount", 0))
+		var tl := Label.new()
+		tl.text = "%s • %s   %s$%d" % [String(tx.get("label", "")), String(tx.get("time", "")), "+" if amt >= 0 else "-", abs(amt)]
+		tl.add_theme_font_size_override("font_size", 10)
+		tl.add_theme_color_override("font_color", Color(0.42, 0.92, 0.56) if amt >= 0 else Color(0.95, 0.45, 0.45))
+		hvb.add_child(tl)
+
+func _build_health_app() -> void:
+	_make_app_header("Здоровье", _go_home, Color(0.10, 0.06, 0.08))
+	var pm := get_node_or_null("/root/PhoneManager")
+	var steps: int = pm.get_steps() if pm != null else 0
+	var dist_m: float = pm.get_distance_m() if pm != null else 0.0
+	var kcal: int = int(round(float(steps) * 0.04))
+
+	var card := PanelContainer.new()
+	card.position = Vector2(14, 82)
+	card.size = Vector2(PHONE_W - 44, 150)
+	card.add_theme_stylebox_override("panel", _make_sb(Color(0.16, 0.10, 0.14), 18))
+	_app_container.add_child(card)
+	_health_lbl_steps = Label.new()
+	_health_lbl_steps.text = "  ❤ Активность сегодня\n\n  Шаги: %d\n  Дистанция: %.1f м\n  Калории: ~%d ккал" % [steps, dist_m, kcal]
+	_health_lbl_steps.add_theme_font_size_override("font_size", 13)
+	_health_lbl_steps.add_theme_color_override("font_color", Color.WHITE)
+	card.add_child(_health_lbl_steps)
+
+	var note := Label.new()
+	note.text = "Данные обновляются автоматически во время ходьбы и бега Джейсона по миру."
+	note.position = Vector2(16, 250)
+	note.size = Vector2(PHONE_W - 48, 60)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.add_theme_font_size_override("font_size", 11)
+	note.add_theme_color_override("font_color", Color(0.75, 0.78, 0.85))
+	_app_container.add_child(note)
+
+func _build_compass_app() -> void:
+	_make_app_header("Компас", _go_home, Color(0.06, 0.06, 0.08))
+	_compass_lbl_deg = Label.new()
+	_compass_lbl_deg.position = Vector2(16, 130)
+	_compass_lbl_deg.size = Vector2(PHONE_W - 48, 120)
+	_compass_lbl_deg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_compass_lbl_deg.add_theme_font_size_override("font_size", 36)
+	_compass_lbl_deg.add_theme_color_override("font_color", Color.WHITE)
+	_app_container.add_child(_compass_lbl_deg)
+
+	_compass_lbl_pos = Label.new()
+	_compass_lbl_pos.position = Vector2(16, 270)
+	_compass_lbl_pos.size = Vector2(PHONE_W - 48, 80)
+	_compass_lbl_pos.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_compass_lbl_pos.add_theme_font_size_override("font_size", 12)
+	_compass_lbl_pos.add_theme_color_override("font_color", Color(0.75, 0.80, 0.90))
+	_app_container.add_child(_compass_lbl_pos)
+	_refresh_compass_labels()
+
+func _refresh_compass_labels() -> void:
+	if _compass_lbl_deg == null or not is_instance_valid(_compass_lbl_deg):
+		return
+	var sc := get_tree().current_scene
+	if sc == null:
+		return
+	var j := sc.find_child("Jason", true, false)
+	if j is Node3D:
+		var yaw_deg: float = fposmod(-rad_to_deg((j as Node3D).rotation.y), 360.0)
+		var dirs := ["С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ"]
+		var d_idx: int = int(round(yaw_deg / 45.0)) % 8
+		_compass_lbl_deg.text = "%d° %s" % [int(round(yaw_deg)), dirs[d_idx]]
+		var p: Vector3 = (j as Node3D).global_position
+		if _compass_lbl_pos != null:
+			_compass_lbl_pos.text = "X: %.1f м   Z: %.1f м\nВысота: %.1f м" % [p.x, p.z, p.y]
+	else:
+		_compass_lbl_deg.text = "0° С"
+		if _compass_lbl_pos != null:
+			_compass_lbl_pos.text = "Нью-Йорк"
+
+func _build_voicememos_app() -> void:
+	_make_app_header("Диктофон", _go_home, Color(0.08, 0.06, 0.07))
+	var pm := get_node_or_null("/root/PhoneManager")
+	_memo_lbl_timer = Label.new()
+	_memo_lbl_timer.text = "00:00" if not _memo_recording else "● Запись..."
+	_memo_lbl_timer.position = Vector2(16, 86)
+	_memo_lbl_timer.size = Vector2(PHONE_W - 48, 40)
+	_memo_lbl_timer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_memo_lbl_timer.add_theme_font_size_override("font_size", 24)
+	_memo_lbl_timer.add_theme_color_override("font_color", Color(0.95, 0.25, 0.30) if _memo_recording else Color.WHITE)
+	_app_container.add_child(_memo_lbl_timer)
+
+	var rec_b := Button.new()
+	rec_b.text = "■ Стоп" if _memo_recording else "● Запись"
+	rec_b.position = Vector2((PHONE_W - 16) * 0.5 - 54, 134)
+	rec_b.size = Vector2(108, 38)
+	rec_b.focus_mode = Control.FOCUS_NONE
+	rec_b.add_theme_stylebox_override("normal", _make_sb(Color(0.88, 0.16, 0.24), 19))
+	rec_b.pressed.connect(func() -> void:
+		if not _memo_recording:
+			_memo_recording = true
+			_memo_timer = 0.0
+		else:
+			_memo_recording = false
+			if pm != null:
+				var arr: Array = pm.save_sys.data.get("voice_memos", [])
+				var secs: int = maxi(1, int(round(_memo_timer)))
+				arr.push_front({"title": "Заметка #%d" % (arr.size() + 1), "dur": "00:%02d" % mini(59, secs), "time": GameSettings.get_time_string()})
+				pm.save_sys.data["voice_memos"] = arr
+				pm.save_sys.save_state()
+		_open_app("voicememos")
+	)
+	_app_container.add_child(rec_b)
+
+	var scroll := ScrollContainer.new()
+	scroll.position = Vector2(12, 186)
+	scroll.size = Vector2(PHONE_W - 40, PHONE_H - 230)
+	_app_container.add_child(scroll)
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 6)
+	scroll.add_child(vb)
+
+	var memos: Array = pm.save_sys.data.get("voice_memos", []) if pm != null else []
+	for i in range(memos.size()):
+		var m: Dictionary = memos[i]
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", _make_sb(Color(0.14, 0.14, 0.18), 10))
+		var lbl := Label.new()
+		lbl.text = "  🎙 %s  •  %s  (%s)" % [String(m.get("title", "Запись")), String(m.get("dur", "00:05")), String(m.get("time", ""))]
+		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.add_theme_color_override("font_color", Color.WHITE)
+		card.add_child(lbl)
+		vb.add_child(card)
+
+func _build_files_app() -> void:
+	_make_app_header("Файлы", _go_home, Color(0.08, 0.10, 0.14))
+	var photo_cnt: int = 0
+	var dir := DirAccess.open("user://nyc_photos")
+	if dir != null:
+		dir.list_dir_begin()
+		var fn := dir.get_next()
+		while fn != "":
+			if not dir.current_is_dir() and fn.ends_with(".png"):
+				photo_cnt += 1
+			fn = dir.get_next()
+		dir.list_dir_end()
+	var has_save: bool = FileAccess.file_exists("user://nyc_phone_state.json")
+	var items := [
+		["📁", "nyc_photos (%d фото)" % photo_cnt, "photos"],
+		["📄", "nyc_phone_state.json (%s)" % ("OK" if has_save else "Новый"), ""],
+		["🎵", "NYC Radio (5 треков)", "music"],
+		["🗺", "Карта полигона NYC", "maps"],
+	]
+	for i in range(items.size()):
+		var it: Array = items[i]
+		var btn := Button.new()
+		btn.position = Vector2(12, 80 + float(i) * 66)
+		btn.size = Vector2(PHONE_W - 40, 56)
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.text = "  %s  %s" % [String(it[0]), String(it[1])]
+		btn.add_theme_font_size_override("font_size", 11)
+		btn.add_theme_color_override("font_color", Color.WHITE)
+		btn.add_theme_stylebox_override("normal", _make_sb(Color(0.14, 0.16, 0.22), 14))
+		var target_app: String = String(it[2])
+		btn.pressed.connect(func() -> void:
+			if target_app != "":
+				_open_app(target_app)
+		)
+		_app_container.add_child(btn)

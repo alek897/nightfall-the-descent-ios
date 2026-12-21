@@ -1210,6 +1210,8 @@ func _physics_process(delta: float) -> void:
 		velocity.z = move_toward(velocity.z, 0.0, 10.5 * delta)
 
 	cur_speed = Vector2(velocity.x, velocity.z).length()
+	if is_using_phone and is_sprinting and cur_speed > 3.6 and driving_vehicle == null:
+		set_phone_state(false, false)
 	move_and_slide()
 	_update_gta_camera(delta)
 	_animate_jason(delta)
@@ -1351,6 +1353,11 @@ func _animate_jason(delta: float) -> void:
 			model_pivot.position.y = lerp(model_pivot.position.y, dy_txt, delta * 10.0)
 			for bn in AnimLibrary.JASON_TEXTING.keys():
 				_set_bone_quat(bn, AnimLibrary.sample_quat(AnimLibrary.JASON_TEXTING, bn, u_txt), bw_ph)
+		if hand_phone_node != null and hand_phone_node.visible:
+			if is_on_call:
+				hand_phone_node.rotation_degrees = Vector3(sin(_phone_anim_timer * 2.1) * 1.4, 95.0, -10.0 + cos(_phone_anim_timer * 1.7) * 1.1)
+			else:
+				hand_phone_node.rotation_degrees = Vector3(12.0 + sin(_phone_anim_timer * 3.4) * 1.8, 90.0 + cos(_phone_anim_timer * 2.3) * 1.2, -78.0 + sin(_phone_anim_timer * 2.8) * 1.0)
 		return
 
 	# 1. LYING DOWN SEQUENCE (user Mixamo Stand To Sit -> Lying Down)

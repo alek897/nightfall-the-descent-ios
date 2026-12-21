@@ -1,4 +1,3 @@
-Вот готовый код .github/workflows/build-godot-ios.yml для сборки .ipa на Godot 4.3-stable:
 name: Build Godot iOS IPA
 
 on:
@@ -189,4 +188,3 @@ jobs:
           path: ${{ runner.temp }}/ipa/*.ipa
           if-no-files-found: error
           retention-days: 7
-

@@ -221,6 +221,17 @@ func _attach_sg553() -> void:
 	# Attach to R_Forearm_48 (identity rest rotation) so wrist -90X twist never flips weapons!
 	rifle_attach.bone_name = "ValveBiped.Bip01_R_Forearm_48"
 	skel.add_child(rifle_attach)
+	# 3D iPhone 14 Pro in Jason's right hand for Texting & Calling animations
+	if hand_phone_node == null and ResourceLoader.exists("res://assets/models/iphone_14_pro.glb"):
+		var ph_sc: PackedScene = load("res://assets/models/iphone_14_pro.glb")
+		if ph_sc != null:
+			hand_phone_node = ph_sc.instantiate()
+			hand_phone_node.name = "HandPhone"
+			hand_phone_node.scale = Vector3.ONE * 0.11
+			hand_phone_node.position = Vector3(0.05, 0.04, 0.02)
+			hand_phone_node.rotation_degrees = Vector3(12.0, 90.0, -78.0)
+			hand_phone_node.visible = false
+			rifle_attach.add_child(hand_phone_node)
 
 	var r_scene: PackedScene = load("res://assets/models/m4a4.glb")
 	if r_scene:
@@ -369,17 +380,6 @@ func equip_weapon(id: int) -> void:
 	_draw_timer = 0.35
 	if weapon_id == 0:
 		is_aiming = false
-	# 3D iPhone 14 Pro in Jason's right hand for Texting & Calling animations
-	if hand_phone_node == null and ResourceLoader.exists("res://assets/models/iphone_14_pro.glb"):
-		var ph_sc: PackedScene = load("res://assets/models/iphone_14_pro.glb")
-		if ph_sc != null:
-			hand_phone_node = ph_sc.instantiate()
-			hand_phone_node.name = "HandPhone"
-			hand_phone_node.scale = Vector3.ONE * 0.11
-			hand_phone_node.position = Vector3(0.05, 0.04, 0.02)
-			hand_phone_node.rotation_degrees = Vector3(12.0, 90.0, -78.0)
-			hand_phone_node.visible = false
-			rifle_attach.add_child(hand_phone_node)
 	_sync_weapon_visibility()
 	_emit_current_ammo()
 
@@ -729,13 +729,6 @@ func set_phone_state(using_phone: bool, calling: bool = false) -> void:
 		_sync_weapon_visibility()
 
 func toggle_vehicle() -> void:
-	if is_using_phone and driving_vehicle == null and _action_state == "":
-		velocity.x = 0.0
-		velocity.z = 0.0
-		cur_speed = 0.0
-		_animate_jason(delta)
-		return
-
 	if _action_state != "":
 		return
 	if driving_vehicle != null:
@@ -994,6 +987,13 @@ func _physics_process(delta: float) -> void:
 
 	if cutscene_lock:
 		cur_speed = Vector2(velocity.x, velocity.z).length()
+		_animate_jason(delta)
+		return
+
+	if is_using_phone and driving_vehicle == null and _action_state == "":
+		velocity.x = 0.0
+		velocity.z = 0.0
+		cur_speed = 0.0
 		_animate_jason(delta)
 		return
 

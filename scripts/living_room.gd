@@ -67,9 +67,9 @@ func _enhance_interior_atmosphere() -> void:
 	var we: WorldEnvironment = get_node_or_null("WorldEnvironment")
 	if we and we.environment:
 		var env: Environment = we.environment
-		env.ambient_light_energy = 0.65
+		env.ambient_light_energy = 0.88
 		env.tonemap_mode = Environment.TONE_MAPPER_ACES
-		env.tonemap_exposure = 1.08
+		env.tonemap_exposure = 1.06
 
 func _add_interior_collisions(node: Node) -> void:
 	if node is MeshInstance3D:
@@ -201,14 +201,14 @@ func _spawn_cash_pickups() -> void:
 		mat.albedo_color = Color(0.22, 0.78, 0.34)
 		mat.emission_enabled = true
 		mat.emission = Color(0.20, 0.85, 0.35)
-		mat.emission_energy_multiplier = 1.2
+		mat.emission_energy_multiplier = 0.14
 		bm.material = mat
 		mi.mesh = bm
 		holder.add_child(mi)
 
 		var glow := OmniLight3D.new()
-		glow.light_color = Color(0.35, 1.0, 0.45)
-		glow.light_energy = 0.65
+		glow.light_color = Color(0.65, 0.82, 0.68)
+		glow.light_energy = 0.18
 		glow.omni_range = 1.4
 		glow.shadow_enabled = false
 		holder.add_child(glow)

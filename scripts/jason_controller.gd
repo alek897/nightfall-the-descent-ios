@@ -40,6 +40,10 @@ var _aligned := false
 # Weapon attachment & combat FX
 var rifle_attach: BoneAttachment3D = null
 var rifle_node: Node3D = null
+var hand_phone_node: Node3D = null
+var is_using_phone := false
+var is_on_call := false
+var _phone_anim_timer := 0.0
 var pistol_node: Node3D = null
 var pistol_slide: Node3D = null
 var pistol_mag_node: Node3D = null
@@ -75,7 +79,12 @@ var _land_timer := 0.0
 var _sit_timer := 0.0
 var _lie_timer := 0.0
 var _shoot_anim_timer := 0.0
-var _action_state := "" # "", "walk_to_seat", "walk_to_car", "open_car_door", "climb_in_car"
+var _action_state := "" # "", "walk_to_seat", "walk_to_car", "open_car_door", "climb_in_car", "enter_car_anim", "exit_car_anim"
+var _car_exit_start := Vector3.ZERO
+var _car_exit_end := Vector3.ZERO
+var _car_door_closed_sent := false
+const ENTER_CAR_PLAY_TIME := 2.45
+const EXIT_CAR_PLAY_TIME := 2.45
 var _action_timer := 0.0
 var _action_target_pos := Vector3.ZERO
 var _action_target_yaw := 0.0
@@ -360,6 +369,17 @@ func equip_weapon(id: int) -> void:
 	_draw_timer = 0.35
 	if weapon_id == 0:
 		is_aiming = false
+	# 3D iPhone 14 Pro in Jason's right hand for Texting & Calling animations
+	if hand_phone_node == null and ResourceLoader.exists("res://assets/models/iphone_14_pro.glb"):
+		var ph_sc: PackedScene = load("res://assets/models/iphone_14_pro.glb")
+		if ph_sc != null:
+			hand_phone_node = ph_sc.instantiate()
+			hand_phone_node.name = "HandPhone"
+			hand_phone_node.scale = Vector3.ONE * 0.11
+			hand_phone_node.position = Vector3(0.05, 0.04, 0.02)
+			hand_phone_node.rotation_degrees = Vector3(12.0, 90.0, -78.0)
+			hand_phone_node.visible = false
+			rifle_attach.add_child(hand_phone_node)
 	_sync_weapon_visibility()
 	_emit_current_ammo()
 
@@ -652,34 +672,70 @@ func exit_vehicle() -> void:
 		return
 	var veh: Node = driving_vehicle
 	veh.set_door_open(true)
+	var seat_pos: Vector3 = veh.get_driver_seat_transform().origin
 	var exit_pos: Vector3 = veh.get_door_approach_position()
 	var old_yaw: float = veh.rotation.y + PI
 	veh.set_driver(null)
 	driving_vehicle = null
-	global_position = exit_pos
+	_action_vehicle = veh
+	_action_state = "exit_car_anim"
+	_action_timer = 0.0
+	_action_target_yaw = old_yaw
+	_car_exit_start = seat_pos
+	_car_exit_end = exit_pos
+	_car_door_closed_sent = false
+	global_position = seat_pos
 	velocity = Vector3.ZERO
 	yaw = old_yaw
 	target_yaw = old_yaw
 	if model_pivot:
 		model_pivot.scale = Vector3.ONE
 		model_pivot.position = Vector3.ZERO
-		model_pivot.rotation = Vector3(0.0, old_yaw, 0.0)
+		model_pivot.rotation = Vector3(0.0, veh.rotation.y, 0.0)
 	visible = true
 	if col_shape:
-		col_shape.disabled = false
+		col_shape.disabled = true
 	_sit_timer = 0.0
 	_lie_timer = 0.0
 	_sync_weapon_visibility()
 	if camera:
 		camera.current = true
 	emit_signal("vehicle_changed", null)
-	var tw := create_tween()
-	tw.tween_interval(0.55)
-	tw.tween_callback(func():
-		if is_instance_valid(veh): veh.set_door_open(false)
-	)
+
+func set_phone_state(using_phone: bool, calling: bool = false) -> void:
+	is_using_phone = using_phone
+	is_on_call = using_phone and calling
+	if using_phone:
+		is_sprinting = false
+		is_aiming = false
+		is_firing = false
+		velocity.x = 0.0
+		velocity.z = 0.0
+	else:
+		_phone_anim_timer = 0.0
+	if hand_phone_node != null:
+		hand_phone_node.visible = using_phone
+		if is_on_call:
+			hand_phone_node.position = Vector3(0.04, 0.05, 0.03)
+			hand_phone_node.rotation_degrees = Vector3(0.0, 95.0, -10.0)
+		else:
+			hand_phone_node.position = Vector3(0.05, 0.04, 0.02)
+			hand_phone_node.rotation_degrees = Vector3(12.0, 90.0, -78.0)
+	if rifle_node != null and using_phone:
+		rifle_node.visible = false
+	if pistol_node != null and using_phone:
+		pistol_node.visible = false
+	if not using_phone:
+		_sync_weapon_visibility()
 
 func toggle_vehicle() -> void:
+	if is_using_phone and driving_vehicle == null and _action_state == "":
+		velocity.x = 0.0
+		velocity.z = 0.0
+		cur_speed = 0.0
+		_animate_jason(delta)
+		return
+
 	if _action_state != "":
 		return
 	if driving_vehicle != null:
@@ -982,12 +1038,51 @@ func _physics_process(delta: float) -> void:
 						model_pivot.rotation.y = lerp_angle(model_pivot.rotation.y, atan2(-dir.x, -dir.z), delta * 12.0)
 					cur_speed = WALK_SPEED * 1.35
 				else:
-					_action_state = "open_car_door"
+					_action_state = "enter_car_anim"
 					_action_timer = 0.0
+					_car_door_closed_sent = false
 					cur_speed = 0.0
 					_action_vehicle.set_door_open(true)
 					if _action_vehicle.has_method("begin_boarding_camera"):
 						_action_vehicle.begin_boarding_camera()
+		elif _action_state == "enter_car_anim":
+			var u := clampf(_action_timer / ENTER_CAR_PLAY_TIME, 0.0, 1.0)
+			cur_speed = 0.0
+			if is_instance_valid(_action_vehicle):
+				var seat_p: Vector3 = _action_vehicle.get_driver_seat_transform().origin
+				var slide_u := clampf((u - 0.34) / 0.44, 0.0, 1.0)
+				var ease_u := slide_u * slide_u * (3.0 - 2.0 * slide_u)
+				global_position = _action_target_pos.lerp(seat_p, ease_u)
+				var sit_yaw: float = _action_vehicle.rotation.y
+				model_pivot.rotation.y = lerp_angle(_action_target_yaw, sit_yaw, ease_u)
+				if u >= 0.80 and not _car_door_closed_sent:
+					_car_door_closed_sent = true
+					_action_vehicle.set_door_open(false)
+			if u >= 1.0:
+				_finish_enter_vehicle(_action_vehicle)
+		elif _action_state == "exit_car_anim":
+			var u := clampf(_action_timer / EXIT_CAR_PLAY_TIME, 0.0, 1.0)
+			cur_speed = 0.0
+			var step_u := clampf((u - 0.14) / 0.56, 0.0, 1.0)
+			var ease_u := step_u * step_u * (3.0 - 2.0 * step_u)
+			global_position = _car_exit_start.lerp(_car_exit_end, ease_u)
+			if is_instance_valid(_action_vehicle):
+				model_pivot.rotation.y = lerp_angle(_action_vehicle.rotation.y, _action_target_yaw, ease_u)
+				if u >= 0.78 and not _car_door_closed_sent:
+					_car_door_closed_sent = true
+					_action_vehicle.set_door_open(false)
+			if u >= 1.0:
+				if is_instance_valid(_action_vehicle):
+					_action_vehicle.set_door_open(false)
+				_action_vehicle = null
+				_action_state = ""
+				_action_timer = 0.0
+				if model_pivot:
+					model_pivot.position = Vector3.ZERO
+					model_pivot.rotation = Vector3(0.0, _action_target_yaw, 0.0)
+				if col_shape:
+					col_shape.disabled = false
+				_sync_weapon_visibility()
 		elif _action_state == "open_car_door":
 			# Reference 00:19: left hand pulls handle open while torso leans back slightly
 			model_pivot.rotation.y = lerp_angle(model_pivot.rotation.y, _action_target_yaw, delta * 12.0)
@@ -1176,8 +1271,26 @@ func _animate_jason(delta: float) -> void:
 		var land_u := clampf(1.0 - (_land_timer / 0.26), 0.0, 1.0)
 		hips_bob = AnimLibrary.sample_float(AnimLibrary.JASON_JUMP_LAND_HIPS_DY, land_u) * 0.55
 
-	# 0. CAR DOOR OPEN / CLIMB IN ANIMATION
-	if _action_state == "open_car_door":
+	# 0. CAR ENTER / EXIT ANIMATION (Mixamo baked)
+	if _action_state == "enter_car_anim":
+		var u_en := clampf(_action_timer / ENTER_CAR_PLAY_TIME, 0.0, 1.0)
+		var dy_en := AnimLibrary.sample_float(AnimLibrary.JASON_ENTER_CAR_HIPS_DY, u_en)
+		model_pivot.position.y = lerp(model_pivot.position.y, dy_en, delta * 14.0)
+		model_pivot.rotation.x = lerp(model_pivot.rotation.x, 0.0, delta * 12.0)
+		var bw_en := clampf(delta * 18.0, 0.0, 1.0)
+		for bn in AnimLibrary.JASON_ENTER_CAR.keys():
+			_set_bone_quat(bn, AnimLibrary.sample_quat(AnimLibrary.JASON_ENTER_CAR, bn, u_en), bw_en)
+		return
+	elif _action_state == "exit_car_anim":
+		var u_ex := clampf(_action_timer / EXIT_CAR_PLAY_TIME, 0.0, 1.0)
+		var dy_ex := AnimLibrary.sample_float(AnimLibrary.JASON_EXIT_CAR_HIPS_DY, u_ex)
+		model_pivot.position.y = lerp(model_pivot.position.y, dy_ex, delta * 14.0)
+		model_pivot.rotation.x = lerp(model_pivot.rotation.x, 0.0, delta * 12.0)
+		var bw_ex := clampf(delta * 18.0, 0.0, 1.0)
+		for bn in AnimLibrary.JASON_EXIT_CAR.keys():
+			_set_bone_quat(bn, AnimLibrary.sample_quat(AnimLibrary.JASON_EXIT_CAR, bn, u_ex), bw_ex)
+		return
+	elif _action_state == "open_car_door":
 		model_pivot.position.y = lerp(model_pivot.position.y, 0.0, delta * 10.0)
 		model_pivot.rotation.x = lerp(model_pivot.rotation.x, 0.0, delta * 10.0)
 		var reach := sin(clampf(_action_timer / 0.42, 0.0, 1.0) * PI)
@@ -1198,6 +1311,24 @@ func _animate_jason(delta: float) -> void:
 		_set_bone("ValveBiped.Bip01_R_Calf_6", Vector3(0.0, 0.0, 1.15 * cu), w)
 		_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.48, -0.52), w)
 		_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, -0.48, -0.52), w)
+		return
+
+	# 0.5. PHONE TEXTING / CALLING ANIMATION (Mixamo baked)
+	if is_using_phone and driving_vehicle == null and _action_state == "":
+		_phone_anim_timer += delta
+		var bw_ph := clampf(delta * 14.0, 0.0, 1.0)
+		if is_on_call:
+			var u_call := fposmod(_phone_anim_timer, AnimLibrary.TALK_PHONE_DURATION) / maxf(0.05, AnimLibrary.TALK_PHONE_DURATION)
+			var dy_call := AnimLibrary.sample_float(AnimLibrary.JASON_TALK_PHONE_HIPS_DY, u_call)
+			model_pivot.position.y = lerp(model_pivot.position.y, dy_call, delta * 10.0)
+			for bn in AnimLibrary.JASON_TALK_PHONE.keys():
+				_set_bone_quat(bn, AnimLibrary.sample_quat(AnimLibrary.JASON_TALK_PHONE, bn, u_call), bw_ph)
+		else:
+			var u_txt := fposmod(_phone_anim_timer, AnimLibrary.TEXTING_DURATION) / maxf(0.05, AnimLibrary.TEXTING_DURATION)
+			var dy_txt := AnimLibrary.sample_float(AnimLibrary.JASON_TEXTING_HIPS_DY, u_txt)
+			model_pivot.position.y = lerp(model_pivot.position.y, dy_txt, delta * 10.0)
+			for bn in AnimLibrary.JASON_TEXTING.keys():
+				_set_bone_quat(bn, AnimLibrary.sample_quat(AnimLibrary.JASON_TEXTING, bn, u_txt), bw_ph)
 		return
 
 	# 1. LYING DOWN SEQUENCE (user Mixamo Stand To Sit -> Lying Down)

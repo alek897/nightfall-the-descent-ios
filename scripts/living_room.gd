@@ -469,9 +469,13 @@ func _setup_iphone() -> void:
 	_phone = IPhoneOS.new()
 	_phone.phone_toggled.connect(func(opened: bool) -> void:
 		if jason:
-			jason.cutscene_lock = opened
+			jason.set_phone_state(opened, false)
 		if _phone_3d:
 			_phone_3d.visible = false
+	)
+	_phone.call_state_changed.connect(func(calling: bool) -> void:
+		if jason:
+			jason.set_phone_state(_phone.is_open, calling)
 	)
 	_phone.tv_toggle_requested.connect(_toggle_tv)
 	_phone.sleep_requested.connect(_on_sleep_cutscene)

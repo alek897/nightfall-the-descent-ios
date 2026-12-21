@@ -4,6 +4,7 @@ class_name IPhoneOS
 signal phone_toggled(is_open: bool)
 signal tv_toggle_requested()
 signal sleep_requested()
+signal call_state_changed(is_calling: bool)
 
 const PHONE_W := 274.0
 const PHONE_H := 566.0
@@ -248,6 +249,7 @@ var _yt_likes: int = 8420
 var _yt_liked: bool = false
 var _yt_subbed: bool = false
 var _dial_num: String = ""
+var _is_on_call: bool = false
 var _open_chat_id: String = ""
 
 const ALL_APPS: Array = [
@@ -370,13 +372,15 @@ func _build_phone_overlay() -> void:
 	_btn_exit_hint.pressed.connect(close_phone)
 	_backdrop.add_child(_btn_exit_hint)
 
-	# Centered iPhone 14 Pro body
+	# Bottom-right corner iPhone 14 Pro body (keeps Jason visible in center!)
 	_phone_pivot = Control.new()
-	_phone_pivot.set_anchors_preset(Control.PRESET_CENTER)
-	_phone_pivot.offset_left = -PHONE_W * 0.5
-	_phone_pivot.offset_right = PHONE_W * 0.5
-	_phone_pivot.offset_top = -PHONE_H * 0.5
-	_phone_pivot.offset_bottom = PHONE_H * 0.5
+	_phone_pivot.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_phone_pivot.offset_right = -18.0
+	_phone_pivot.offset_left = -18.0 - PHONE_W
+	_phone_pivot.offset_bottom = -12.0
+	_phone_pivot.offset_top = -12.0 - PHONE_H
+	_phone_pivot.pivot_offset = Vector2(PHONE_W, PHONE_H)
+	_phone_pivot.scale = Vector2(0.84, 0.84)
 	_backdrop.add_child(_phone_pivot)
 
 	# Clipped OLED screen inside bezel (slightly inset so bezel mask frames corners cleanly)
@@ -1090,9 +1094,10 @@ func open_phone() -> void:
 	is_open = true
 	if _toast: _toast.visible = false
 	_backdrop.visible = true
-	_phone_pivot.position.y = get_viewport().get_visible_rect().size.y * 0.5 + 180.0
-	var target_y: float = (get_viewport().get_visible_rect().size.y - PHONE_H) * 0.5
-	create_tween().tween_property(_phone_pivot, "position:y", target_y, 0.30).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	var vp_h: float = get_viewport().get_visible_rect().size.y
+	var target_y: float = vp_h - PHONE_H - 12.0
+	_phone_pivot.position.y = vp_h + 40.0
+	create_tween().tween_property(_phone_pivot, "position:y", target_y, 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	_btn_open_phone.visible = false
 	_lock_view.visible = _is_locked
 	_passcode_view.visible = false
@@ -1117,6 +1122,9 @@ func close_phone() -> void:
 	_backdrop.visible = false
 	_btn_open_phone.visible = true
 	_toggle_shade("")
+	if _is_on_call:
+		_is_on_call = false
+		emit_signal("call_state_changed", false)
 	emit_signal("phone_toggled", false)
 
 func _on_home_indicator_pressed() -> void:
@@ -1622,6 +1630,8 @@ func _build_tg_calls() -> void:
 		start_b.add_theme_stylebox_override("normal", _make_sb(Color(0, 0, 0, 0), 8))
 		start_b.pressed.connect(func() -> void:
 			_tg_calls.insert(0, {"name": "Ширли", "time": "только что", "type": "Исходящий", "missed": false})
+			_is_on_call = true
+			emit_signal("call_state_changed", true)
 			_open_app("telegram")
 		)
 		_app_container.add_child(start_b)
@@ -2488,10 +2498,22 @@ func _build_dialer_app() -> void:
 		)
 		_app_container.add_child(b)
 	var call_b := Button.new()
-	call_b.text = "📞"
+	call_b.text = "✕" if _is_on_call else "📞"
 	call_b.position = Vector2(100, 392); call_b.size = Vector2(50, 50)
-	call_b.add_theme_stylebox_override("normal", _make_sb(Color(0.20, 0.78, 0.35), 25))
-	call_b.pressed.connect(func() -> void: disp.text = "Вызов...")
+	call_b.focus_mode = Control.FOCUS_NONE
+	call_b.add_theme_stylebox_override("normal", _make_sb(Color(0.92, 0.22, 0.22) if _is_on_call else Color(0.20, 0.78, 0.35), 25))
+	call_b.pressed.connect(func() -> void:
+		_is_on_call = not _is_on_call
+		if _is_on_call:
+			disp.text = "Вызов: " + (_dial_num if _dial_num != "" else "Ширли")
+			call_b.text = "✕"
+			call_b.add_theme_stylebox_override("normal", _make_sb(Color(0.92, 0.22, 0.22), 25))
+		else:
+			disp.text = _dial_num
+			call_b.text = "📞"
+			call_b.add_theme_stylebox_override("normal", _make_sb(Color(0.20, 0.78, 0.35), 25))
+		emit_signal("call_state_changed", _is_on_call)
+	)
 	_app_container.add_child(call_b)
 
 func _build_camera_app() -> void:

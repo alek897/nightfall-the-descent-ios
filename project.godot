@@ -17,6 +17,7 @@ boot_splash/use_filter=false
 
 GameSettings="*res://scripts/game_settings.gd"
 WeatherManager="*res://scripts/weather_manager.gd"
+PhoneManager="*res://scripts/phone/phone_manager.gd"
 
 [display]
 

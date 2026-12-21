@@ -474,6 +474,7 @@ func _build_gta6_ui() -> void:
 	)
 	_add_nav_btn("◎  РЕЖИМЫ ИГРЫ", func() -> void: _toggle_subpanel("modes"))
 	_add_nav_btn("◈  ГАРАЖ  •  RAPTOR", func() -> void: _toggle_subpanel("garage"))
+	_add_nav_btn("🛠  MAP EDITOR", func() -> void: _launch_scene("res://scenes/MapEditor.tscn"))
 	_add_nav_btn("🛒  МАГАЗИН 24/7", func() -> void: _launch_scene("res://scenes/GtaStore.tscn"))
 	_add_nav_btn("★  ПРОФИЛЬ", func() -> void: _toggle_subpanel("profile"))
 	_add_nav_btn("⚙  НАСТРОЙКИ", func() -> void: _toggle_subpanel("settings"))

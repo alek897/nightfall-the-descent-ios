@@ -86,7 +86,7 @@ jobs:
               txt2 = re.sub(r"<imageView\b[^>]*/>", "", txt2)
               txt2 = re.sub(
                   r"<color\s+key=\"backgroundColor\"[^>]*/>",
-                  '<color key="backgroundColor" red="0.07" green="0.09" blue="0.13" alpha="1" colorSpace="custom" customColorSpace="genericRGBLinear"/>',
+                  '<color key="backgroundColor" red="0.07" green="0.09" blue="0.13" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>',
                   txt2,
               )
               with open(sb, "w", encoding="utf-8") as f:

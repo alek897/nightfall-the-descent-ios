@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 
-uniform sampler2D albedo_atlas : source_color, filter_linear_mipmap_anisotropic;
+uniform sampler2D albedo_atlas : source_color, filter_linear_mipmap;
 uniform float sway_strength : hint_range(0.0, 0.2) = 0.055;
 uniform float sway_speed : hint_range(0.2, 4.0) = 1.6;
 uniform vec4 sunlit_tint : source_color = vec4(1.08, 1.04, 0.86, 1.0);

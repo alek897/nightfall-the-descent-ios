@@ -22,11 +22,24 @@ jobs:
           set -euo pipefail
           godot --headless --import || true
 
+      - name: Diagnose repo & icon before export
+        run: |
+          echo "=== ROOT ==="
+          ls -la
+          echo "=== ASSETS ==="
+          ls -la assets/textures || true
+          file assets/textures/app_icon.png || true
+          echo "=== EXPORT TEMPLATES ==="
+          ls -la "$HOME/Library/Application Support/Godot/export_templates" || true
+          ls -la "$HOME/Library/Application Support/Godot/export_templates/4.3.stable" || true
+          echo "=== PRESET ==="
+          head -n 45 export_presets.cfg || true
+
       - name: Export iOS Xcode project
         run: |
           set -euo pipefail
           mkdir -p build/ios
-          godot --headless --export-release "iOS" build/ios/Kristaliya.xcodeproj
+          godot --headless --verbose --export-release "iOS" build/ios/Kristaliya.xcodeproj
           test -d build/ios/Kristaliya.xcodeproj
 
       - name: Lock Info.plist to Landscape Only

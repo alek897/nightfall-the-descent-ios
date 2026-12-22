@@ -1,0 +1,266 @@
+class_name Player
+extends CharacterBody3D
+
+## Игрок от первого лица: плавное движение, автопрыжок на 1 блок,
+## DDA-рейкаст по вокселям, разрушение с трещинами и установка с анимацией.
+
+const MOVE_SPEED: float = 5.4
+const ACCEL: float = 16.0
+const JUMP_VELOCITY: float = 7.4
+const MAX_REACH: float = 5.8
+const EYE_HEIGHT: float = 1.62
+
+var world_ref: World
+var touch_controls: TouchControls
+var hud_ref: HUD
+
+var selected_block: int = BlockRegistry.GRASS
+var spawn_point: Vector3 = Vector3(8.5, 34.0, 8.5)
+
+var _camera: Camera3D
+var _yaw: float = 0.0
+var _pitch: float = -0.18
+var _gravity: float = 19.0
+var _bob_time: float = 0.0
+var _jump_queued: bool = false
+var _auto_jump_cd: float = 0.0
+
+var _has_target: bool = false
+var _target_block: Vector3i = Vector3i.ZERO
+var _place_block: Vector3i = Vector3i.ZERO
+
+var _select_box: MeshInstance3D
+var _crack_box: MeshInstance3D
+var _crack_mat: StandardMaterial3D
+var _break_completed_this_hold: bool = false
+
+
+func _ready() -> void:
+	_gravity = float(ProjectSettings.get_setting("physics/3d/default_gravity")) * 1.95
+
+	var col: CollisionShape3D = CollisionShape3D.new()
+	var cap: CapsuleShape3D = CapsuleShape3D.new()
+	cap.radius = 0.34
+	cap.height = 1.72
+	col.shape = cap
+	col.position = Vector3(0.0, 0.86, 0.0)
+	add_child(col)
+
+	_camera = Camera3D.new()
+	_camera.position = Vector3(0.0, EYE_HEIGHT, 0.0)
+	_camera.fov = 72.0
+	_camera.far = 128.0
+	add_child(_camera)
+
+	_build_target_visuals()
+
+
+func _build_target_visuals() -> void:
+	_select_box = MeshInstance3D.new()
+	var sm: BoxMesh = BoxMesh.new()
+	sm.size = Vector3(1.015, 1.015, 1.015)
+	_select_box.mesh = sm
+	var s_mat: StandardMaterial3D = StandardMaterial3D.new()
+	s_mat.albedo_color = Color(1.0, 0.98, 0.92, 0.14)
+	s_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	s_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_select_box.material_override = s_mat
+	_select_box.visible = false
+	_select_box.top_level = true
+	add_child(_select_box)
+
+	_crack_box = MeshInstance3D.new()
+	var cm: BoxMesh = BoxMesh.new()
+	cm.size = Vector3(1.028, 1.028, 1.028)
+	_crack_box.mesh = cm
+	_crack_mat = StandardMaterial3D.new()
+	_crack_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_crack_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_crack_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.0)
+	_crack_mat.albedo_texture = _make_crack_texture()
+	_crack_box.material_override = _crack_mat
+	_crack_box.visible = false
+	_crack_box.top_level = true
+	add_child(_crack_box)
+
+
+func _make_crack_texture() -> ImageTexture:
+	var s: int = 32
+	var img: Image = Image.create(s, s, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var lines: Array = [
+		[Vector2i(16, 16), Vector2i(6, 5)],
+		[Vector2i(16, 16), Vector2i(26, 7)],
+		[Vector2i(16, 16), Vector2i(27, 24)],
+		[Vector2i(16, 16), Vector2i(8, 27)],
+		[Vector2i(16, 16), Vector2i(3, 17)],
+		[Vector2i(16, 16), Vector2i(29, 15)],
+	]
+	for seg in lines:
+		var a: Vector2i = seg[0]
+		var b: Vector2i = seg[1]
+		for t_i in range(18):
+			var t: float = float(t_i) / 17.0
+			var px: int = clampi(int(round(lerpf(float(a.x), float(b.x), t))), 0, s - 1)
+			var py: int = clampi(int(round(lerpf(float(a.y), float(b.y), t))), 0, s - 1)
+			img.set_pixel(px, py, Color(0.08, 0.06, 0.06, 0.92))
+			if px + 1 < s:
+				img.set_pixel(px + 1, py, Color(0.95, 0.92, 0.86, 0.35))
+	return ImageTexture.create_from_image(img)
+
+
+func queue_jump() -> void:
+	_jump_queued = true
+
+
+func on_place_requested() -> void:
+	if not _has_target or world_ref == null:
+		return
+	var block_aabb: AABB = AABB(Vector3(_place_block), Vector3(1.0, 1.0, 1.0))
+	var player_aabb: AABB = AABB(global_position + Vector3(-0.34, 0.05, -0.34), Vector3(0.68, 1.68, 0.68))
+	if block_aabb.intersects(player_aabb):
+		return
+	if world_ref.get_block(_place_block.x, _place_block.y, _place_block.z) == BlockRegistry.AIR \
+		or world_ref.get_block(_place_block.x, _place_block.y, _place_block.z) == BlockRegistry.WATER:
+		world_ref.place_block_animated(_place_block, selected_block)
+		Input.vibrate_handheld(15)
+
+
+func on_break_state_changed(is_breaking: bool, progress: float) -> void:
+	if not is_breaking:
+		_crack_box.visible = false
+		_break_completed_this_hold = false
+		if hud_ref:
+			hud_ref.set_break_progress(false, 0.0)
+		return
+
+	if not _has_target or world_ref == null:
+		_crack_box.visible = false
+		if hud_ref:
+			hud_ref.set_break_progress(false, 0.0)
+		return
+
+	_crack_box.global_position = Vector3(_target_block) + Vector3(0.5, 0.5, 0.5)
+	_crack_box.visible = true
+	_crack_mat.albedo_color = Color(1.0, 1.0, 1.0, clampf(progress * 0.95, 0.12, 0.95))
+	if hud_ref:
+		hud_ref.set_break_progress(true, progress)
+
+	if progress >= 0.99 and not _break_completed_this_hold:
+		_break_completed_this_hold = true
+		var broken_id: int = world_ref.get_block(_target_block.x, _target_block.y, _target_block.z)
+		if BlockRegistry.is_solid(broken_id):
+			world_ref.break_block_with_particles(_target_block, broken_id)
+			Input.vibrate_handheld(26)
+		_crack_box.visible = false
+	elif progress < 0.2:
+		_break_completed_this_hold = false
+
+
+func _physics_process(delta: float) -> void:
+	# Обзор свайпом
+	if touch_controls:
+		var look: Vector2 = touch_controls.consume_look_delta()
+		_yaw -= look.x
+		_pitch = clampf(_pitch - look.y, -1.42, 1.42)
+	rotation.y = _yaw
+	_camera.rotation.x = _pitch
+
+	# Вектор движения (тач-джойстик + клавиатура для проверки в редакторе)
+	var move_2d: Vector2 = Vector2.ZERO
+	if touch_controls:
+		move_2d = touch_controls.move_input
+	if move_2d.length_squared() < 0.001:
+		var kx: float = float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A))
+		var ky: float = float(Input.is_key_pressed(KEY_S)) - float(Input.is_key_pressed(KEY_W))
+		move_2d = Vector2(kx, ky).limit_length(1.0)
+	if Input.is_key_pressed(KEY_SPACE) and is_on_floor():
+		_jump_queued = true
+
+	var forward: Vector3 = -transform.basis.z
+	var right: Vector3 = transform.basis.x
+	var move_dir: Vector3 = (right * move_2d.x + forward * (-move_2d.y))
+	if move_dir.length_squared() > 1.0:
+		move_dir = move_dir.normalized()
+
+	var target_vel: Vector3 = move_dir * MOVE_SPEED
+	velocity.x = move_toward(velocity.x, target_vel.x, ACCEL * delta)
+	velocity.z = move_toward(velocity.z, target_vel.z, ACCEL * delta)
+
+	if not is_on_floor():
+		velocity.y -= _gravity * delta
+
+	if _auto_jump_cd > 0.0:
+		_auto_jump_cd -= delta
+
+	# Автопрыжок на 1 блок при движении в низкое препятствие
+	if is_on_floor() and _auto_jump_cd <= 0.0 and move_dir.length() > 0.28 and world_ref != null:
+		var check_pos: Vector3 = global_position + move_dir.normalized() * 0.62
+		var bx: int = int(floor(check_pos.x))
+		var by: int = int(floor(global_position.y + 0.2))
+		var bz: int = int(floor(check_pos.z))
+		var front_low: bool = BlockRegistry.is_solid(world_ref.get_block(bx, by, bz))
+		var front_mid: bool = BlockRegistry.is_solid(world_ref.get_block(bx, by + 1, bz))
+		var front_high: bool = BlockRegistry.is_solid(world_ref.get_block(bx, by + 2, bz))
+		if front_low and not front_mid and not front_high:
+			_jump_queued = true
+			_auto_jump_cd = 0.28
+
+	if _jump_queued and is_on_floor():
+		velocity.y = JUMP_VELOCITY
+	_jump_queued = false
+
+	move_and_slide()
+
+	# Мягкое покачивание камеры при ходьбе
+	var hspeed: float = Vector2(velocity.x, velocity.z).length()
+	if is_on_floor() and hspeed > 0.5:
+		_bob_time += delta * hspeed * 1.9
+		_camera.position.y = lerpf(_camera.position.y, EYE_HEIGHT + sin(_bob_time) * 0.045, delta * 12.0)
+	else:
+		_camera.position.y = lerpf(_camera.position.y, EYE_HEIGHT, delta * 10.0)
+
+	# Защита от падения под мир
+	if global_position.y < -10.0:
+		global_position = spawn_point
+		velocity = Vector3.ZERO
+
+	_update_voxel_target()
+
+
+func _update_voxel_target() -> void:
+	if world_ref == null:
+		return
+	var origin: Vector3 = _camera.global_position
+	var dir: Vector3 = -_camera.global_transform.basis.z.normalized()
+
+	var hit: Dictionary = _raycast_voxel(origin, dir, MAX_REACH)
+	if hit["hit"]:
+		_has_target = true
+		_target_block = hit["block"]
+		_place_block = hit["place"]
+		_select_box.global_position = Vector3(_target_block) + Vector3(0.5, 0.5, 0.5)
+		_select_box.visible = true
+		if touch_controls:
+			var bid: int = world_ref.get_block(_target_block.x, _target_block.y, _target_block.z)
+			touch_controls.set_current_break_duration(BlockRegistry.get_break_time(bid))
+	else:
+		_has_target = false
+		_select_box.visible = false
+		_crack_box.visible = false
+
+
+func _raycast_voxel(origin: Vector3, dir: Vector3, max_dist: float) -> Dictionary:
+	var step_size: float = 0.08
+	var last_air: Vector3i = Vector3i(int(floor(origin.x)), int(floor(origin.y)), int(floor(origin.z)))
+	var d: float = 0.0
+	while d <= max_dist:
+		var p: Vector3 = origin + dir * d
+		var bp: Vector3i = Vector3i(int(floor(p.x)), int(floor(p.y)), int(floor(p.z)))
+		if bp != last_air:
+			var bid: int = world_ref.get_block(bp.x, bp.y, bp.z)
+			if BlockRegistry.is_solid(bid):
+				return {"hit": true, "block": bp, "place": last_air}
+			last_air = bp
+		d += step_size
+	return {"hit": false}

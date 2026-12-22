@@ -172,75 +172,99 @@ func _make_sfx(path: String, vol: float) -> AudioStreamPlayer:
 	add_child(p)
 	return p
 
+const ALEX_BONE_MAP := {
+	"GLTF_created_0_rootJoint": "BoneRoot",
+	"ValveBiped.Bip01_Pelvis_86": "Hip",
+	"ValveBiped.Bip01_Spine_54": "Waist",
+	"ValveBiped.Bip01_Spine1_53": "Spine01",
+	"ValveBiped.Bip01_Spine2_52": "Spine02",
+	"ValveBiped.Bip01_Head1_29": "Head",
+	"ValveBiped.Bip01_L_Clavicle_27": "L_Clavicle",
+	"ValveBiped.Bip01_L_UpperArm_26": "L_Upperarm",
+	"ValveBiped.Bip01_L_Forearm_25": "L_Forearm",
+	"ValveBiped.Bip01_R_Clavicle_50": "R_Clavicle",
+	"ValveBiped.Bip01_R_UpperArm_49": "R_Upperarm",
+	"ValveBiped.Bip01_R_Forearm_48": "R_Forearm",
+	"ValveBiped.Bip01_R_Hand_47": "R_Hand",
+	"ValveBiped.Bip01_L_Thigh_3": "L_Thigh",
+	"ValveBiped.Bip01_L_Calf_2": "L_Calf",
+	"ValveBiped.Bip01_L_Foot_1": "L_Foot",
+	"ValveBiped.Bip01_R_Thigh_7": "R_Thigh",
+	"ValveBiped.Bip01_R_Calf_6": "R_Calf",
+	"ValveBiped.Bip01_R_Foot_5": "R_Foot"
+}
+
+var _is_alex_model: bool = false
+var _alex_anim_player: AnimationPlayer = null
+
 func _load_jason() -> void:
-	var j_scene: PackedScene = load("res://assets/models/jason_duval.glb")
+	var use_alex := ResourceLoader.exists("res://assets/models/alex_nyc.glb")
+	var model_path := "res://assets/models/alex_nyc.glb" if use_alex else "res://assets/models/jason_duval.glb"
+	var j_scene: PackedScene = load(model_path)
 	if j_scene == null:
 		_build_procedural_jason()
 		return
+	_is_alex_model = use_alex
 	jason_root = j_scene.instantiate()
-	jason_root.scale = Vector3.ONE * 2.77
-	jason_root.rotation_degrees.y = 180.0
-	jason_root.position = Vector3(-0.526, 0.0, 0.914)
+	if _is_alex_model:
+		# Alex model height = 0.98 units, centered at [0,0,0], feet on y=0 -> scale 1.84 = 1.80m
+		jason_root.scale = Vector3.ONE * 1.84
+		jason_root.rotation_degrees.y = 180.0
+		jason_root.position = Vector3.ZERO
+		_alex_anim_player = jason_root.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	else:
+		jason_root.scale = Vector3.ONE * 2.77
+		jason_root.rotation_degrees.y = 180.0
+		jason_root.position = Vector3(-0.526, 0.0, 0.914)
 	model_pivot.add_child(jason_root)
 
 	skel = jason_root.find_child("Skeleton3D", true, false)
 	if skel:
 		_bind_meshes(jason_root, skel)
-		var bnames := [
-			"GLTF_created_0_rootJoint",
-			"ValveBiped.Bip01_Pelvis_86",
-			"ValveBiped.Bip01_Spine_54",
-			"ValveBiped.Bip01_Spine1_53",
-			"ValveBiped.Bip01_Spine2_52",
-			"ValveBiped.Bip01_Head1_29",
-			"ValveBiped.Bip01_L_Clavicle_27",
-			"ValveBiped.Bip01_L_UpperArm_26",
-			"ValveBiped.Bip01_L_Forearm_25",
-			"ValveBiped.Bip01_R_Clavicle_50",
-			"ValveBiped.Bip01_R_UpperArm_49",
-			"ValveBiped.Bip01_R_Forearm_48",
-			"ValveBiped.Bip01_R_Hand_47",
-			"ValveBiped.Bip01_L_Thigh_3",
-			"ValveBiped.Bip01_L_Calf_2",
-			"ValveBiped.Bip01_L_Foot_1",
-			"ValveBiped.Bip01_R_Thigh_7",
-			"ValveBiped.Bip01_R_Calf_6",
-			"ValveBiped.Bip01_R_Foot_5"
-		]
-		for bn in bnames:
-			var idx := skel.find_bone(bn)
-			bone_idx[bn] = idx
+		for legacy_bn in ALEX_BONE_MAP.keys():
+			var real_bn: String = ALEX_BONE_MAP[legacy_bn] if _is_alex_model else legacy_bn
+			var idx := skel.find_bone(real_bn)
+			bone_idx[legacy_bn] = idx
 			if idx != -1:
-				rest_rot[bn] = skel.get_bone_rest(idx).basis.get_rotation_quaternion()
-				rest_pos[bn] = skel.get_bone_rest(idx).origin
+				rest_rot[legacy_bn] = skel.get_bone_rest(idx).basis.get_rotation_quaternion()
+				rest_pos[legacy_bn] = skel.get_bone_rest(idx).origin
 		_attach_sg553()
 
 func _attach_sg553() -> void:
 	if skel == null:
 		return
 	rifle_attach = BoneAttachment3D.new()
-	# Attach to R_Forearm_48 (identity rest rotation) so wrist -90X twist never flips weapons!
-	rifle_attach.bone_name = "ValveBiped.Bip01_R_Forearm_48"
+	# Attach to R_Hand on Alex (meter scale) or R_Forearm_48 on legacy Jason (cm scale)
+	rifle_attach.bone_name = "R_Hand" if _is_alex_model else "ValveBiped.Bip01_R_Forearm_48"
 	skel.add_child(rifle_attach)
-	# 3D iPhone 14 Pro in Jason's right hand for Texting & Calling animations
+	# 3D iPhone 14 Pro in right hand for Texting & Calling animations
 	if hand_phone_node == null and ResourceLoader.exists("res://assets/models/iphone_14_pro.glb"):
 		var ph_sc: PackedScene = load("res://assets/models/iphone_14_pro.glb")
 		if ph_sc != null:
 			hand_phone_node = ph_sc.instantiate()
 			hand_phone_node.name = "HandPhone"
-			hand_phone_node.scale = Vector3.ONE * 0.11
-			hand_phone_node.position = Vector3(0.05, 0.04, 0.02)
-			hand_phone_node.rotation_degrees = Vector3(12.0, 90.0, -78.0)
+			if _is_alex_model:
+				hand_phone_node.scale = Vector3.ONE * 0.42
+				hand_phone_node.position = Vector3(0.01, 0.04, 0.03)
+				hand_phone_node.rotation_degrees = Vector3(12.0, 90.0, -78.0)
+			else:
+				hand_phone_node.scale = Vector3.ONE * 0.11
+				hand_phone_node.position = Vector3(0.05, 0.04, 0.02)
+				hand_phone_node.rotation_degrees = Vector3(12.0, 90.0, -78.0)
 			hand_phone_node.visible = false
 			rifle_attach.add_child(hand_phone_node)
 
 	var r_scene: PackedScene = load("res://assets/models/m4a4.glb")
 	if r_scene:
 		rifle_node = r_scene.instantiate()
-		# Exact scale matched to working SG553 (9.372 * 0.092 = 0.862 -> M4A4 0.896 * 0.962 = 0.862!)
-		rifle_node.scale = Vector3.ONE * 0.962
-		rifle_node.position = Vector3(10.2, 0.0, 0.0)
-		rifle_node.rotation_degrees = Vector3(0.0, -90.0, 90.0)
+		if _is_alex_model:
+			rifle_node.scale = Vector3.ONE * 0.52
+			rifle_node.position = Vector3(0.0, 0.05, 0.02)
+			rifle_node.rotation_degrees = Vector3(0.0, 0.0, 0.0)
+		else:
+			rifle_node.scale = Vector3.ONE * 0.962
+			rifle_node.position = Vector3(10.2, 0.0, 0.0)
+			rifle_node.rotation_degrees = Vector3(0.0, -90.0, 90.0)
 		rifle_node.visible = false
 		rifle_attach.add_child(rifle_node)
 
@@ -269,10 +293,14 @@ func _attach_sg553() -> void:
 	var p_scene: PackedScene = load("res://assets/models/pistol.glb")
 	if p_scene:
 		pistol_node = p_scene.instantiate()
-		# R_Hand bone space is ~cm with jason_root.scale=2.77 -> scale ~45 makes 0.20m pistol ~0.25m in world space!
-		pistol_node.scale = Vector3.ONE * 38.0
-		pistol_node.position = Vector3(3.8, 1.2, 2.2)
-		pistol_node.rotation_degrees = Vector3(0.0, -90.0, 0.0)
+		if _is_alex_model:
+			pistol_node.scale = Vector3.ONE * 0.58
+			pistol_node.position = Vector3(0.0, 0.04, 0.03)
+			pistol_node.rotation_degrees = Vector3(0.0, 0.0, 0.0)
+		else:
+			pistol_node.scale = Vector3.ONE * 38.0
+			pistol_node.position = Vector3(3.8, 1.2, 2.2)
+			pistol_node.rotation_degrees = Vector3(0.0, -90.0, 0.0)
 		pistol_node.visible = false
 		rifle_attach.add_child(pistol_node)
 		pistol_slide = pistol_node.find_child("PistolSlide", true, false)
@@ -1258,14 +1286,84 @@ func _slerp_short(a: Quaternion, b: Quaternion, t: float) -> Quaternion:
 	return qa.slerp(qb, t)
 
 func _set_bone_quat(bn: String, target_q: Quaternion, weight: float = 0.25) -> void:
+	if _is_alex_model:
+		return
 	var idx: int = bone_idx.get(bn, -1)
 	if idx == -1 or skel == null:
 		return
 	var cur_q := skel.get_bone_pose_rotation(idx)
 	skel.set_bone_pose_rotation(idx, _slerp_short(cur_q, target_q, weight))
 
+func _animate_alex(delta: float) -> void:
+	var w := clampf(delta * 14.0, 0.0, 1.0)
+	var t := Time.get_ticks_msec() * 0.001
+	var moving := cur_speed > 0.20
+	var run_ratio := clampf((cur_speed - WALK_SPEED) / maxf(0.1, SPRINT_SPEED - WALK_SPEED), 0.0, 1.0) if (moving and not is_crouching) else 0.0
+
+	# Use built-in Alex boxing animation during unarmed punches if available
+	if _alex_anim_player != null and _punch_timer > 0.0 and weapon_id == 0:
+		var clip := "box_01" if (_punch_combo % 2 == 0) else "box_02"
+		if _alex_anim_player.has_animation(clip) and _alex_anim_player.current_animation != clip:
+			_alex_anim_player.play(clip, 0.08)
+		return
+	elif _alex_anim_player != null and _alex_anim_player.is_playing():
+		_alex_anim_player.stop()
+
+	var breath := sin(t * 2.1) * 0.025
+	_set_bone("ValveBiped.Bip01_Spine_54", Vector3(breath + (0.12 * run_ratio if moving else 0.0), 0.0, 0.0), w)
+	_set_bone("ValveBiped.Bip01_Spine1_53", Vector3(breath * 0.8 + (0.08 if is_crouching else 0.0), 0.0, 0.0), w)
+	_set_bone("ValveBiped.Bip01_Head1_29", Vector3(-breath * 0.5, 0.0, 0.0), w)
+
+	if _wasted:
+		_set_bone("ValveBiped.Bip01_Pelvis_86", Vector3(-1.35, 0.0, 0.0), w)
+		return
+
+	if driving_vehicle != null:
+		_set_bone("ValveBiped.Bip01_L_Thigh_3", Vector3(-1.25, 0.0, 0.0), w)
+		_set_bone("ValveBiped.Bip01_R_Thigh_7", Vector3(-1.25, 0.0, 0.0), w)
+		_set_bone("ValveBiped.Bip01_L_Calf_2", Vector3(1.15, 0.0, 0.0), w)
+		_set_bone("ValveBiped.Bip01_R_Calf_6", Vector3(1.15, 0.0, 0.0), w)
+		_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(-0.75, 0.0, -0.25), w)
+		_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(-0.75, 0.0, 0.25), w)
+		return
+
+	if moving:
+		var freq := lerpf(6.5, 11.5, run_ratio)
+		var ph := t * freq
+		var leg_amp := lerpf(0.45, 0.88, run_ratio)
+		var arm_amp := lerpf(0.35, 0.78, run_ratio)
+		_set_bone("ValveBiped.Bip01_L_Thigh_3", Vector3(sin(ph) * leg_amp, 0.0, 0.0), w)
+		_set_bone("ValveBiped.Bip01_R_Thigh_7", Vector3(-sin(ph) * leg_amp, 0.0, 0.0), w)
+		_set_bone("ValveBiped.Bip01_L_Calf_2", Vector3(maxf(0.0, -cos(ph)) * leg_amp * 0.9, 0.0, 0.0), w)
+		_set_bone("ValveBiped.Bip01_R_Calf_6", Vector3(maxf(0.0, cos(ph)) * leg_amp * 0.9, 0.0, 0.0), w)
+		if weapon_id == 0 and not is_aiming and not is_firing:
+			_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(-sin(ph) * arm_amp, 0.0, -0.15), w)
+			_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(sin(ph) * arm_amp, 0.0, 0.15), w)
+			_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(-0.35 - 0.25 * run_ratio, 0.0, 0.0), w)
+			_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(-0.35 - 0.25 * run_ratio, 0.0, 0.0), w)
+	else:
+		_set_bone("ValveBiped.Bip01_L_Thigh_3", Vector3(0.0, 0.0, 0.0), w)
+		_set_bone("ValveBiped.Bip01_R_Thigh_7", Vector3(0.0, 0.0, 0.0), w)
+		_set_bone("ValveBiped.Bip01_L_Calf_2", Vector3(0.0, 0.0, 0.0), w)
+		_set_bone("ValveBiped.Bip01_R_Calf_6", Vector3(0.0, 0.0, 0.0), w)
+		if weapon_id == 0 and not is_aiming and not is_firing:
+			_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(0.0, 0.0, -0.12), w)
+			_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(0.0, 0.0, 0.12), w)
+			_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(-0.18, 0.0, 0.0), w)
+			_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(-0.18, 0.0, 0.0), w)
+
+	if weapon_id != 0 or is_aiming or is_firing or _shoot_anim_timer > 0.0:
+		var kick := -0.14 if (_shoot_anim_timer > 0.0) else 0.0
+		_set_bone("ValveBiped.Bip01_R_UpperArm_49", Vector3(-1.35 + kick, 0.0, 0.08), w)
+		_set_bone("ValveBiped.Bip01_R_Forearm_48", Vector3(-0.18, 0.0, 0.0), w)
+		_set_bone("ValveBiped.Bip01_L_UpperArm_26", Vector3(-1.15, 0.35, -0.18), w)
+		_set_bone("ValveBiped.Bip01_L_Forearm_25", Vector3(-0.55, 0.0, 0.0), w)
+
 func _animate_jason(delta: float) -> void:
 	if skel == null:
+		return
+	if _is_alex_model:
+		_animate_alex(delta)
 		return
 
 	var w := clampf(delta * 16.0, 0.0, 1.0)

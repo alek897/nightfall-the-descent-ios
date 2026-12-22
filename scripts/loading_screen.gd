@@ -263,13 +263,14 @@ func _build_3d_poster_scene() -> void:
 					_add_contact_shadow(root_3d, Vector3(0.55, 0.014, 0.0), Vector2(3.1, 6.2), -24.0, shadow_tex)
 
 	# HERO #2: Existing Jason Duval beside driver's door (zero clipping!)
-	if ResourceLoader.exists("res://assets/models/jason_duval.glb"):
-		var j_sc := load("res://assets/models/jason_duval.glb") as PackedScene
+	var hero_path := "res://assets/models/alex_nyc.glb" if ResourceLoader.exists("res://assets/models/alex_nyc.glb") else "res://assets/models/jason_duval.glb"
+	if ResourceLoader.exists(hero_path):
+		var j_sc := load(hero_path) as PackedScene
 		if j_sc != null:
 			_jason_root = j_sc.instantiate() as Node3D
 			if _jason_root != null:
-				_jason_root.name = "HeroJason"
-				_jason_root.scale = Vector3.ONE * 2.77
+				_jason_root.name = "HeroAlex"
+				_jason_root.scale = Vector3.ONE * (1.84 if hero_path.ends_with("alex_nyc.glb") else 2.77)
 				_jason_root.position = Vector3(-1.38, 0.0, 0.48)
 				_jason_root.rotation_degrees.y = 148.0
 				root_3d.add_child(_jason_root)

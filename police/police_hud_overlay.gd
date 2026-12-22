@@ -4,13 +4,16 @@ class_name PoliceHUDOverlay
 ## Safe-Area-aware police HUD overlay:
 ## - Top-right 1..5 Wanted stars (blinks while searching/escaping)
 ## - Surrender button at 1-2 stars (does not overlap gameplay touch controls)
-## - Busted ("АРЕСТОВАН") / Wasted ("ПОГИБ") banner card.
+## - Busted ("АРЕСТОВАН") / Wasted ("ПОГИБ") banner card
+## - Bottom subtitle bar wired to VoiceManager (Stage 7)
 
 var _stars_lbl: Label = null
 var _surrender_btn: Button = null
 var _banner: PanelContainer = null
 var _banner_title: Label = null
 var _banner_sub: Label = null
+var _subtitle_panel: PanelContainer = null
+var _subtitle_lbl: Label = null
 var _blink_t: float = 0.0
 var _cur_stars: int = 0
 var _cur_searching: bool = false
@@ -18,6 +21,7 @@ var _cur_searching: bool = false
 func _ready() -> void:
 	layer = 32
 	var sx := _safe_x()
+	var sb_bottom := _safe_bottom()
 
 	_stars_lbl = Label.new()
 	_stars_lbl.set_anchors_preset(Control.PRESET_TOP_RIGHT)
@@ -81,10 +85,46 @@ func _ready() -> void:
 	_banner_sub.add_theme_color_override("font_color", Color(0.88, 0.90, 0.95))
 	vb.add_child(_banner_sub)
 
+	# Bottom subtitle bar (Safe Area aware)
+	_subtitle_panel = PanelContainer.new()
+	_subtitle_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_subtitle_panel.offset_left = -280
+	_subtitle_panel.offset_right = 280
+	_subtitle_panel.offset_top = -(sb_bottom + 52)
+	_subtitle_panel.offset_bottom = -sb_bottom
+	_subtitle_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_subtitle_panel.visible = false
+	var sub_sb := StyleBoxFlat.new()
+	sub_sb.bg_color = Color(0.03, 0.04, 0.07, 0.78)
+	sub_sb.corner_radius_top_left = 10
+	sub_sb.corner_radius_top_right = 10
+	sub_sb.corner_radius_bottom_left = 10
+	sub_sb.corner_radius_bottom_right = 10
+	sub_sb.content_margin_left = 14
+	sub_sb.content_margin_right = 14
+	sub_sb.content_margin_top = 6
+	sub_sb.content_margin_bottom = 6
+	_subtitle_panel.add_theme_stylebox_override("panel", sub_sb)
+	add_child(_subtitle_panel)
+
+	_subtitle_lbl = Label.new()
+	_subtitle_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_subtitle_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_subtitle_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_subtitle_lbl.add_theme_font_size_override("font_size", 13)
+	_subtitle_lbl.add_theme_color_override("font_color", Color(0.95, 0.96, 1.0))
+	_subtitle_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_subtitle_panel.add_child(_subtitle_lbl)
+
 	var ws := get_node_or_null("/root/WantedSystem")
 	if ws != null:
 		ws.stars_changed.connect(_on_stars_changed)
 		ws.arrest_triggered.connect(_on_arrested)
+
+	var vm := get_node_or_null("/root/VoiceManager")
+	if vm != null:
+		vm.subtitle_requested.connect(_on_subtitle_requested)
+		vm.subtitle_cleared.connect(_on_subtitle_cleared)
 
 func _on_stars_changed(s: int, searching: bool) -> void:
 	_cur_stars = s
@@ -118,6 +158,16 @@ func show_banner(title: String, sub: String, col: Color) -> void:
 	tw.tween_property(_banner, "modulate:a", 0.0, 0.45)
 	tw.tween_callback(func() -> void: _banner.visible = false)
 
+func _on_subtitle_requested(speaker: String, text: String, _duration_s: float) -> void:
+	if _subtitle_panel == null or _subtitle_lbl == null:
+		return
+	_subtitle_lbl.text = "%s: %s" % [speaker, text]
+	_subtitle_panel.visible = true
+
+func _on_subtitle_cleared() -> void:
+	if _subtitle_panel != null:
+		_subtitle_panel.visible = false
+
 func _process(delta: float) -> void:
 	if _cur_stars > 0 and _cur_searching and _stars_lbl != null:
 		_blink_t += delta * 5.0
@@ -129,4 +179,13 @@ func _safe_x() -> float:
 	var s := DisplayServer.get_display_safe_area()
 	if s.size.x > 0 and s.position.x > 0:
 		return clampf(float(s.position.x) * 0.4 + 12.0, 20.0, 52.0)
+	return 18.0
+
+func _safe_bottom() -> float:
+	var s := DisplayServer.get_display_safe_area()
+	var win := DisplayServer.window_get_size()
+	if s.size.y > 0 and win.y > 0:
+		var inset := float(win.y - (s.position.y + s.size.y))
+		if inset > 0.0:
+			return clampf(inset * 0.4 + 14.0, 18.0, 44.0)
 	return 18.0

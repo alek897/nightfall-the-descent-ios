@@ -27,7 +27,7 @@ const FACE_VERTS: Array = [
 	[Vector3(1, 0, 0), Vector3(0, 0, 0), Vector3(0, 1, 0), Vector3(1, 1, 0)], # -Z
 ]
 
-const FACE_SHADE: Array[float] = [0.88, 0.84, 1.0, 0.68, 0.92, 0.82]
+const FACE_SHADE: Array[float] = [0.86, 0.78, 1.0, 0.62, 0.92, 0.76]
 
 var coord: Vector2i = Vector2i.ZERO
 var voxels: PackedByteArray = PackedByteArray()
@@ -248,12 +248,13 @@ static func build_mesh_data_pure(
 					_push_quad(target, p0, p1, p2, p3, normal, uv_rect, ao_vals, shade, flip_diag, tint)
 
 					if BlockRegistry.is_solid(b):
+						# CW winding for Godot 4.3 front-facing normals & collision
 						if flip_diag:
-							col_faces.append(p1); col_faces.append(p2); col_faces.append(p3)
-							col_faces.append(p1); col_faces.append(p3); col_faces.append(p0)
+							col_faces.append(p1); col_faces.append(p3); col_faces.append(p2)
+							col_faces.append(p1); col_faces.append(p0); col_faces.append(p3)
 						else:
-							col_faces.append(p0); col_faces.append(p1); col_faces.append(p2)
-							col_faces.append(p0); col_faces.append(p2); col_faces.append(p3)
+							col_faces.append(p0); col_faces.append(p2); col_faces.append(p1)
+							col_faces.append(p0); col_faces.append(p3); col_faces.append(p2)
 
 	return {
 		"coord": chunk_coord,
@@ -305,12 +306,13 @@ static func _push_quad(
 		var a: float = float(ao_vals[i]) * shade
 		cols.append(Color(tint.r * a, tint.g * a, tint.b * a, 1.0))
 
+	# CW winding for Godot 4.3 front-facing meshes (fixes inside-out/see-through blocks!)
 	if flip_diag:
-		inds.append(base_i + 1); inds.append(base_i + 2); inds.append(base_i + 3)
-		inds.append(base_i + 1); inds.append(base_i + 3); inds.append(base_i + 0)
+		inds.append(base_i + 1); inds.append(base_i + 3); inds.append(base_i + 2)
+		inds.append(base_i + 1); inds.append(base_i + 0); inds.append(base_i + 3)
 	else:
-		inds.append(base_i + 0); inds.append(base_i + 1); inds.append(base_i + 2)
-		inds.append(base_i + 0); inds.append(base_i + 2); inds.append(base_i + 3)
+		inds.append(base_i + 0); inds.append(base_i + 2); inds.append(base_i + 1)
+		inds.append(base_i + 0); inds.append(base_i + 3); inds.append(base_i + 2)
 
 
 static func _sample_neighbor(
@@ -372,9 +374,9 @@ static func _vertex_ao(
 		occ = int(side1) + int(side2) + int(corner_occ)
 
 	match occ:
-		3: return 0.52
-		2: return 0.68
-		1: return 0.84
+		3: return 0.58
+		2: return 0.72
+		1: return 0.86
 		_: return 1.0
 
 

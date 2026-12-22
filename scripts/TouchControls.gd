@@ -64,7 +64,7 @@ func _is_point_excluded(pos: Vector2) -> bool:
 	for cb in _excluded_rects:
 		if cb.is_valid():
 			var r: Rect2 = cb.call()
-			if r.has_point(pos):
+			if r.size.x > 4.0 and r.size.y > 4.0 and r.has_point(pos):
 				return true
 	return false
 
@@ -194,7 +194,14 @@ func _handle_touch_up(index: int) -> void:
 
 func _draw() -> void:
 	if _joy_finger != -1:
-		draw_circle(_joy_origin, JOY_RADIUS, Color(1.0, 0.98, 0.94, 0.14))
-		draw_arc(_joy_origin, JOY_RADIUS, 0.0, TAU, 36, Color(1.0, 0.98, 0.94, 0.36), 2.0, true)
-		draw_circle(_joy_knob, 28.0, Color(1.0, 0.97, 0.92, 0.42))
-		draw_arc(_joy_knob, 28.0, 0.0, TAU, 28, Color(1.0, 1.0, 1.0, 0.65), 2.0, true)
+		draw_circle(_joy_origin, JOY_RADIUS, Color(1.0, 0.98, 0.94, 0.16))
+		draw_arc(_joy_origin, JOY_RADIUS, 0.0, TAU, 36, Color(1.0, 0.98, 0.94, 0.42), 2.0, true)
+		draw_circle(_joy_knob, 28.0, Color(1.0, 0.97, 0.92, 0.48))
+		draw_arc(_joy_knob, 28.0, 0.0, TAU, 28, Color(1.0, 1.0, 1.0, 0.72), 2.0, true)
+	else:
+		var vp: Vector2 = get_viewport_rect().size
+		if vp.x > 100.0 and vp.y > 100.0:
+			var hint: Vector2 = Vector2(96.0, vp.y - 96.0)
+			draw_circle(hint, 48.0, Color(1.0, 1.0, 1.0, 0.08))
+			draw_arc(hint, 48.0, 0.0, TAU, 32, Color(1.0, 1.0, 1.0, 0.22), 1.5, true)
+			draw_circle(hint, 18.0, Color(1.0, 1.0, 1.0, 0.18))

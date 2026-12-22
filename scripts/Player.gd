@@ -2,28 +2,36 @@ class_name Player
 extends CharacterBody3D
 
 ## Игрок от первого лица: плавное движение, автопрыжок на 1 блок,
-## DDA-рейкаст по вокселям, разрушение с трещинами и установка с анимацией.
+## звуки шагов/приземления/ударов, здоровье, атака Goremor и DDA-рейкаст.
 
-const MOVE_SPEED: float = 5.4
-const ACCEL: float = 16.0
+const MOVE_SPEED: float = 6.2
+const ACCEL: float = 22.0
 const JUMP_VELOCITY: float = 7.4
 const MAX_REACH: float = 5.8
+const ATTACK_REACH: float = 4.2
+const ATTACK_DAMAGE: float = 8.0
 const EYE_HEIGHT: float = 1.62
+const MAX_HEALTH: float = 100.0
 
 var world_ref: World
 var touch_controls: TouchControls
 var hud_ref: HUD
+var sound_ref: SoundManager
 
 var selected_block: int = BlockRegistry.GRASS
 var spawn_point: Vector3 = Vector3(8.5, 34.0, 8.5)
+var health: float = MAX_HEALTH
 
 var _camera: Camera3D
 var _yaw: float = 0.0
 var _pitch: float = -0.18
 var _gravity: float = 19.0
 var _bob_time: float = 0.0
+var _step_accum: float = 0.0
+var _was_on_floor: bool = true
 var _jump_queued: bool = false
 var _auto_jump_cd: float = 0.0
+var _regen_delay: float = 0.0
 
 var _has_target: bool = false
 var _target_block: Vector3i = Vector3i.ZERO
@@ -61,9 +69,10 @@ func _build_target_visuals() -> void:
 	sm.size = Vector3(1.015, 1.015, 1.015)
 	_select_box.mesh = sm
 	var s_mat: StandardMaterial3D = StandardMaterial3D.new()
-	s_mat.albedo_color = Color(1.0, 0.98, 0.92, 0.14)
+	s_mat.albedo_color = Color(1.0, 0.98, 0.88, 0.08)
 	s_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	s_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	s_mat.cull_mode = BaseMaterial3D.CULL_BACK
 	_select_box.material_override = s_mat
 	_select_box.visible = false
 	_select_box.top_level = true
@@ -113,17 +122,61 @@ func queue_jump() -> void:
 	_jump_queued = true
 
 
+func apply_damage(amount: float, knock_dir: Vector3) -> void:
+	health = maxf(0.0, health - amount)
+	_regen_delay = 5.0
+	velocity.x += knock_dir.x * 5.0
+	velocity.z += knock_dir.z * 5.0
+	velocity.y = maxf(velocity.y, 2.8)
+	if hud_ref:
+		hud_ref.set_health(health, MAX_HEALTH)
+		hud_ref.flash_damage()
+	if sound_ref:
+		sound_ref.play_mob_hit()
+	Input.vibrate_handheld(35)
+	if health <= 0.0:
+		health = MAX_HEALTH
+		global_position = spawn_point
+		velocity = Vector3.ZERO
+		if hud_ref:
+			hud_ref.set_health(health, MAX_HEALTH)
+
+
 func on_place_requested() -> void:
+	# Сначала проверяем, не попадает ли тап по враждебному мобу Goremor
+	if _try_hit_mob():
+		return
 	if not _has_target or world_ref == null:
 		return
 	var block_aabb: AABB = AABB(Vector3(_place_block), Vector3(1.0, 1.0, 1.0))
 	var player_aabb: AABB = AABB(global_position + Vector3(-0.34, 0.05, -0.34), Vector3(0.68, 1.68, 0.68))
 	if block_aabb.intersects(player_aabb):
 		return
-	if world_ref.get_block(_place_block.x, _place_block.y, _place_block.z) == BlockRegistry.AIR \
-		or world_ref.get_block(_place_block.x, _place_block.y, _place_block.z) == BlockRegistry.WATER:
+	var cur: int = world_ref.get_block(_place_block.x, _place_block.y, _place_block.z)
+	if cur == BlockRegistry.AIR or cur == BlockRegistry.WATER:
 		world_ref.place_block_animated(_place_block, selected_block)
+		if sound_ref:
+			sound_ref.play_place(selected_block)
 		Input.vibrate_handheld(15)
+
+
+func _try_hit_mob() -> bool:
+	var origin: Vector3 = _camera.global_position
+	var dir: Vector3 = -_camera.global_transform.basis.z.normalized()
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(origin, origin + dir * ATTACK_REACH)
+	query.exclude = [get_rid()]
+	var res: Dictionary = space.intersect_ray(query)
+	if not res.is_empty():
+		var col: Object = res["collider"]
+		if col is Goremor:
+			var g: Goremor = col as Goremor
+			g.take_hit(ATTACK_DAMAGE, Vector3(dir.x, 0.0, dir.z).normalized())
+			if sound_ref:
+				sound_ref.play_mob_hit()
+			Input.vibrate_handheld(22)
+			return true
+	return false
 
 
 func on_break_state_changed(is_breaking: bool, progress: float) -> void:
@@ -145,12 +198,16 @@ func on_break_state_changed(is_breaking: bool, progress: float) -> void:
 	_crack_mat.albedo_color = Color(1.0, 1.0, 1.0, clampf(progress * 0.95, 0.12, 0.95))
 	if hud_ref:
 		hud_ref.set_break_progress(true, progress)
+	if sound_ref and progress < 0.98:
+		sound_ref.play_dig_hit()
 
 	if progress >= 0.99 and not _break_completed_this_hold:
 		_break_completed_this_hold = true
 		var broken_id: int = world_ref.get_block(_target_block.x, _target_block.y, _target_block.z)
 		if BlockRegistry.is_solid(broken_id):
 			world_ref.break_block_with_particles(_target_block, broken_id)
+			if sound_ref:
+				sound_ref.play_break(broken_id)
 			Input.vibrate_handheld(26)
 		_crack_box.visible = false
 	elif progress < 0.2:
@@ -158,6 +215,14 @@ func on_break_state_changed(is_breaking: bool, progress: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	# Медленное восстановление здоровья в покое
+	if _regen_delay > 0.0:
+		_regen_delay -= delta
+	elif health < MAX_HEALTH:
+		health = minf(MAX_HEALTH, health + delta * 3.5)
+		if hud_ref:
+			hud_ref.set_health(health, MAX_HEALTH)
+
 	# Обзор свайпом
 	if touch_controls:
 		var look: Vector2 = touch_controls.consume_look_delta()
@@ -212,13 +277,30 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 
-	# Мягкое покачивание камеры при ходьбе
+	# Звук приземления
+	var on_floor_now: bool = is_on_floor()
+	if on_floor_now and not _was_on_floor and sound_ref:
+		sound_ref.play_land()
+	_was_on_floor = on_floor_now
+
+	# Мягкое покачивание камеры и звуки шагов
 	var hspeed: float = Vector2(velocity.x, velocity.z).length()
-	if is_on_floor() and hspeed > 0.5:
+	if on_floor_now and hspeed > 0.6:
 		_bob_time += delta * hspeed * 1.9
 		_camera.position.y = lerpf(_camera.position.y, EYE_HEIGHT + sin(_bob_time) * 0.045, delta * 12.0)
+		_step_accum += delta * hspeed
+		if _step_accum >= 2.2:
+			_step_accum = 0.0
+			if sound_ref and world_ref:
+				var under_id: int = world_ref.get_block(int(floor(global_position.x)), int(floor(global_position.y - 0.2)), int(floor(global_position.z)))
+				sound_ref.play_step(under_id)
 	else:
 		_camera.position.y = lerpf(_camera.position.y, EYE_HEIGHT, delta * 10.0)
+		_step_accum = 0.0
+
+	# Адаптивный фон воды/ветра
+	if sound_ref:
+		sound_ref.update_ambient(global_position.y, delta)
 
 	# Защита от падения под мир
 	if global_position.y < -10.0:

@@ -1,19 +1,24 @@
 class_name World
 extends Node3D
 
-## Главный контроллер мира Кристалии:
-## - тёплая стилизованная Mobile-графика (солнце, градиентное небо, туман, glow)
+## Главный контроллер мира Кристалии (оптимизирован под iPhone 11):
+## - тёплая стилизованная Mobile-графика (солнце, градиентное небо, туман, glow, день/ночь)
 ## - асинхронная генерация и сборка ArrayMesh в WorkerThreadPool
-## - коллизии только у ближних чанков
-## - частицы разрушения и анимация появления блоков
+## - SoundManager со звуками ElevenLabs
+## - спавн враждебных мобов Goremor по логике зомби в Minecraft
 
 const COLLISION_RADIUS: int = 1
 const MAX_UPLOADS_PER_FRAME: int = 1
+const MAX_GOREMORS: int = 5
+const GOREMOR_MIN_SPAWN_DIST: float = 15.0
+const GOREMOR_MAX_SPAWN_DIST: float = 28.0
 
 var render_distance: int = 2
 var world_seed: int = 2026
+var is_night: bool = false
 
 var registry: BlockRegistry
+var sound_manager: SoundManager
 var player: Player
 var touch_controls: TouchControls
 var hud: HUD
@@ -25,16 +30,25 @@ var _mesh_in_flight: Dictionary = {}# Vector2i -> bool
 var _dirty_mesh: Dictionary = {}    # Vector2i -> bool
 
 var _mutex: Mutex = Mutex.new()
-var _ready_gen_queue: Array = []    # Array of {"coord": Vector2i, "voxels": PackedByteArray}
-var _ready_mesh_queue: Array = []   # Array of Dictionary from Chunk.build_mesh_data_pure
+var _ready_gen_queue: Array = []
+var _ready_mesh_queue: Array = []
 
 var _last_player_chunk: Vector2i = Vector2i(99999, 99999)
 var _sun: DirectionalLight3D
+var _world_env: WorldEnvironment
+var _sky_mat: ProceduralSkyMaterial
+var _env: Environment
+
+var _mob_spawn_timer: float = 5.0
+var _mobs: Array[Goremor] = []
 
 
 func _ready() -> void:
 	registry = BlockRegistry.new()
 	_setup_atmosphere()
+
+	sound_manager = SoundManager.new()
+	add_child(sound_manager)
 
 	touch_controls = TouchControls.new()
 	add_child(touch_controls)
@@ -46,6 +60,7 @@ func _ready() -> void:
 	player.world_ref = self
 	player.touch_controls = touch_controls
 	player.hud_ref = hud
+	player.sound_ref = sound_manager
 	add_child(player)
 
 	# Связь сигналов
@@ -59,8 +74,10 @@ func _ready() -> void:
 	hud.jump_pressed.connect(player.queue_jump)
 	hud.render_distance_changed.connect(_on_render_distance_changed)
 	hud.sensitivity_changed.connect(func(s: float): touch_controls.look_sensitivity = s)
+	hud.time_mode_toggled.connect(toggle_day_night)
+	hud.ui_clicked.connect(sound_manager.play_ui_slot)
 
-	# Синхронно создаём стартовый чанк (0, 0), чтобы игрок сразу стоял на земле
+	# Синхронно создаём стартовый чанк (0, 0)
 	var start_voxels: PackedByteArray = Chunk.generate_data_pure(Vector2i.ZERO, world_seed)
 	_voxel_cache[Vector2i.ZERO] = start_voxels
 	var start_chunk: Chunk = Chunk.new()
@@ -79,52 +96,123 @@ func _ready() -> void:
 	_update_streaming(Vector2i.ZERO)
 
 
+var _cloud_root: Node3D
+var _cloud_mat: StandardMaterial3D
+
 func _setup_atmosphere() -> void:
-	# Тёплое стилизованное солнце с мягкими тенями (Mobile-safe)
 	_sun = DirectionalLight3D.new()
-	_sun.rotation_degrees = Vector3(-42.0, -34.0, 0.0)
-	_sun.light_color = Color(1.0, 0.93, 0.78)
-	_sun.light_energy = 1.35
+	_sun.rotation_degrees = Vector3(-48.0, -36.0, 0.0)
+	_sun.light_color = Color(1.0, 0.94, 0.80)
+	_sun.light_energy = 1.65
 	_sun.shadow_enabled = true
-	_sun.shadow_blur = 1.6
+	_sun.shadow_blur = 1.5
+	_sun.shadow_opacity = 0.78
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	_sun.directional_shadow_blend_splits = false
 	_sun.directional_shadow_max_distance = 44.0
 	add_child(_sun)
 
-	# Градиентное небо, лёгкий тёплый туман и аккуратный glow для кристаллов
-	var env: Environment = Environment.new()
-	var sky_mat: ProceduralSkyMaterial = ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.24, 0.56, 0.88)
-	sky_mat.sky_horizon_color = Color(0.98, 0.82, 0.68)
-	sky_mat.ground_horizon_color = Color(0.86, 0.76, 0.66)
-	sky_mat.ground_bottom_color = Color(0.42, 0.44, 0.46)
-	sky_mat.sun_angle_max = 28.0
-	sky_mat.sun_curve = 0.09
+	_env = Environment.new()
+	_sky_mat = ProceduralSkyMaterial.new()
+	_sky_mat.sun_angle_max = 16.0
+	_sky_mat.sun_curve = 0.06
+	_sky_mat.sky_curve = 0.12
+	_sky_mat.ground_curve = 0.04
 
 	var sky: Sky = Sky.new()
-	sky.sky_material = sky_mat
-	env.background_mode = Environment.BG_SKY
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.72
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.05
+	sky.sky_material = _sky_mat
+	_env.background_mode = Environment.BG_SKY
+	_env.sky = sky
+	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	_env.tonemap_exposure = 1.02
 
-	env.glow_enabled = true
-	env.glow_intensity = 0.52
-	env.glow_strength = 0.58
-	env.glow_bloom = 0.04
-	env.glow_hdr_threshold = 1.05
+	_env.adjustment_enabled = true
+	_env.adjustment_contrast = 1.08
+	_env.adjustment_saturation = 1.16
 
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.92, 0.84, 0.76)
-	env.fog_density = 0.0115
-	env.fog_sky_affect = 0.18
+	_env.glow_enabled = true
+	_env.glow_intensity = 0.48
+	_env.glow_strength = 0.55
+	_env.glow_bloom = 0.03
+	_env.glow_hdr_threshold = 1.12
 
-	var we: WorldEnvironment = WorldEnvironment.new()
-	we.environment = env
-	add_child(we)
+	# Лёгкая атмосферная дымка НЕ закрашивает настоящее небо!
+	_env.fog_enabled = true
+	_env.fog_density = 0.0052
+	_env.fog_sky_affect = 0.0
+
+	_world_env = WorldEnvironment.new()
+	_world_env.environment = _env
+	add_child(_world_env)
+
+	_build_clouds()
+	_apply_time_of_day()
+
+
+func _build_clouds() -> void:
+	_cloud_root = Node3D.new()
+	_cloud_root.name = "Clouds"
+	add_child(_cloud_root)
+
+	_cloud_mat = StandardMaterial3D.new()
+	_cloud_mat.albedo_color = Color(1.0, 0.99, 0.97, 0.88)
+	_cloud_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_cloud_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_cloud_mat.fog_enabled = false
+
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = world_seed + 555
+	for i in range(18):
+		var cx: float = rng.randf_range(-95.0, 95.0)
+		var cz: float = rng.randf_range(-95.0, 95.0)
+		var cy: float = rng.randf_range(52.0, 62.0)
+		var w: float = rng.randf_range(9.0, 19.0)
+		var d: float = rng.randf_range(6.0, 13.0)
+		var mi: MeshInstance3D = MeshInstance3D.new()
+		var bm: BoxMesh = BoxMesh.new()
+		bm.size = Vector3(w, rng.randf_range(1.6, 2.6), d)
+		mi.mesh = bm
+		mi.material_override = _cloud_mat
+		mi.position = Vector3(cx, cy, cz)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_cloud_root.add_child(mi)
+
+
+func toggle_day_night() -> void:
+	is_night = not is_night
+	_apply_time_of_day()
+	if hud:
+		hud.set_night_label(is_night)
+	if is_night:
+		_mob_spawn_timer = 1.2 # Ночью Goremor появляется быстрее
+
+
+func _apply_time_of_day() -> void:
+	if is_night:
+		_sun.rotation_degrees = Vector3(-148.0, -36.0, 0.0)
+		_sun.light_color = Color(0.54, 0.68, 0.98)
+		_sun.light_energy = 0.46
+		_sky_mat.sky_top_color = Color(0.03, 0.05, 0.14)
+		_sky_mat.sky_horizon_color = Color(0.10, 0.16, 0.32)
+		_sky_mat.ground_horizon_color = Color(0.06, 0.09, 0.18)
+		_sky_mat.ground_bottom_color = Color(0.02, 0.03, 0.07)
+		_env.ambient_light_energy = 0.36
+		_env.fog_light_color = Color(0.09, 0.14, 0.26)
+		if _cloud_mat:
+			_cloud_mat.albedo_color = Color(0.32, 0.38, 0.56, 0.55)
+	else:
+		_sun.rotation_degrees = Vector3(-48.0, -36.0, 0.0)
+		_sun.light_color = Color(1.0, 0.94, 0.80)
+		_sun.light_energy = 1.65
+		_sky_mat.sky_top_color = Color(0.14, 0.45, 0.90)
+		_sky_mat.sky_horizon_color = Color(0.66, 0.85, 0.99)
+		_sky_mat.ground_horizon_color = Color(0.62, 0.78, 0.86)
+		_sky_mat.ground_bottom_color = Color(0.30, 0.42, 0.36)
+		_env.ambient_light_energy = 0.50
+		_env.fog_light_color = Color(0.68, 0.86, 0.98)
+		if _cloud_mat:
+			_cloud_mat.albedo_color = Color(1.0, 0.99, 0.97, 0.88)
 
 
 func _find_spawn_height(wx: int, wz: int) -> float:
@@ -134,7 +222,7 @@ func _find_spawn_height(wx: int, wz: int) -> float:
 	return float(Chunk.WATER_LEVEL + 4)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	var pc: Vector2i = _world_to_chunk(player.global_position)
 	if pc != _last_player_chunk:
 		_last_player_chunk = pc
@@ -142,10 +230,64 @@ func _process(_delta: float) -> void:
 
 	_drain_worker_queues()
 	_dispatch_dirty_meshes(pc)
+	_tick_goremor_spawner(delta)
+	if _cloud_root:
+		_cloud_root.position.x = player.global_position.x
+		_cloud_root.position.z = player.global_position.z
+		for cl in _cloud_root.get_children():
+			cl.position.x += delta * 1.15
+			if cl.position.x > 105.0:
+				cl.position.x = -105.0
+
+
+func _tick_goremor_spawner(delta: float) -> void:
+	# Чистим ссылки на погибших или удалённых мобов и слишком далёких
+	var alive: Array[Goremor] = []
+	for m in _mobs:
+		if is_instance_valid(m):
+			if m.global_position.distance_to(player.global_position) > 48.0:
+				m.queue_free()
+			else:
+				alive.append(m)
+	_mobs = alive
+
+	if _mobs.size() >= MAX_GOREMORS:
+		return
+
+	_mob_spawn_timer -= delta
+	if _mob_spawn_timer > 0.0:
+		return
+
+	# Ночью спавнятся быстро (как зомби), днём реже — чтобы можно было встретить сразу
+	_mob_spawn_timer = randf_range(5.5, 9.0) if is_night else randf_range(13.0, 20.0)
+	_try_spawn_goremor()
+
+
+func _try_spawn_goremor() -> void:
+	for _attempt in range(10):
+		var ang: float = randf() * TAU
+		var dist: float = randf_range(GOREMOR_MIN_SPAWN_DIST, GOREMOR_MAX_SPAWN_DIST)
+		var wx: int = int(floor(player.global_position.x + cos(ang) * dist))
+		var wz: int = int(floor(player.global_position.z + sin(ang) * dist))
+		var c: Vector2i = Vector2i(int(floor(float(wx) / float(Chunk.SIZE_X))), int(floor(float(wz) / float(Chunk.SIZE_Z))))
+		if not _chunks.has(c):
+			continue
+
+		for y in range(Chunk.SIZE_Y - 4, Chunk.WATER_LEVEL, -1):
+			var ground: int = get_block(wx, y, wz)
+			var head1: int = get_block(wx, y + 1, wz)
+			var head2: int = get_block(wx, y + 2, wz)
+			if BlockRegistry.is_solid(ground) and head1 == BlockRegistry.AIR and head2 == BlockRegistry.AIR:
+				var mob: Goremor = Goremor.new()
+				mob.world_ref = self
+				mob.player_ref = player
+				add_child(mob)
+				mob.global_position = Vector3(float(wx) + 0.5, float(y + 1), float(wz) + 0.5)
+				_mobs.append(mob)
+				return
 
 
 func _update_streaming(center: Vector2i) -> void:
-	# Выгружаем дальние чанки
 	var to_remove: Array[Vector2i] = []
 	for c in _chunks.keys():
 		if maxi(abs(c.x - center.x), abs(c.y - center.y)) > render_distance + 1:
@@ -156,7 +298,6 @@ func _update_streaming(center: Vector2i) -> void:
 		_chunks.erase(c)
 		_dirty_mesh.erase(c)
 
-	# Очищаем кэш вокселей далеко от игрока для экономии ОЗУ на iPhone 11 (4 ГБ)
 	var cache_remove: Array[Vector2i] = []
 	for vc in _voxel_cache.keys():
 		if maxi(abs(vc.x - center.x), abs(vc.y - center.y)) > render_distance + 2:
@@ -164,7 +305,6 @@ func _update_streaming(center: Vector2i) -> void:
 	for vc in cache_remove:
 		_voxel_cache.erase(vc)
 
-	# Обновляем коллизии у ближних чанков и запрашиваем новые в радиусе
 	for dz in range(-render_distance, render_distance + 1):
 		for dx in range(-render_distance, render_distance + 1):
 			var c: Vector2i = Vector2i(center.x + dx, center.y + dz)
@@ -185,7 +325,6 @@ func _update_streaming(center: Vector2i) -> void:
 
 
 func _drain_worker_queues() -> void:
-	# Забираем готовые сгенерированные чанки
 	var gen_items: Array = []
 	_mutex.lock()
 	var count_g: int = mini(MAX_UPLOADS_PER_FRAME, _ready_gen_queue.size())
@@ -204,12 +343,10 @@ func _drain_worker_queues() -> void:
 		ch.voxels = vox
 		_chunks[c] = ch
 		_dirty_mesh[c] = true
-		# Помечаем соседей на пересборку граней стыков
 		for off in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 			if _chunks.has(c + off):
 				_dirty_mesh[c + off] = true
 
-	# Забираем готовые меши
 	var mesh_items: Array = []
 	_mutex.lock()
 	var count_m: int = mini(MAX_UPLOADS_PER_FRAME, _ready_mesh_queue.size())
@@ -294,7 +431,6 @@ func set_block(wx: int, wy: int, wz: int, block_id: int) -> void:
 	var ch: Chunk = _chunks[c]
 	ch.set_voxel(lx, wy, lz, block_id)
 	_voxel_cache[c] = ch.voxels
-	# Мгновенная локальная пересборка, чтобы игрок сразу видел поставленный/сломанный блок
 	_rebuild_chunk_immediate(c)
 	if lx == 0 and _chunks.has(c + Vector2i(-1, 0)):
 		_rebuild_chunk_immediate(c + Vector2i(-1, 0))
@@ -321,7 +457,6 @@ func _rebuild_chunk_immediate(c: Vector2i) -> void:
 	ch.apply_mesh_data(md, registry, need_col)
 
 
-## Короткая анимация «вырастания» блока при установке.
 func place_block_animated(pos: Vector3i, block_id: int) -> void:
 	set_block(pos.x, pos.y, pos.z, block_id)
 	var pop: MeshInstance3D = MeshInstance3D.new()
@@ -345,7 +480,6 @@ func place_block_animated(pos: Vector3i, block_id: int) -> void:
 	tw.tween_callback(pop.queue_free)
 
 
-## Вспышка частиц при разрушении блока.
 func break_block_with_particles(pos: Vector3i, block_id: int) -> void:
 	set_block(pos.x, pos.y, pos.z, BlockRegistry.AIR)
 	var p: CPUParticles3D = CPUParticles3D.new()
@@ -371,4 +505,27 @@ func break_block_with_particles(pos: Vector3i, block_id: int) -> void:
 	add_child(p)
 	p.emitting = true
 	var t: SceneTreeTimer = get_tree().create_timer(0.85)
+	t.timeout.connect(p.queue_free)
+
+
+func spawn_mob_death_particles(pos: Vector3) -> void:
+	var p: CPUParticles3D = CPUParticles3D.new()
+	p.position = pos
+	p.one_shot = true
+	p.explosiveness = 0.95
+	p.amount = 18
+	p.lifetime = 0.65
+	p.spread = 180.0
+	p.initial_velocity_min = 2.2
+	p.initial_velocity_max = 5.0
+	p.gravity = Vector3(0.0, -9.0, 0.0)
+	var cube: BoxMesh = BoxMesh.new()
+	cube.size = Vector3(0.18, 0.18, 0.18)
+	p.mesh = cube
+	var mat: StandardMaterial3D = StandardMaterial3D.new()
+	mat.albedo_color = Color(0.75, 0.85, 0.72)
+	p.material_override = mat
+	add_child(p)
+	p.emitting = true
+	var t: SceneTreeTimer = get_tree().create_timer(0.95)
 	t.timeout.connect(p.queue_free)

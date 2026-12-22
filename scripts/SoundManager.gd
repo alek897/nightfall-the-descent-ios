@@ -1,0 +1,148 @@
+class_name SoundManager
+extends Node
+
+## Менеджер звуков Кристалии на базе загруженных WAV-файлов ElevenLabs.
+## Использует пул из 6 плееров для стабильных 60 FPS на iPhone 11.
+
+const SFX_POOL_SIZE: int = 6
+
+var _streams: Dictionary = {}
+var _pool: Array[AudioStreamPlayer] = []
+var _pool_idx: int = 0
+
+var _ambient_breeze: AudioStreamPlayer
+var _ambient_water: AudioStreamPlayer
+var _last_dig_hit_time: float = 0.0
+
+
+func _ready() -> void:
+	_load_stream("step_grass", "res://assets/audio/step_grass.wav")
+	_load_stream("step_wood", "res://assets/audio/step_wood.wav")
+	_load_stream("land", "res://assets/audio/land.wav")
+	_load_stream("block_place", "res://assets/audio/block_place.wav")
+	_load_stream("dirt_break", "res://assets/audio/dirt_break.wav")
+	_load_stream("dig_hit", "res://assets/audio/dig_hit.wav")
+	_load_stream("ui_slot", "res://assets/audio/ui_slot.wav")
+	_load_stream("ambient_breeze", "res://assets/audio/ambient_breeze.wav", true)
+	_load_stream("ambient_water", "res://assets/audio/ambient_water.wav", true)
+
+	for i in range(SFX_POOL_SIZE):
+		var p: AudioStreamPlayer = AudioStreamPlayer.new()
+		p.name = "SFX_%d" % i
+		add_child(p)
+		_pool.append(p)
+
+	_ambient_breeze = AudioStreamPlayer.new()
+	_ambient_breeze.name = "AmbientBreeze"
+	_ambient_breeze.volume_db = -14.0
+	if _streams.has("ambient_breeze"):
+		_ambient_breeze.stream = _streams["ambient_breeze"]
+		add_child(_ambient_breeze)
+		_ambient_breeze.play()
+	else:
+		add_child(_ambient_breeze)
+
+	_ambient_water = AudioStreamPlayer.new()
+	_ambient_water.name = "AmbientWater"
+	_ambient_water.volume_db = -36.0
+	if _streams.has("ambient_water"):
+		_ambient_water.stream = _streams["ambient_water"]
+		add_child(_ambient_water)
+		_ambient_water.play()
+	else:
+		add_child(_ambient_water)
+
+
+func _load_stream(key: String, path: String, make_loop: bool = false) -> void:
+	if not ResourceLoader.exists(path):
+		return
+	var res: Resource = load(path)
+	if res is AudioStreamWAV:
+		var wav: AudioStreamWAV = (res as AudioStreamWAV).duplicate()
+		if make_loop:
+			wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			wav.loop_begin = 0
+			var bytes_per_sample: int = 2 if wav.format == AudioStreamWAV.FORMAT_16_BITS else 1
+			var ch: int = 2 if wav.stereo else 1
+			var total_frames: int = int(wav.data.size() / maxi(1, bytes_per_sample * ch))
+			if total_frames > 0:
+				wav.loop_end = total_frames
+		_streams[key] = wav
+	elif res is AudioStream:
+		_streams[key] = res
+
+
+func _play(key: String, vol_db: float = -4.0, pitch: float = 1.0) -> void:
+	if not _streams.has(key) or _pool.is_empty():
+		return
+	var p: AudioStreamPlayer = _pool[_pool_idx]
+	_pool_idx = (_pool_idx + 1) % _pool.size()
+	p.stream = _streams[key]
+	p.volume_db = vol_db
+	p.pitch_scale = pitch
+	p.play()
+
+
+func play_step(block_id: int) -> void:
+	if block_id == BlockRegistry.WOOD:
+		_play("step_wood", -9.0, randf_range(0.92, 1.08))
+	elif block_id == BlockRegistry.STONE:
+		_play("step_wood", -8.0, randf_range(0.76, 0.90))
+	elif block_id == BlockRegistry.CRYSTAL:
+		_play("step_wood", -7.5, randf_range(1.22, 1.38))
+	else:
+		_play("step_grass", -9.5, randf_range(0.90, 1.12))
+
+
+func play_land() -> void:
+	_play("land", -6.0, randf_range(0.92, 1.06))
+
+
+func play_place(block_id: int) -> void:
+	var pitch: float = randf_range(0.92, 1.08)
+	if block_id == BlockRegistry.CRYSTAL:
+		pitch = randf_range(1.25, 1.42)
+	elif block_id == BlockRegistry.STONE:
+		pitch = randf_range(0.78, 0.90)
+	_play("block_place", -4.5, pitch)
+
+
+func play_break(block_id: int) -> void:
+	var pitch: float = randf_range(0.92, 1.08)
+	match block_id:
+		BlockRegistry.GRASS:
+			pitch = randf_range(1.02, 1.16)
+		BlockRegistry.STONE:
+			pitch = randf_range(0.68, 0.80)
+		BlockRegistry.WOOD:
+			pitch = randf_range(0.82, 0.94)
+		BlockRegistry.LEAVES:
+			pitch = randf_range(1.20, 1.36)
+		BlockRegistry.CRYSTAL:
+			pitch = randf_range(1.38, 1.56)
+	_play("dirt_break", -3.0, pitch)
+
+
+func play_dig_hit() -> void:
+	var now: float = float(Time.get_ticks_msec()) * 0.001
+	if now - _last_dig_hit_time < 0.20:
+		return
+	_last_dig_hit_time = now
+	_play("dig_hit", -10.0, randf_range(0.88, 1.14))
+
+
+func play_mob_hit() -> void:
+	_play("dig_hit", -2.0, randf_range(0.65, 0.80))
+
+
+func play_ui_slot() -> void:
+	_play("ui_slot", -7.0, randf_range(0.96, 1.06))
+
+
+func update_ambient(player_y: float, delta: float) -> void:
+	var dist_to_water: float = maxf(0.0, player_y - float(Chunk.WATER_LEVEL + 1))
+	var water_factor: float = clampf(1.0 - dist_to_water / 8.0, 0.0, 1.0)
+	var target_water_db: float = lerpf(-38.0, -10.5, water_factor)
+	_ambient_water.volume_db = lerpf(_ambient_water.volume_db, target_water_db, clampf(delta * 3.0, 0.0, 1.0))
+	var target_breeze_db: float = lerpf(-13.0, -18.5, water_factor * 0.6)
+	_ambient_breeze.volume_db = lerpf(_ambient_breeze.volume_db, target_breeze_db, clampf(delta * 2.0, 0.0, 1.0))

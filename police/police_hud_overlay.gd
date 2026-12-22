@@ -2,7 +2,7 @@ extends CanvasLayer
 class_name PoliceHUDOverlay
 
 ## Safe-Area-aware police HUD overlay:
-## - Top-right 1..5 Wanted stars (blinks while searching/escaping)
+## - Top-right 1..5 Wanted stars positioned cleanly below money/time HUD
 ## - Surrender button at 1-2 stars (does not overlap gameplay touch controls)
 ## - Busted ("АРЕСТОВАН") / Wasted ("ПОГИБ") banner card
 ## - Bottom subtitle bar wired to VoiceManager (Stage 7)
@@ -17,6 +17,7 @@ var _subtitle_lbl: Label = null
 var _blink_t: float = 0.0
 var _cur_stars: int = 0
 var _cur_searching: bool = false
+var _player_hooked: bool = false
 
 func _ready() -> void:
 	layer = 32
@@ -25,13 +26,15 @@ func _ready() -> void:
 
 	_stars_lbl = Label.new()
 	_stars_lbl.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_stars_lbl.offset_left = -(sx + 160)
+	_stars_lbl.offset_left = -(sx + 170)
 	_stars_lbl.offset_right = -sx
-	_stars_lbl.offset_top = 56
-	_stars_lbl.offset_bottom = 84
+	_stars_lbl.offset_top = 84
+	_stars_lbl.offset_bottom = 112
 	_stars_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_stars_lbl.add_theme_font_size_override("font_size", 20)
 	_stars_lbl.add_theme_color_override("font_color", Color(1.0, 0.84, 0.22))
+	_stars_lbl.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.85))
+	_stars_lbl.add_theme_constant_override("outline_size", 4)
 	_stars_lbl.visible = false
 	add_child(_stars_lbl)
 
@@ -40,8 +43,8 @@ func _ready() -> void:
 	_surrender_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_surrender_btn.offset_left = -(sx + 120)
 	_surrender_btn.offset_right = -sx
-	_surrender_btn.offset_top = 88
-	_surrender_btn.offset_bottom = 120
+	_surrender_btn.offset_top = 116
+	_surrender_btn.offset_bottom = 148
 	_surrender_btn.focus_mode = Control.FOCUS_NONE
 	_surrender_btn.add_theme_font_size_override("font_size", 11)
 	_surrender_btn.visible = false
@@ -143,6 +146,9 @@ func _on_arrested(fine: int) -> void:
 
 func show_wasted() -> void:
 	show_banner("ПОГИБ", "Розыск сброшен • Вы у больницы", Color(0.96, 0.24, 0.24))
+	var ws := get_node_or_null("/root/WantedSystem")
+	if ws != null and ws.has_method("report_player_wasted"):
+		ws.report_player_wasted()
 
 func show_banner(title: String, sub: String, col: Color) -> void:
 	if _banner == null:
@@ -169,6 +175,14 @@ func _on_subtitle_cleared() -> void:
 		_subtitle_panel.visible = false
 
 func _process(delta: float) -> void:
+	if not _player_hooked:
+		var sc := get_tree().current_scene
+		if sc != null:
+			var j := sc.find_child("Jason", true, false)
+			if j != null and j.has_signal("player_wasted"):
+				j.connect("player_wasted", show_wasted)
+				_player_hooked = true
+
 	if _cur_stars > 0 and _cur_searching and _stars_lbl != null:
 		_blink_t += delta * 5.0
 		_stars_lbl.modulate.a = 0.35 + 0.65 * absf(sin(_blink_t))

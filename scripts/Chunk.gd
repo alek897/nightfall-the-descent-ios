@@ -37,6 +37,7 @@ var has_collision: bool = false
 var _solid_mesh: MeshInstance3D
 var _foliage_mesh: MeshInstance3D
 var _crystal_mesh: MeshInstance3D
+var _lantern_mesh: MeshInstance3D
 var _water_mesh: MeshInstance3D
 var _static_body: StaticBody3D
 var _collision_shape: CollisionShape3D
@@ -58,6 +59,10 @@ func setup(chunk_coord: Vector2i) -> void:
 	_crystal_mesh = MeshInstance3D.new()
 	_crystal_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_crystal_mesh)
+
+	_lantern_mesh = MeshInstance3D.new()
+	_lantern_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_lantern_mesh)
 
 	_water_mesh = MeshInstance3D.new()
 	_water_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -105,6 +110,12 @@ static func generate_data_pure(chunk_coord: Vector2i, seed_val: int) -> PackedBy
 	noise_detail.frequency = 0.045
 	noise_detail.fractal_octaves = 2
 
+	var noise_cave: FastNoiseLite = FastNoiseLite.new()
+	noise_cave.seed = seed_val + 401
+	noise_cave.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise_cave.frequency = 0.065
+	noise_cave.fractal_octaves = 2
+
 	var heights: PackedInt32Array = PackedInt32Array()
 	heights.resize(SIZE_X * SIZE_Z)
 
@@ -126,15 +137,23 @@ static func generate_data_pure(chunk_coord: Vector2i, seed_val: int) -> PackedBy
 				elif ly < h - 3:
 					b = BlockRegistry.STONE
 				elif ly < h:
-					b = BlockRegistry.DIRT
-				elif ly == h:
-					# На пляжах у воды — тёплая земля/песчаный берег, выше — трава
-					if h <= WATER_LEVEL + 1:
+					if h <= WATER_LEVEL + 1 and ly >= h - 2:
+						b = BlockRegistry.SAND
+					else:
 						b = BlockRegistry.DIRT
+				elif ly == h:
+					# Золотистые пляжи у воды, выше — зелёная трава
+					if h <= WATER_LEVEL + 1:
+						b = BlockRegistry.SAND
 					else:
 						b = BlockRegistry.GRASS
 				elif ly <= WATER_LEVEL:
 					b = BlockRegistry.WATER
+				# Небольшие пещеры под землёй (не задевая дно и воду)
+				if ly >= 3 and ly < h - 4 and ly < WATER_LEVEL - 2 and b == BlockRegistry.STONE:
+					var cv: float = noise_cave.get_noise_3d(wx, float(ly) * 1.3, wz)
+					if cv > 0.56:
+						b = BlockRegistry.AIR
 				data[idx(lx, ly, lz)] = b
 
 			# Редкие светящиеся кристаллы на поверхности холмов и в неглубоких низинах
@@ -187,6 +206,7 @@ static func build_mesh_data_pure(
 	var solid := _new_buf()
 	var foliage := _new_buf()
 	var crystal := _new_buf()
+	var lantern := _new_buf()
 	var water := _new_buf()
 	var col_faces: PackedVector3Array = PackedVector3Array()
 
@@ -222,7 +242,7 @@ static func build_mesh_data_pure(
 					var shade: float = FACE_SHADE[f_idx]
 
 					var ao_vals: Array = [1.0, 1.0, 1.0, 1.0]
-					if b != BlockRegistry.CRYSTAL:
+					if b != BlockRegistry.CRYSTAL and b != BlockRegistry.LANTERN:
 						for vi in range(4):
 							ao_vals[vi] = _vertex_ao(lx, ly, lz, d, fv[vi], self_voxels, nx_pos, nx_neg, nz_pos, nz_neg)
 
@@ -244,6 +264,9 @@ static func build_mesh_data_pure(
 					elif b == BlockRegistry.CRYSTAL:
 						target = crystal
 						shade = 1.0
+					elif b == BlockRegistry.LANTERN:
+						target = lantern
+						shade = 1.0
 
 					_push_quad(target, p0, p1, p2, p3, normal, uv_rect, ao_vals, shade, flip_diag, tint)
 
@@ -261,6 +284,7 @@ static func build_mesh_data_pure(
 		"solid": solid,
 		"foliage": foliage,
 		"crystal": crystal,
+		"lantern": lantern,
 		"water": water,
 		"col_faces": col_faces,
 	}
@@ -385,6 +409,7 @@ func apply_mesh_data(data: Dictionary, reg: BlockRegistry, enable_collision: boo
 	_solid_mesh.mesh = _build_array_mesh(data["solid"], reg.solid_material)
 	_foliage_mesh.mesh = _build_array_mesh(data["foliage"], reg.foliage_material)
 	_crystal_mesh.mesh = _build_array_mesh(data["crystal"], reg.crystal_material)
+	_lantern_mesh.mesh = _build_array_mesh(data["lantern"], reg.lantern_material)
 	_water_mesh.mesh = _build_array_mesh(data["water"], reg.water_material)
 
 	has_collision = enable_collision

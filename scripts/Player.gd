@@ -122,6 +122,18 @@ func queue_jump() -> void:
 	_jump_queued = true
 
 
+func get_look_angles() -> Vector2:
+	return Vector2(_yaw, _pitch)
+
+
+func set_look_angles(yaw: float, pitch: float) -> void:
+	_yaw = yaw
+	_pitch = clampf(pitch, -1.42, 1.42)
+	rotation.y = _yaw
+	if _camera:
+		_camera.rotation.x = _pitch
+
+
 func apply_damage(amount: float, knock_dir: Vector3) -> void:
 	health = maxf(0.0, health - amount)
 	_regen_delay = 5.0
@@ -248,18 +260,35 @@ func _physics_process(delta: float) -> void:
 	if move_dir.length_squared() > 1.0:
 		move_dir = move_dir.normalized()
 
-	var target_vel: Vector3 = move_dir * MOVE_SPEED
+	var in_water: bool = false
+	var head_in_water: bool = false
+	if world_ref != null:
+		var fx: int = int(floor(global_position.x))
+		var fy: int = int(floor(global_position.y + 0.45))
+		var fz: int = int(floor(global_position.z))
+		in_water = (world_ref.get_block(fx, fy, fz) == BlockRegistry.WATER)
+		var ey: int = int(floor(_camera.global_position.y))
+		head_in_water = (world_ref.get_block(fx, ey, fz) == BlockRegistry.WATER)
+	if hud_ref:
+		hud_ref.set_underwater(head_in_water)
+
+	var cur_speed: float = MOVE_SPEED * (0.62 if in_water else 1.0)
+	var target_vel: Vector3 = move_dir * cur_speed
 	velocity.x = move_toward(velocity.x, target_vel.x, ACCEL * delta)
 	velocity.z = move_toward(velocity.z, target_vel.z, ACCEL * delta)
 
-	if not is_on_floor():
+	if in_water:
+		velocity.y = move_toward(velocity.y, -1.35, 10.0 * delta)
+		if _jump_queued or Input.is_key_pressed(KEY_SPACE):
+			velocity.y = 3.8
+	elif not is_on_floor():
 		velocity.y -= _gravity * delta
 
 	if _auto_jump_cd > 0.0:
 		_auto_jump_cd -= delta
 
 	# Автопрыжок на 1 блок при движении в низкое препятствие
-	if is_on_floor() and _auto_jump_cd <= 0.0 and move_dir.length() > 0.28 and world_ref != null:
+	if is_on_floor() and not in_water and _auto_jump_cd <= 0.0 and move_dir.length() > 0.28 and world_ref != null:
 		var check_pos: Vector3 = global_position + move_dir.normalized() * 0.62
 		var bx: int = int(floor(check_pos.x))
 		var by: int = int(floor(global_position.y + 0.2))
@@ -271,7 +300,7 @@ func _physics_process(delta: float) -> void:
 			_jump_queued = true
 			_auto_jump_cd = 0.28
 
-	if _jump_queued and is_on_floor():
+	if _jump_queued and is_on_floor() and not in_water:
 		velocity.y = JUMP_VELOCITY
 	_jump_queued = false
 
@@ -333,16 +362,49 @@ func _update_voxel_target() -> void:
 
 
 func _raycast_voxel(origin: Vector3, dir: Vector3, max_dist: float) -> Dictionary:
-	var step_size: float = 0.08
-	var last_air: Vector3i = Vector3i(int(floor(origin.x)), int(floor(origin.y)), int(floor(origin.z)))
-	var d: float = 0.0
-	while d <= max_dist:
-		var p: Vector3 = origin + dir * d
-		var bp: Vector3i = Vector3i(int(floor(p.x)), int(floor(p.y)), int(floor(p.z)))
-		if bp != last_air:
-			var bid: int = world_ref.get_block(bp.x, bp.y, bp.z)
-			if BlockRegistry.is_solid(bid):
-				return {"hit": true, "block": bp, "place": last_air}
-			last_air = bp
-		d += step_size
+	# Точный 3D DDA (Amanatides & Woo) — не пропускает рёбра и даёт точную грань установки
+	var x: int = int(floor(origin.x))
+	var y: int = int(floor(origin.y))
+	var z: int = int(floor(origin.z))
+
+	var step_x: int = 1 if dir.x > 0.0 else (-1 if dir.x < 0.0 else 0)
+	var step_y: int = 1 if dir.y > 0.0 else (-1 if dir.y < 0.0 else 0)
+	var step_z: int = 1 if dir.z > 0.0 else (-1 if dir.z < 0.0 else 0)
+
+	var t_delta_x: float = absf(1.0 / dir.x) if absf(dir.x) > 1e-6 else 1e30
+	var t_delta_y: float = absf(1.0 / dir.y) if absf(dir.y) > 1e-6 else 1e30
+	var t_delta_z: float = absf(1.0 / dir.z) if absf(dir.z) > 1e-6 else 1e30
+
+	var t_max_x: float = ((float(x + 1) - origin.x) if step_x > 0 else (origin.x - float(x))) * t_delta_x if step_x != 0 else 1e30
+	var t_max_y: float = ((float(y + 1) - origin.y) if step_y > 0 else (origin.y - float(y))) * t_delta_y if step_y != 0 else 1e30
+	var t_max_z: float = ((float(z + 1) - origin.z) if step_z > 0 else (origin.z - float(z))) * t_delta_z if step_z != 0 else 1e30
+
+	var last_air: Vector3i = Vector3i(x, y, z)
+	var dist: float = 0.0
+	while dist <= max_dist:
+		if t_max_x < t_max_y:
+			if t_max_x < t_max_z:
+				dist = t_max_x
+				x += step_x
+				t_max_x += t_delta_x
+			else:
+				dist = t_max_z
+				z += step_z
+				t_max_z += t_delta_z
+		else:
+			if t_max_y < t_max_z:
+				dist = t_max_y
+				y += step_y
+				t_max_y += t_delta_y
+			else:
+				dist = t_max_z
+				z += step_z
+				t_max_z += t_delta_z
+		if dist > max_dist:
+			break
+		var bp: Vector3i = Vector3i(x, y, z)
+		var bid: int = world_ref.get_block(bp.x, bp.y, bp.z)
+		if BlockRegistry.is_solid(bid):
+			return {"hit": true, "block": bp, "place": last_air}
+		last_air = bp
 	return {"hit": false}

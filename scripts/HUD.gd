@@ -9,6 +9,7 @@ signal jump_pressed()
 signal render_distance_changed(new_dist: int)
 signal sensitivity_changed(new_sens: float)
 signal time_mode_toggled()
+signal save_requested()
 signal ui_clicked()
 
 const RENDER_DIST_OPTIONS: Array[int] = [2, 3, 4]
@@ -22,9 +23,12 @@ var _fps_label: Label
 var _rd_btn: Button
 var _sens_btn: Button
 var _time_btn: Button
+var _save_btn: Button
 var _hp_bar: ProgressBar
 var _hp_label: Label
 var _damage_flash: ColorRect
+var _water_tint: ColorRect
+var _toast_label: Label
 var _jump_btn: Button
 var _block_name_label: Label
 var _hotbar_panel: PanelContainer
@@ -85,10 +89,18 @@ func get_top_controls_rect() -> Rect2:
 	var r: Rect2 = _rd_btn.get_global_rect()
 	r = r.merge(_sens_btn.get_global_rect())
 	r = r.merge(_time_btn.get_global_rect())
+	r = r.merge(_save_btn.get_global_rect())
 	return r.grow(8.0)
 
 
 func _build_ui() -> void:
+	# Мягкая подводная тонировка
+	_water_tint = ColorRect.new()
+	_water_tint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_water_tint.color = Color(0.10, 0.46, 0.68, 0.0)
+	_water_tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_water_tint)
+
 	# Полноэкранная красная вспышка при ударе Goremor
 	_damage_flash = ColorRect.new()
 	_damage_flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -121,6 +133,10 @@ func _build_ui() -> void:
 	_time_btn = _make_pill_button("ДЕНЬ")
 	_time_btn.pressed.connect(_on_time_pressed)
 	top_bar.add_child(_time_btn)
+
+	_save_btn = _make_pill_button("СОХР")
+	_save_btn.pressed.connect(_on_save_pressed)
+	top_bar.add_child(_save_btn)
 
 	# Полоска здоровья игрока (справа вверху)
 	var hp_box: VBoxContainer = VBoxContainer.new()
@@ -205,23 +221,33 @@ func _build_ui() -> void:
 	_hotbar_panel.add_theme_stylebox_override("panel", hb_style)
 	add_child(_hotbar_panel)
 
+	_toast_label = Label.new()
+	_toast_label.name = "ToastLabel"
+	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_toast_label.modulate.a = 0.0
+	_toast_label.add_theme_font_size_override("font_size", 14)
+	_toast_label.add_theme_color_override("font_color", Color(0.86, 1.0, 0.92))
+	_toast_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.65))
+	_toast_label.add_theme_constant_override("shadow_offset_y", 1)
+	add_child(_toast_label)
+
 	var hbox: HBoxContainer = HBoxContainer.new()
-	hbox.add_theme_constant_override("separation", 8)
+	hbox.add_theme_constant_override("separation", 5)
 	_hotbar_panel.add_child(hbox)
 
 	for i in range(BlockRegistry.HOTBAR_BLOCKS.size()):
 		var bid: int = BlockRegistry.HOTBAR_BLOCKS[i]
 		var btn: Button = Button.new()
-		btn.custom_minimum_size = Vector2(52, 52)
-		btn.pivot_offset = Vector2(26, 26)
+		btn.custom_minimum_size = Vector2(42, 42)
+		btn.pivot_offset = Vector2(21, 21)
 		btn.focus_mode = Control.FOCUS_NONE
 		var swatch: ColorRect = ColorRect.new()
 		swatch.color = BlockRegistry.get_swatch_color(bid)
 		swatch.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		swatch.offset_left = 10
-		swatch.offset_top = 10
-		swatch.offset_right = -10
-		swatch.offset_bottom = -10
+		swatch.offset_left = 8
+		swatch.offset_top = 8
+		swatch.offset_right = -8
+		swatch.offset_bottom = -8
 		swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		btn.add_child(swatch)
 
@@ -322,6 +348,11 @@ func _on_time_pressed() -> void:
 	emit_signal("time_mode_toggled")
 
 
+func _on_save_pressed() -> void:
+	Input.vibrate_handheld(14)
+	emit_signal("save_requested")
+
+
 func _apply_safe_area() -> void:
 	var vp: Vector2 = get_viewport().get_visible_rect().size
 	if vp.x < 100.0 or vp.y < 100.0:
@@ -352,6 +383,8 @@ func _apply_safe_area() -> void:
 	_hotbar_panel.position = Vector2((vp.x - hb_size.x) * 0.5, vp.y - hb_size.y - bottom)
 	_block_name_label.size = Vector2(200, 22)
 	_block_name_label.position = Vector2((vp.x - 200.0) * 0.5, _hotbar_panel.position.y - 24.0)
+	_toast_label.size = Vector2(240, 24)
+	_toast_label.position = Vector2((vp.x - 240.0) * 0.5, top + 34.0)
 
 	_jump_btn.position = Vector2(vp.x - right - 78.0, vp.y - bottom - 96.0)
 

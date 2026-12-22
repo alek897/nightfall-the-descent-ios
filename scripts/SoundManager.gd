@@ -84,12 +84,14 @@ func _play(key: String, vol_db: float = -4.0, pitch: float = 1.0) -> void:
 
 
 func play_step(block_id: int) -> void:
-	if block_id == BlockRegistry.WOOD:
+	if block_id == BlockRegistry.WOOD or block_id == BlockRegistry.PLANKS:
 		_play("step_wood", -9.0, randf_range(0.92, 1.08))
-	elif block_id == BlockRegistry.STONE:
+	elif block_id == BlockRegistry.STONE or block_id == BlockRegistry.BRICK:
 		_play("step_wood", -8.0, randf_range(0.76, 0.90))
-	elif block_id == BlockRegistry.CRYSTAL:
+	elif block_id == BlockRegistry.CRYSTAL or block_id == BlockRegistry.LANTERN:
 		_play("step_wood", -7.5, randf_range(1.22, 1.38))
+	elif block_id == BlockRegistry.SAND:
+		_play("step_grass", -10.5, randf_range(0.82, 0.94))
 	else:
 		_play("step_grass", -9.5, randf_range(0.90, 1.12))
 
@@ -100,10 +102,12 @@ func play_land() -> void:
 
 func play_place(block_id: int) -> void:
 	var pitch: float = randf_range(0.92, 1.08)
-	if block_id == BlockRegistry.CRYSTAL:
+	if block_id == BlockRegistry.CRYSTAL or block_id == BlockRegistry.LANTERN:
 		pitch = randf_range(1.25, 1.42)
-	elif block_id == BlockRegistry.STONE:
+	elif block_id == BlockRegistry.STONE or block_id == BlockRegistry.BRICK:
 		pitch = randf_range(0.78, 0.90)
+	elif block_id == BlockRegistry.SAND:
+		pitch = randf_range(0.86, 0.98)
 	_play("block_place", -4.5, pitch)
 
 
@@ -114,11 +118,15 @@ func play_break(block_id: int) -> void:
 			pitch = randf_range(1.02, 1.16)
 		BlockRegistry.STONE:
 			pitch = randf_range(0.68, 0.80)
-		BlockRegistry.WOOD:
+		BlockRegistry.WOOD, BlockRegistry.PLANKS:
 			pitch = randf_range(0.82, 0.94)
+		BlockRegistry.BRICK:
+			pitch = randf_range(0.64, 0.76)
+		BlockRegistry.SAND:
+			pitch = randf_range(1.12, 1.26)
 		BlockRegistry.LEAVES:
 			pitch = randf_range(1.20, 1.36)
-		BlockRegistry.CRYSTAL:
+		BlockRegistry.CRYSTAL, BlockRegistry.LANTERN:
 			pitch = randf_range(1.38, 1.56)
 	_play("dirt_break", -3.0, pitch)
 
@@ -137,6 +145,10 @@ func play_mob_hit() -> void:
 
 func play_ui_slot() -> void:
 	_play("ui_slot", -7.0, randf_range(0.96, 1.06))
+
+
+func play_save() -> void:
+	_play("ui_slot", -5.5, 1.25)
 
 
 func update_ambient(player_y: float, delta: float) -> void:

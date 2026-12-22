@@ -68,6 +68,9 @@ func _load_model() -> void:
 			_setup_skeleton_and_meshes(inst)
 			_anim_player = _find_anim_player(inst)
 			if _anim_player:
+				for anim_key in ["walk", "run", "fall"]:
+					if _anim_player.has_animation(anim_key):
+						_anim_player.get_animation(anim_key).loop_mode = Animation.LOOP_LINEAR
 				_play_anim("walk", 1.0)
 			return
 
@@ -106,6 +109,10 @@ func _collect_meshes(node: Node, skel: Skeleton3D) -> void:
 		mi.extra_cull_margin = 32.0
 		if skel:
 			mi.skeleton = mi.get_path_to(skel)
+		# Уникальная копия материала, чтобы урон/горение не окрашивали всех Goremor сразу
+		var base_mat: Material = mi.get_active_material(0)
+		if base_mat is StandardMaterial3D:
+			mi.material_override = base_mat.duplicate()
 		_meshes.append(mi)
 	for ch in node.get_children():
 		_collect_meshes(ch, skel)

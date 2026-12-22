@@ -41,6 +41,10 @@ var _env: Environment
 
 var _mob_spawn_timer: float = 5.0
 var _mobs: Array[Goremor] = []
+var _modified_blocks: Dictionary = {} # Vector3i -> int
+var _chunk_overrides: Dictionary = {} # Vector2i -> Array of [lx, y, lz, bid]
+var _autosave_timer: float = 30.0
+var _fireflies: CPUParticles3D
 
 
 func _ready() -> void:
@@ -75,10 +79,25 @@ func _ready() -> void:
 	hud.render_distance_changed.connect(_on_render_distance_changed)
 	hud.sensitivity_changed.connect(func(s: float): touch_controls.look_sensitivity = s)
 	hud.time_mode_toggled.connect(toggle_day_night)
+	hud.save_requested.connect(func(): save_world_now(true))
 	hud.ui_clicked.connect(sound_manager.play_ui_slot)
+
+	var saved: Dictionary = SaveManager.load_world()
+	if not saved.is_empty():
+		world_seed = int(saved.get("seed", world_seed))
+		is_night = bool(saved.get("is_night", false))
+		_apply_time_of_day()
+		hud.set_night_label(is_night)
+		var s_blocks: Array = saved.get("blocks", [])
+		for entry in s_blocks:
+			if typeof(entry) == TYPE_ARRAY and entry.size() >= 4:
+				var bp: Vector3i = Vector3i(int(entry[0]), int(entry[1]), int(entry[2]))
+				var bid: int = int(entry[3])
+				_register_modified_block(bp, bid, false)
 
 	# Синхронно создаём стартовый чанк (0, 0)
 	var start_voxels: PackedByteArray = Chunk.generate_data_pure(Vector2i.ZERO, world_seed)
+	_apply_overrides_to_voxels(Vector2i.ZERO, start_voxels)
 	_voxel_cache[Vector2i.ZERO] = start_voxels
 	var start_chunk: Chunk = Chunk.new()
 	add_child(start_chunk)
@@ -91,7 +110,18 @@ func _ready() -> void:
 
 	var spawn_y: float = _find_spawn_height(8, 8) + 2.2
 	player.spawn_point = Vector3(8.5, spawn_y, 8.5)
-	player.global_position = player.spawn_point
+	if not saved.is_empty():
+		var s_pos: Array = saved.get("pos", [])
+		if s_pos.size() >= 3:
+			player.global_position = Vector3(float(s_pos[0]), float(s_pos[1]), float(s_pos[2]))
+		else:
+			player.global_position = player.spawn_point
+		player.set_look_angles(float(saved.get("yaw", 0.0)), float(saved.get("pitch", -0.18)))
+		player.health = clampf(float(saved.get("hp", Player.MAX_HEALTH)), 1.0, Player.MAX_HEALTH)
+		hud.set_health(player.health, Player.MAX_HEALTH)
+		hud.show_toast("Мир загружен")
+	else:
+		player.global_position = player.spawn_point
 
 	_update_streaming(Vector2i.ZERO)
 
@@ -101,12 +131,12 @@ var _cloud_mat: StandardMaterial3D
 
 func _setup_atmosphere() -> void:
 	_sun = DirectionalLight3D.new()
-	_sun.rotation_degrees = Vector3(-48.0, -36.0, 0.0)
-	_sun.light_color = Color(1.0, 0.94, 0.80)
-	_sun.light_energy = 1.65
+	_sun.rotation_degrees = Vector3(-34.0, -42.0, 0.0)
+	_sun.light_color = Color(1.0, 0.90, 0.74)
+	_sun.light_energy = 2.05
 	_sun.shadow_enabled = true
-	_sun.shadow_blur = 1.5
-	_sun.shadow_opacity = 0.78
+	_sun.shadow_blur = 1.35
+	_sun.shadow_opacity = 0.84
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	_sun.directional_shadow_blend_splits = false
 	_sun.directional_shadow_max_distance = 44.0
@@ -125,21 +155,23 @@ func _setup_atmosphere() -> void:
 	_env.sky = sky
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	_env.tonemap_exposure = 1.02
+	_env.tonemap_exposure = 0.98
 
 	_env.adjustment_enabled = true
-	_env.adjustment_contrast = 1.08
-	_env.adjustment_saturation = 1.16
+	_env.adjustment_contrast = 1.12
+	_env.adjustment_saturation = 1.03
 
 	_env.glow_enabled = true
-	_env.glow_intensity = 0.48
-	_env.glow_strength = 0.55
-	_env.glow_bloom = 0.03
-	_env.glow_hdr_threshold = 1.12
+	_env.glow_intensity = 0.36
+	_env.glow_strength = 0.48
+	_env.glow_bloom = 0.04
+	_env.glow_hdr_threshold = 1.18
 
-	# Лёгкая атмосферная дымка НЕ закрашивает настоящее небо!
+	# Атмосферная золотистая дымка с рассеянием солнечного света
 	_env.fog_enabled = true
-	_env.fog_density = 0.0052
+	_env.fog_density = 0.0068
+	_env.fog_sun_scatter = 0.42
+	_env.fog_aerial_perspective = 0.55
 	_env.fog_sky_affect = 0.0
 
 	_world_env = WorldEnvironment.new()
@@ -147,6 +179,7 @@ func _setup_atmosphere() -> void:
 	add_child(_world_env)
 
 	_build_clouds()
+	_build_fireflies()
 	_apply_time_of_day()
 
 
@@ -179,6 +212,78 @@ func _build_clouds() -> void:
 		_cloud_root.add_child(mi)
 
 
+func _build_fireflies() -> void:
+	_fireflies = CPUParticles3D.new()
+	_fireflies.name = "Fireflies"
+	_fireflies.amount = 24
+	_fireflies.lifetime = 3.2
+	_fireflies.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_fireflies.emission_box_extents = Vector3(14.0, 5.0, 14.0)
+	_fireflies.gravity = Vector3(0.0, 0.08, 0.0)
+	_fireflies.initial_velocity_min = 0.25
+	_fireflies.initial_velocity_max = 0.65
+	_fireflies.spread = 180.0
+	var bm: BoxMesh = BoxMesh.new()
+	bm.size = Vector3(0.09, 0.09, 0.09)
+	_fireflies.mesh = bm
+	var fm: StandardMaterial3D = StandardMaterial3D.new()
+	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fm.albedo_color = Color(0.72, 1.0, 0.88, 0.9)
+	_fireflies.material_override = fm
+	_fireflies.emitting = false
+	add_child(_fireflies)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
+		save_world_now(false)
+
+
+func save_world_now(show_feedback: bool = false) -> void:
+	if player == null:
+		return
+	var ang: Vector2 = player.get_look_angles()
+	var ok: bool = SaveManager.save_world(
+		world_seed,
+		is_night,
+		player.global_position,
+		ang.x,
+		ang.y,
+		player.health,
+		_modified_blocks
+	)
+	if show_feedback and hud:
+		hud.show_toast("Сохранено" if ok else "Ошибка сохранения")
+	if show_feedback and ok and sound_manager:
+		sound_manager.play_save()
+
+
+func _register_modified_block(pos: Vector3i, bid: int, update_existing: bool = true) -> void:
+	_modified_blocks[pos] = bid
+	var cx: int = int(floor(float(pos.x) / float(Chunk.SIZE_X)))
+	var cz: int = int(floor(float(pos.z) / float(Chunk.SIZE_Z)))
+	var c: Vector2i = Vector2i(cx, cz)
+	var lx: int = pos.x - cx * Chunk.SIZE_X
+	var lz: int = pos.z - cz * Chunk.SIZE_Z
+	if not _chunk_overrides.has(c):
+		_chunk_overrides[c] = []
+	_chunk_overrides[c].append([lx, pos.y, lz, bid])
+	if update_existing and _chunks.has(c):
+		_chunks[c].set_voxel(lx, pos.y, lz, bid)
+
+
+func _apply_overrides_to_voxels(c: Vector2i, vox: PackedByteArray) -> void:
+	if not _chunk_overrides.has(c):
+		return
+	for ov in _chunk_overrides[c]:
+		var lx: int = int(ov[0])
+		var ly: int = int(ov[1])
+		var lz: int = int(ov[2])
+		var bid: int = int(ov[3])
+		if lx >= 0 and lx < Chunk.SIZE_X and ly >= 0 and ly < Chunk.SIZE_Y and lz >= 0 and lz < Chunk.SIZE_Z:
+			vox[Chunk.idx(lx, ly, lz)] = bid
+
+
 func toggle_day_night() -> void:
 	is_night = not is_night
 	_apply_time_of_day()
@@ -201,18 +306,22 @@ func _apply_time_of_day() -> void:
 		_env.fog_light_color = Color(0.09, 0.14, 0.26)
 		if _cloud_mat:
 			_cloud_mat.albedo_color = Color(0.32, 0.38, 0.56, 0.55)
+		if _fireflies:
+			_fireflies.emitting = true
 	else:
-		_sun.rotation_degrees = Vector3(-48.0, -36.0, 0.0)
-		_sun.light_color = Color(1.0, 0.94, 0.80)
-		_sun.light_energy = 1.65
-		_sky_mat.sky_top_color = Color(0.14, 0.45, 0.90)
-		_sky_mat.sky_horizon_color = Color(0.66, 0.85, 0.99)
-		_sky_mat.ground_horizon_color = Color(0.62, 0.78, 0.86)
-		_sky_mat.ground_bottom_color = Color(0.30, 0.42, 0.36)
-		_env.ambient_light_energy = 0.50
-		_env.fog_light_color = Color(0.68, 0.86, 0.98)
+		_sun.rotation_degrees = Vector3(-34.0, -42.0, 0.0)
+		_sun.light_color = Color(1.0, 0.90, 0.74)
+		_sun.light_energy = 2.05
+		_sky_mat.sky_top_color = Color(0.18, 0.38, 0.68)
+		_sky_mat.sky_horizon_color = Color(0.84, 0.78, 0.68)
+		_sky_mat.ground_horizon_color = Color(0.66, 0.64, 0.58)
+		_sky_mat.ground_bottom_color = Color(0.22, 0.25, 0.22)
+		_env.ambient_light_energy = 0.42
+		_env.fog_light_color = Color(0.82, 0.78, 0.70)
 		if _cloud_mat:
 			_cloud_mat.albedo_color = Color(1.0, 0.99, 0.97, 0.88)
+		if _fireflies:
+			_fireflies.emitting = false
 
 
 func _find_spawn_height(wx: int, wz: int) -> float:
@@ -231,6 +340,12 @@ func _process(delta: float) -> void:
 	_drain_worker_queues()
 	_dispatch_dirty_meshes(pc)
 	_tick_goremor_spawner(delta)
+	_autosave_timer -= delta
+	if _autosave_timer <= 0.0:
+		_autosave_timer = 30.0
+		save_world_now(false)
+	if _fireflies:
+		_fireflies.global_position = player.global_position + Vector3(0.0, 2.2, 0.0)
 	if _cloud_root:
 		_cloud_root.position.x = player.global_position.x
 		_cloud_root.position.z = player.global_position.z
@@ -335,6 +450,7 @@ func _drain_worker_queues() -> void:
 	for item in gen_items:
 		var c: Vector2i = item["coord"]
 		var vox: PackedByteArray = item["voxels"]
+		_apply_overrides_to_voxels(c, vox)
 		_gen_in_flight.erase(c)
 		_voxel_cache[c] = vox
 		var ch: Chunk = Chunk.new()
@@ -458,6 +574,7 @@ func _rebuild_chunk_immediate(c: Vector2i) -> void:
 
 
 func place_block_animated(pos: Vector3i, block_id: int) -> void:
+	_register_modified_block(pos, block_id, false)
 	set_block(pos.x, pos.y, pos.z, block_id)
 	var pop: MeshInstance3D = MeshInstance3D.new()
 	var bm: BoxMesh = BoxMesh.new()
@@ -481,6 +598,7 @@ func place_block_animated(pos: Vector3i, block_id: int) -> void:
 
 
 func break_block_with_particles(pos: Vector3i, block_id: int) -> void:
+	_register_modified_block(pos, BlockRegistry.AIR, false)
 	set_block(pos.x, pos.y, pos.z, BlockRegistry.AIR)
 	var p: CPUParticles3D = CPUParticles3D.new()
 	p.position = Vector3(pos) + Vector3(0.5, 0.5, 0.5)

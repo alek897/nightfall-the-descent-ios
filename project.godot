@@ -13,11 +13,17 @@ boot_splash/image="res://assets/textures/kingstar_logo.jpg"
 boot_splash/fullsize=false
 boot_splash/use_filter=false
 
+[audio]
+
+general/text_to_speech=true
+
 [autoload]
 
 GameSettings="*res://scripts/game_settings.gd"
 WeatherManager="*res://scripts/weather_manager.gd"
 PhoneManager="*res://scripts/phone/phone_manager.gd"
+WantedSystem="*res://police/wanted_system.gd"
+VoiceManager="*res://police/voice_manager.gd"
 
 [display]
 

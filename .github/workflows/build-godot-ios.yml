@@ -11,11 +11,77 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Prepare certificate and provisioning profile
+        env:
+          P12_BASE64: ${{ secrets.IOS_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
+          PROFILE_BASE64: ${{ secrets.IOS_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          CERT="$RUNNER_TEMP/certificate.p12"
+          PEM="$RUNNER_TEMP/certificate.pem"
+          COMPAT="$RUNNER_TEMP/certificate-compatible.p12"
+          PROFILE="$RUNNER_TEMP/profile.mobileprovision"
+          PROFILE_PLIST="$RUNNER_TEMP/profile.plist"
+          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+
+          printf '%s' "$P12_BASE64" | base64 --decode > "$CERT"
+          printf '%s' "$PROFILE_BASE64" | base64 --decode > "$PROFILE"
+          security cms -D -i "$PROFILE" > "$PROFILE_PLIST"
+
+          TEAM_ID=$(/usr/libexec/PlistBuddy -c "Print :TeamIdentifier:0" "$PROFILE_PLIST")
+          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c "Print :UUID" "$PROFILE_PLIST")
+          echo "TEAM_ID=$TEAM_ID" >> "$GITHUB_ENV"
+          echo "PROFILE_UUID=$PROFILE_UUID" >> "$GITHUB_ENV"
+
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp "$PROFILE" "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID.mobileprovision"
+
+          openssl pkcs12 -in "$CERT" -passin env:P12_PASSWORD -nodes -out "$PEM"
+          openssl pkcs12 -export -in "$PEM" -out "$COMPAT" -passout env:P12_PASSWORD -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" "$HOME/Library/Keychains/login.keychain-db"
+          security default-keychain -d user -s "$KEYCHAIN"
+          security import "$COMPAT" -k "$KEYCHAIN" -P "$P12_PASSWORD" -f pkcs12 -A
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+
+          IDENTITY_OUTPUT=$(security find-identity -v -p codesigning "$KEYCHAIN")
+          SIGNING_IDENTITY_HASH=$(echo "$IDENTITY_OUTPUT" | awk '/^[[:space:]]*[0-9]+\)/ { if ($2 ~ /^[0-9A-Fa-f]+$/ && length($2) == 40) { print $2; exit } }')
+          echo "SIGNING_IDENTITY_HASH=$SIGNING_IDENTITY_HASH" >> "$GITHUB_ENV"
+          echo "KEYCHAIN_PATH=$KEYCHAIN" >> "$GITHUB_ENV"
+
       - name: Setup Godot 4.3-stable & iOS Templates
         uses: lihop/setup-godot@v3
         with:
           version: 4.3-stable
           export-templates: true
+
+      - name: Inject Team ID into export_presets.cfg
+        run: |
+          set -euo pipefail
+          python3 - << 'PYEOF'
+          import os, re
+          team_id = os.environ["TEAM_ID"]
+          path = "export_presets.cfg"
+          with open(path, "r", encoding="utf-8") as f:
+              txt = f.read()
+          if "application/app_store_team_id=" in txt:
+              txt = re.sub(
+                  r'application/app_store_team_id="[^"]*"',
+                  f'application/app_store_team_id="{team_id}"',
+                  txt,
+              )
+          else:
+              txt += f'\napplication/app_store_team_id="{team_id}"\n'
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(txt)
+          print("Injected Team ID into export_presets.cfg")
+          PYEOF
 
       - name: Import Godot assets (headless)
         run: |
@@ -69,10 +135,8 @@ jobs:
           for sb in glob.glob("build/ios/**/*.storyboard", recursive=True):
               with open(sb, "r", encoding="utf-8", errors="ignore") as f:
                   txt = f.read()
-              # Strip imageView elements so Godot logo never renders on iOS launch
               txt2 = re.sub(r"<imageView\b[^>]*>.*?</imageView>", "", txt, flags=re.DOTALL)
               txt2 = re.sub(r"<imageView\b[^>]*/>", "", txt2)
-              # Force pure black background color on the launch view
               txt2 = re.sub(
                   r"<color\s+key=\"backgroundColor\"[^>]*/>",
                   '<color key="backgroundColor" white="0.0" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>',
@@ -82,50 +146,6 @@ jobs:
                   f.write(txt2)
               print("Cleaned storyboard:", sb)
           PYEOF
-
-      - name: Prepare certificate and provisioning profile
-        env:
-          P12_BASE64: ${{ secrets.IOS_P12_BASE64 }}
-          P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
-          PROFILE_BASE64: ${{ secrets.IOS_PROFILE_BASE64 }}
-        run: |
-          set -euo pipefail
-          umask 077
-          CERT="$RUNNER_TEMP/certificate.p12"
-          PEM="$RUNNER_TEMP/certificate.pem"
-          COMPAT="$RUNNER_TEMP/certificate-compatible.p12"
-          PROFILE="$RUNNER_TEMP/profile.mobileprovision"
-          PROFILE_PLIST="$RUNNER_TEMP/profile.plist"
-          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
-          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
-
-          printf '%s' "$P12_BASE64" | base64 --decode > "$CERT"
-          printf '%s' "$PROFILE_BASE64" | base64 --decode > "$PROFILE"
-          security cms -D -i "$PROFILE" > "$PROFILE_PLIST"
-
-          TEAM_ID=$(/usr/libexec/PlistBuddy -c "Print :TeamIdentifier:0" "$PROFILE_PLIST")
-          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c "Print :UUID" "$PROFILE_PLIST")
-          echo "TEAM_ID=$TEAM_ID" >> "$GITHUB_ENV"
-          echo "PROFILE_UUID=$PROFILE_UUID" >> "$GITHUB_ENV"
-
-          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
-          cp "$PROFILE" "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID.mobileprovision"
-
-          openssl pkcs12 -in "$CERT" -passin env:P12_PASSWORD -nodes -out "$PEM"
-          openssl pkcs12 -export -in "$PEM" -out "$COMPAT" -passout env:P12_PASSWORD -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1
-
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security list-keychains -d user -s "$KEYCHAIN" "$HOME/Library/Keychains/login.keychain-db"
-          security default-keychain -d user -s "$KEYCHAIN"
-          security import "$COMPAT" -k "$KEYCHAIN" -P "$P12_PASSWORD" -f pkcs12 -A
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-
-          IDENTITY_OUTPUT=$(security find-identity -v -p codesigning "$KEYCHAIN")
-          SIGNING_IDENTITY_HASH=$(echo "$IDENTITY_OUTPUT" | awk '/^[[:space:]]*[0-9]+\)/ { if ($2 ~ /^[0-9A-Fa-f]+$/ && length($2) == 40) { print $2; exit } }')
-          echo "SIGNING_IDENTITY_HASH=$SIGNING_IDENTITY_HASH" >> "$GITHUB_ENV"
-          echo "KEYCHAIN_PATH=$KEYCHAIN" >> "$GITHUB_ENV"
 
       - name: Configure Xcode signing & Archive
         run: |

@@ -4,26 +4,10 @@ config_version=5
 [application]
 
 config/name="New York Crimes"
-run/main_scene="res://scenes/KingStarSplash.tscn"
+run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.3", "Mobile")
 config/icon="res://assets/textures/app_icon.png"
 boot_splash/bg_color=Color(0, 0, 0, 1)
-boot_splash/show_image=true
-boot_splash/image="res://assets/textures/kingstar_logo.jpg"
-boot_splash/fullsize=false
-boot_splash/use_filter=false
-
-[audio]
-
-general/text_to_speech=true
-
-[autoload]
-
-GameSettings="*res://scripts/game_settings.gd"
-WeatherManager="*res://scripts/weather_manager.gd"
-PhoneManager="*res://scripts/phone/phone_manager.gd"
-WantedSystem="*res://police/wanted_system.gd"
-VoiceManager="*res://police/voice_manager.gd"
 
 [display]
 

@@ -144,10 +144,10 @@ func apply_time_preset(preset: int) -> void:
 			sun.light_color = Color(1.0, 0.72, 0.48)
 			sun.light_energy = 1.55
 			env.ambient_light_energy = 0.72
-			env.tonemap_exposure = 1.06
+			env.tonemap_exposure = 0.94
 			env.fog_light_color = Color(0.88, 0.52, 0.42)
 			env.fog_density = 0.0042 if not is_rain else 0.0075
-			env.glow_intensity = 0.58
+			env.glow_intensity = 0.34
 			night_factor = 0.55
 		TimePreset.NIGHT:
 			sky_mat.sky_top_color = Color(0.02, 0.03, 0.10)

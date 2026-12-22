@@ -105,22 +105,59 @@ func _ready() -> void:
 	_build_tracer()
 	_emit_stats()
 
+var model_status: String = "loading"
+
+func _build_fallback_body() -> void:
+	visual_root = Node3D.new()
+	visual_root.name = "AlexFallback"
+	add_child(visual_root)
+	var torso := MeshInstance3D.new()
+	var cm := CapsuleMesh.new()
+	cm.radius = 0.34
+	cm.height = 1.85
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.18, 0.45, 0.92)
+	mat.roughness = 0.45
+	cm.material = mat
+	torso.mesh = cm
+	torso.position = Vector3(0.0, 0.95, 0.0)
+	visual_root.add_child(torso)
+	model_status = "FALLBACK"
+
+func _prepare_meshes(n: Node, target_skel: Skeleton3D) -> void:
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		mi.visible = true
+		mi.extra_cull_margin = 32.0
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		if target_skel != null and mi.skin != null:
+			mi.skeleton = mi.get_path_to(target_skel)
+	for c in n.get_children():
+		_prepare_meshes(c, target_skel)
+
 func _load_alex_model() -> void:
 	var path := "res://assets/models/alex_nyc.glb"
-	if not ResourceLoader.exists(path):
-		return
-	var sc := load(path) as PackedScene
+	var sc: PackedScene = null
+	if ResourceLoader.exists(path):
+		sc = load(path) as PackedScene
 	if sc == null:
+		_build_fallback_body()
 		return
 	visual_root = sc.instantiate() as Node3D
+	if visual_root == null:
+		_build_fallback_body()
+		return
 	visual_root.name = "AlexVisual"
+	visual_root.visible = true
 	# Height = 0.98 units, centered at [0,0,0], feet on y=0 -> 2.05 scale = ~2.0m heroic presence on iPhone
 	visual_root.scale = Vector3.ONE * 2.05
 	visual_root.rotation_degrees.y = 180.0
+	visual_root.position = Vector3.ZERO
 	add_child(visual_root)
 
 	skel = visual_root.find_child("Skeleton3D", true, false) as Skeleton3D
 	anim_player = visual_root.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	_prepare_meshes(visual_root, skel)
 	if skel != null:
 		for bn in ["BoneRoot", "Hip", "Pelvis", "Waist", "Spine01", "Spine02", "Head",
 				"L_Upperarm", "L_Forearm", "L_Hand", "R_Upperarm", "R_Forearm", "R_Hand",
@@ -130,6 +167,9 @@ func _load_alex_model() -> void:
 				_bones[bn] = idx
 				_rest_rot[bn] = skel.get_bone_rest(idx).basis.get_rotation_quaternion()
 		_attach_glock()
+		model_status = "OK (%d костей)" % skel.get_bone_count()
+	else:
+		model_status = "NO_SKEL"
 
 func _attach_glock() -> void:
 	if skel == null or not _bones.has("R_Hand"):
@@ -184,28 +224,23 @@ func _attach_glock() -> void:
 	_muzzle_point.add_child(_muzzle_light)
 
 func _setup_animation_tree() -> void:
-	if anim_player == null:
+	if anim_player == null or visual_root == null:
 		return
 	anim_tree = AnimationTree.new()
 	anim_tree.name = "AnimationTree"
-	anim_tree.anim_player = anim_player.get_path()
-
 	var sm := AnimationNodeStateMachine.new()
-	var has_box1 := anim_player.has_animation("box_01")
-	var has_box2 := anim_player.has_animation("box_02")
-
-	if has_box1:
+	if anim_player.has_animation("box_01"):
 		var n1 := AnimationNodeAnimation.new()
 		n1.animation = "box_01"
 		sm.add_node("box_01", n1)
-	if has_box2:
+	if anim_player.has_animation("box_02"):
 		var n2 := AnimationNodeAnimation.new()
 		n2.animation = "box_02"
 		sm.add_node("box_02", n2)
-
 	anim_tree.tree_root = sm
-	anim_tree.active = false # Activated cleanly when playing built-in punch clips
+	anim_tree.active = false
 	visual_root.add_child(anim_tree)
+	anim_tree.anim_player = anim_tree.get_path_to(anim_player)
 	_state_machine = anim_tree.get("parameters/playback") as AnimationNodeStateMachinePlayback
 
 func _build_tracer() -> void:

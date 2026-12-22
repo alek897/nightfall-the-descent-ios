@@ -46,6 +46,10 @@ var camera: Camera3D = null
 func setup(p_target: Node3D, p_settings: CameraSettings) -> void:
 	target = p_target
 	settings = p_settings if p_settings != null else CameraSettings.new()
+	if target != null:
+		global_position = target.global_position + Vector3(0.0, settings.camera_height, 0.0)
+	if spring_arm != null and target is CollisionObject3D:
+		spring_arm.add_excluded_object((target as CollisionObject3D).get_rid())
 
 func _ready() -> void:
 	if settings == null:

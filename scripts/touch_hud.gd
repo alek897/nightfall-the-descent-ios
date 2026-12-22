@@ -173,8 +173,8 @@ func _build_top_bar(sx: float) -> void:
 	)
 	hb.add_child(back_btn)
 
-	var set_btn := _make_btn("⚙", Vector2.ZERO, Vector2(36, 30))
-	set_btn.custom_minimum_size = Vector2(36, 30)
+	var set_btn := _make_btn("НАСТ", Vector2.ZERO, Vector2(56, 30))
+	set_btn.custom_minimum_size = Vector2(56, 30)
 	set_btn.pressed.connect(func() -> void:
 		if _settings_panel != null:
 			_settings_panel.visible = not _settings_panel.visible

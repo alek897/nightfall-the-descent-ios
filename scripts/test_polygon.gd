@@ -48,6 +48,7 @@ func _ready() -> void:
 	_spawn_raptor()
 	_setup_jason()
 	_build_polygon_ui()
+	PoliceBootstrap.install(self)
 
 func _build_environment() -> void:
 	var we := WorldEnvironment.new()

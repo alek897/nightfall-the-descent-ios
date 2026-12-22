@@ -37,6 +37,7 @@ func _ready() -> void:
 	_spawn_npcs()
 	_setup_jason()
 	_build_ui()
+	PoliceBootstrap.install(self)
 
 func _build_environment() -> void:
 	var we := WorldEnvironment.new()

@@ -12,7 +12,9 @@ var _pool_idx: int = 0
 
 var _ambient_breeze: AudioStreamPlayer
 var _ambient_water: AudioStreamPlayer
+var _ambient_underwater: AudioStreamPlayer
 var _last_dig_hit_time: float = 0.0
+var _last_burn_sfx_time: float = 0.0
 
 
 func _ready() -> void:
@@ -25,6 +27,15 @@ func _ready() -> void:
 	_load_stream("ui_slot", "res://assets/audio/ui_slot.wav")
 	_load_stream("ambient_breeze", "res://assets/audio/ambient_breeze.wav", true)
 	_load_stream("ambient_water", "res://assets/audio/ambient_water.wav", true)
+	_load_stream("underwater_loop", "res://assets/audio/underwater_loop.wav", true)
+	_load_stream("break_crystal", "res://assets/audio/break_crystal.wav")
+	_load_stream("water_splash", "res://assets/audio/water_splash.wav")
+	_load_stream("player_hurt", "res://assets/audio/player_hurt.wav")
+	_load_stream("ui_save", "res://assets/audio/ui_save.wav")
+	_load_stream("goremor_idle", "res://assets/audio/goremor_idle.wav")
+	_load_stream("goremor_hurt", "res://assets/audio/goremor_hurt.wav")
+	_load_stream("goremor_death", "res://assets/audio/goremor_death.wav")
+	_load_stream("goremor_burn", "res://assets/audio/goremor_burn.wav")
 
 	for i in range(SFX_POOL_SIZE):
 		var p: AudioStreamPlayer = AudioStreamPlayer.new()
@@ -51,6 +62,16 @@ func _ready() -> void:
 		_ambient_water.play()
 	else:
 		add_child(_ambient_water)
+
+	_ambient_underwater = AudioStreamPlayer.new()
+	_ambient_underwater.name = "AmbientUnderwater"
+	_ambient_underwater.volume_db = -48.0
+	if _streams.has("underwater_loop"):
+		_ambient_underwater.stream = _streams["underwater_loop"]
+		add_child(_ambient_underwater)
+		_ambient_underwater.play()
+	else:
+		add_child(_ambient_underwater)
 
 
 func _load_stream(key: String, path: String, make_loop: bool = false) -> void:
@@ -127,7 +148,8 @@ func play_break(block_id: int) -> void:
 		BlockRegistry.LEAVES:
 			pitch = randf_range(1.20, 1.36)
 		BlockRegistry.CRYSTAL, BlockRegistry.LANTERN:
-			pitch = randf_range(1.38, 1.56)
+			_play("break_crystal", -3.5, randf_range(0.94, 1.08))
+			return
 	_play("dirt_break", -3.0, pitch)
 
 
@@ -148,13 +170,51 @@ func play_ui_slot() -> void:
 
 
 func play_save() -> void:
-	_play("ui_slot", -5.5, 1.25)
+	if _streams.has("ui_save"):
+		_play("ui_save", -5.0, randf_range(0.98, 1.04))
+	else:
+		_play("ui_slot", -5.5, 1.25)
 
 
-func update_ambient(player_y: float, delta: float) -> void:
+func play_water_splash() -> void:
+	_play("water_splash", -4.5, randf_range(0.90, 1.08))
+
+
+func play_player_hurt() -> void:
+	_play("player_hurt", -2.5, randf_range(0.92, 1.06))
+
+
+func play_goremor_idle(dist_ratio: float = 0.5) -> void:
+	var vol: float = lerpf(-7.0, -22.0, clampf(dist_ratio, 0.0, 1.0))
+	_play("goremor_idle", vol, randf_range(0.88, 1.08))
+
+
+func play_goremor_hurt() -> void:
+	_play("goremor_hurt", -2.5, randf_range(0.88, 1.12))
+
+
+func play_goremor_death() -> void:
+	_play("goremor_death", -2.0, randf_range(0.92, 1.05))
+
+
+func play_goremor_burn() -> void:
+	var now: float = float(Time.get_ticks_msec()) * 0.001
+	if now - _last_burn_sfx_time < 0.95:
+		return
+	_last_burn_sfx_time = now
+	_play("goremor_burn", -8.0, randf_range(0.92, 1.08))
+
+
+func update_ambient(player_y: float, delta: float, head_underwater: bool = false) -> void:
 	var dist_to_water: float = maxf(0.0, player_y - float(Chunk.WATER_LEVEL + 1))
 	var water_factor: float = clampf(1.0 - dist_to_water / 8.0, 0.0, 1.0)
-	var target_water_db: float = lerpf(-38.0, -10.5, water_factor)
-	_ambient_water.volume_db = lerpf(_ambient_water.volume_db, target_water_db, clampf(delta * 3.0, 0.0, 1.0))
-	var target_breeze_db: float = lerpf(-13.0, -18.5, water_factor * 0.6)
-	_ambient_breeze.volume_db = lerpf(_ambient_breeze.volume_db, target_breeze_db, clampf(delta * 2.0, 0.0, 1.0))
+	if head_underwater:
+		_ambient_underwater.volume_db = lerpf(_ambient_underwater.volume_db, -6.5, clampf(delta * 4.5, 0.0, 1.0))
+		_ambient_water.volume_db = lerpf(_ambient_water.volume_db, -36.0, clampf(delta * 4.0, 0.0, 1.0))
+		_ambient_breeze.volume_db = lerpf(_ambient_breeze.volume_db, -38.0, clampf(delta * 4.0, 0.0, 1.0))
+	else:
+		_ambient_underwater.volume_db = lerpf(_ambient_underwater.volume_db, -48.0, clampf(delta * 4.0, 0.0, 1.0))
+		var target_water_db: float = lerpf(-38.0, -10.5, water_factor)
+		_ambient_water.volume_db = lerpf(_ambient_water.volume_db, target_water_db, clampf(delta * 3.0, 0.0, 1.0))
+		var target_breeze_db: float = lerpf(-13.0, -18.5, water_factor * 0.6)
+		_ambient_breeze.volume_db = lerpf(_ambient_breeze.volume_db, target_breeze_db, clampf(delta * 2.0, 0.0, 1.0))

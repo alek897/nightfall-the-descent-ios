@@ -27,6 +27,7 @@ var _fire_particles: CPUParticles3D
 var _attack_cd: float = 0.0
 var _jump_cd: float = 0.0
 var _burn_tick: float = 0.0
+var _idle_sfx_timer: float = 4.5
 var _hit_flash: float = 0.0
 var _current_anim: String = ""
 var _attack_anim_timer: float = 0.0
@@ -170,6 +171,11 @@ func _ai_tick(delta: float) -> void:
 	if player_ref and is_instance_valid(player_ref):
 		var to_player: Vector3 = player_ref.global_position - global_position
 		var dist_3d: float = to_player.length()
+		_idle_sfx_timer -= delta
+		if _idle_sfx_timer <= 0.0:
+			_idle_sfx_timer = randf_range(5.5, 11.0)
+			if dist_3d <= 18.0 and world_ref and world_ref.sound_manager:
+				world_ref.sound_manager.play_goremor_idle(dist_3d / 18.0)
 		var flat_to: Vector3 = Vector3(to_player.x, 0.0, to_player.z)
 		var dist_flat: float = flat_to.length()
 
@@ -236,6 +242,8 @@ func _check_sun_burn(delta: float) -> void:
 		_burn_tick += delta
 		if _burn_tick >= 1.0:
 			_burn_tick = 0.0
+			if world_ref and world_ref.sound_manager:
+				world_ref.sound_manager.play_goremor_burn()
 			take_damage(2.5)
 	else:
 		if _is_burning:
@@ -303,5 +311,7 @@ func take_hit(amount: float, knock_dir: Vector3) -> void:
 
 func on_death() -> void:
 	if world_ref:
+		if world_ref.sound_manager:
+			world_ref.sound_manager.play_goremor_death()
 		world_ref.spawn_mob_death_particles(global_position + Vector3(0.0, 1.0, 0.0))
 	queue_free()

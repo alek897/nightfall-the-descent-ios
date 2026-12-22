@@ -29,6 +29,8 @@ var _gravity: float = 19.0
 var _bob_time: float = 0.0
 var _step_accum: float = 0.0
 var _was_on_floor: bool = true
+var _was_in_water: bool = false
+var _head_in_water: bool = false
 var _jump_queued: bool = false
 var _auto_jump_cd: float = 0.0
 var _regen_delay: float = 0.0
@@ -144,7 +146,7 @@ func apply_damage(amount: float, knock_dir: Vector3) -> void:
 		hud_ref.set_health(health, MAX_HEALTH)
 		hud_ref.flash_damage()
 	if sound_ref:
-		sound_ref.play_mob_hit()
+		sound_ref.play_player_hurt()
 	Input.vibrate_handheld(35)
 	if health <= 0.0:
 		health = MAX_HEALTH
@@ -185,7 +187,7 @@ func _try_hit_mob() -> bool:
 			var g: Goremor = col as Goremor
 			g.take_hit(ATTACK_DAMAGE, Vector3(dir.x, 0.0, dir.z).normalized())
 			if sound_ref:
-				sound_ref.play_mob_hit()
+				sound_ref.play_goremor_hurt()
 			Input.vibrate_handheld(22)
 			return true
 	return false
@@ -269,6 +271,10 @@ func _physics_process(delta: float) -> void:
 		in_water = (world_ref.get_block(fx, fy, fz) == BlockRegistry.WATER)
 		var ey: int = int(floor(_camera.global_position.y))
 		head_in_water = (world_ref.get_block(fx, ey, fz) == BlockRegistry.WATER)
+	_head_in_water = head_in_water
+	if in_water and not _was_in_water and sound_ref:
+		sound_ref.play_water_splash()
+	_was_in_water = in_water
 	if hud_ref:
 		hud_ref.set_underwater(head_in_water)
 
@@ -329,7 +335,7 @@ func _physics_process(delta: float) -> void:
 
 	# Адаптивный фон воды/ветра
 	if sound_ref:
-		sound_ref.update_ambient(global_position.y, delta)
+		sound_ref.update_ambient(global_position.y, delta, _head_in_water)
 
 	# Защита от падения под мир
 	if global_position.y < -10.0:

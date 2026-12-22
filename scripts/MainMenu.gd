@@ -14,6 +14,7 @@ var _splash_lbl: Label
 var _play_btn: Button
 var _fade_rect: ColorRect
 var _sound_player: AudioStreamPlayer
+var _music_player: AudioStreamPlayer
 var _clouds: Array[ColorRect] = []
 
 var _elapsed: float = 0.0
@@ -34,6 +35,26 @@ func _build_ui() -> void:
 		_sound_player.stream = load("res://assets/audio/ui_slot.wav")
 		_sound_player.volume_db = -5.0
 	add_child(_sound_player)
+
+	_music_player = AudioStreamPlayer.new()
+	_music_player.volume_db = -10.5
+	if ResourceLoader.exists("res://assets/audio/menu_music_loop.wav"):
+		var mres: Resource = load("res://assets/audio/menu_music_loop.wav")
+		if mres is AudioStreamWAV:
+			var mwav: AudioStreamWAV = (mres as AudioStreamWAV).duplicate()
+			mwav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			mwav.loop_begin = 0
+			var bps: int = 2 if mwav.format == AudioStreamWAV.FORMAT_16_BITS else 1
+			var ch: int = 2 if mwav.stereo else 1
+			var frames: int = int(mwav.data.size() / maxi(1, bps * ch))
+			if frames > 0:
+				mwav.loop_end = frames
+			_music_player.stream = mwav
+		elif mres is AudioStream:
+			_music_player.stream = mres
+	add_child(_music_player)
+	if _music_player.stream:
+		_music_player.play()
 
 	# 1. Фон с объёмным анимированным параллаксом
 	_bg = TextureRect.new()
@@ -277,6 +298,9 @@ func _on_play_pressed() -> void:
 	Input.vibrate_handheld(18)
 	if _sound_player.stream:
 		_sound_player.play()
+	if _music_player and _music_player.playing:
+		var mtw: Tween = create_tween()
+		mtw.tween_property(_music_player, "volume_db", -42.0, 0.45)
 	var tw: Tween = create_tween()
 	tw.tween_property(_play_btn, "scale", Vector2(0.92, 0.92), 0.08)
 	tw.tween_property(_play_btn, "scale", Vector2(1.06, 1.06), 0.10)

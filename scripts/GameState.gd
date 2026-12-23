@@ -96,6 +96,8 @@ func get_mode_display_name(mode: GameMode = selected_mode) -> String:
 
 func get_target_scene_path() -> String:
 	if selected_world == WorldId.WASTELAND:
+		if play_wasteland_intro and ResourceLoader.exists(SCENE_STORY_CUTSCENE):
+			return SCENE_STORY_CUTSCENE
 		return SCENE_WASTELAND
 	# Для обычного мира «Королевство KINGKRAFT» и новых миров — стандартная загрузка без изменения графики
 	return SCENE_LOADING_KINGDOM

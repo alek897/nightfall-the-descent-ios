@@ -307,7 +307,10 @@ func _request_skip() -> void:
 		tw.tween_property(_music_player, "volume_db", -50.0, 0.4)
 	await _fade_to(1.0, 0.45)
 	_unload_stage()
-	get_tree().change_scene_to_file(NEXT_SCENE)
+	if GameState.is_wasteland() and ResourceLoader.exists(GameState.SCENE_WASTELAND):
+		get_tree().change_scene_to_file(GameState.SCENE_WASTELAND)
+	else:
+		get_tree().change_scene_to_file(NEXT_SCENE)
 
 
 func _load_voice(file_stem: String) -> AudioStream:

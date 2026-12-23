@@ -3,18 +3,29 @@ extends Node
 # Все звуки предварительно обработаны для громкого и чистого звучания
 # на встроенном динамике iPhone без наушников (48 kHz, 16-bit PCM WAV).
 
-const STREAM_UI_BACK: AudioStreamWAV = preload("res://assets/audio/ui_back.wav")
-const STREAM_UI_APPLY: AudioStreamWAV = preload("res://assets/audio/ui_apply.wav")
-const STREAM_NOTIFICATION: AudioStreamWAV = preload("res://assets/audio/notification.wav")
-const STREAM_FIREPLACE: AudioStreamWAV = preload("res://assets/audio/fireplace_loop.wav")
-const STREAM_STEP_WOOD_1: AudioStreamWAV = preload("res://assets/audio/step_wood_1.wav")
-const STREAM_STEP_WOOD_2: AudioStreamWAV = preload("res://assets/audio/step_wood_2.wav")
-const STREAM_STEP_CARPET: AudioStreamWAV = preload("res://assets/audio/step_carpet.wav")
-const STREAM_CROUCH: AudioStreamWAV = preload("res://assets/audio/crouch.wav")
-const STREAM_RIFLE_RELOAD: AudioStreamWAV = preload("res://assets/audio/rifle_reload.wav")
-const STREAM_CAR_DOOR_START: AudioStreamWAV = preload("res://assets/audio/car_door_start.wav")
+const PATH_UI_BACK: String = "res://assets/audio/ui_back.wav"
+const PATH_UI_APPLY: String = "res://assets/audio/ui_apply.wav"
+const PATH_NOTIFICATION: String = "res://assets/audio/notification.wav"
+const PATH_FIREPLACE: String = "res://assets/audio/fireplace_loop.wav"
+const PATH_STEP_WOOD_1: String = "res://assets/audio/step_wood_1.wav"
+const PATH_STEP_WOOD_2: String = "res://assets/audio/step_wood_2.wav"
+const PATH_STEP_CARPET: String = "res://assets/audio/step_carpet.wav"
+const PATH_CROUCH: String = "res://assets/audio/crouch.wav"
+const PATH_RIFLE_RELOAD: String = "res://assets/audio/rifle_reload.wav"
+const PATH_CAR_DOOR_START: String = "res://assets/audio/car_door_start.wav"
 
 const POOL_SIZE: int = 8
+
+var _stream_ui_back: AudioStreamWAV = null
+var _stream_ui_apply: AudioStreamWAV = null
+var _stream_notification: AudioStreamWAV = null
+var _stream_fireplace: AudioStreamWAV = null
+var _stream_step_wood_1: AudioStreamWAV = null
+var _stream_step_wood_2: AudioStreamWAV = null
+var _stream_step_carpet: AudioStreamWAV = null
+var _stream_crouch: AudioStreamWAV = null
+var _stream_rifle_reload: AudioStreamWAV = null
+var _stream_car_door_start: AudioStreamWAV = null
 
 var _sfx_players: Array[AudioStreamPlayer] = []
 var _next_player_idx: int = 0
@@ -24,6 +35,17 @@ var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 func _ready() -> void:
 	_rng.randomize()
 	process_mode = Node.PROCESS_MODE_ALWAYS
+
+	_stream_ui_back = load(PATH_UI_BACK) as AudioStreamWAV
+	_stream_ui_apply = load(PATH_UI_APPLY) as AudioStreamWAV
+	_stream_notification = load(PATH_NOTIFICATION) as AudioStreamWAV
+	_stream_fireplace = load(PATH_FIREPLACE) as AudioStreamWAV
+	_stream_step_wood_1 = load(PATH_STEP_WOOD_1) as AudioStreamWAV
+	_stream_step_wood_2 = load(PATH_STEP_WOOD_2) as AudioStreamWAV
+	_stream_step_carpet = load(PATH_STEP_CARPET) as AudioStreamWAV
+	_stream_crouch = load(PATH_CROUCH) as AudioStreamWAV
+	_stream_rifle_reload = load(PATH_RIFLE_RELOAD) as AudioStreamWAV
+	_stream_car_door_start = load(PATH_CAR_DOOR_START) as AudioStreamWAV
 
 	for i in POOL_SIZE:
 		var p := AudioStreamPlayer.new()
@@ -50,26 +72,25 @@ func _play_2d(stream: AudioStream, volume_db: float = 0.0, pitch_scale: float = 
 	p.play()
 
 func play_ui_back(volume_db: float = -1.0, pitch_scale: float = 1.0) -> void:
-	_play_2d(STREAM_UI_BACK, volume_db, pitch_scale)
+	_play_2d(_stream_ui_back, volume_db, pitch_scale)
 
 func play_ui_apply(volume_db: float = -1.0, pitch_scale: float = 1.0) -> void:
-	_play_2d(STREAM_UI_APPLY, volume_db, pitch_scale)
+	_play_2d(_stream_ui_apply, volume_db, pitch_scale)
 
 func play_notification(volume_db: float = -1.5, pitch_scale: float = 1.0) -> void:
-	_play_2d(STREAM_NOTIFICATION, volume_db, pitch_scale)
+	_play_2d(_stream_notification, volume_db, pitch_scale)
 
 func play_footstep(surface: String, gait_mode: int = 0) -> void:
 	var stream: AudioStream
 	var base_db: float = -2.5
 	if surface == "carpet":
-		stream = STREAM_STEP_CARPET
+		stream = _stream_step_carpet
 		base_db = -3.0
 	else:
 		_wood_toggle = not _wood_toggle
-		stream = STREAM_STEP_WOOD_1 if _wood_toggle else STREAM_STEP_WOOD_2
+		stream = _stream_step_wood_1 if _wood_toggle else _stream_step_wood_2
 		base_db = -2.0
 
-	# Чуть громче и выше на беге/спринте для реалистичной динамики
 	if gait_mode == 1:
 		base_db += 1.5
 	elif gait_mode == 2:
@@ -82,37 +103,37 @@ func play_footstep(surface: String, gait_mode: int = 0) -> void:
 	_play_2d(stream, vol, pitch)
 
 func play_crouch() -> void:
-	_play_2d(STREAM_CROUCH, 0.0, _rng.randf_range(0.95, 1.06))
+	_play_2d(_stream_crouch, 0.0, _rng.randf_range(0.95, 1.06))
 
 func play_rifle_reload() -> void:
-	_play_2d(STREAM_RIFLE_RELOAD, 0.5, 1.0)
+	_play_2d(_stream_rifle_reload, 0.5, 1.0)
 
 func play_car_door_start() -> void:
-	_play_2d(STREAM_CAR_DOOR_START, 0.5, 1.0)
+	_play_2d(_stream_car_door_start, 0.5, 1.0)
 
 ## Создаёт 3D-источник звука камина с зацикливанием и затуханием по дистанции.
 func create_fireplace_3d(parent: Node3D, world_pos: Vector3) -> AudioStreamPlayer3D:
-	var fire_stream: AudioStreamWAV = STREAM_FIREPLACE.duplicate() as AudioStreamWAV
-	if fire_stream != null:
-		fire_stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		fire_stream.loop_begin = 0
-		# 48 kHz mono 16-bit PCM = 2 байта на сэмпл
-		if fire_stream.format == AudioStreamWAV.FORMAT_16_BITS:
-			fire_stream.loop_end = int(fire_stream.data.size() / 2)
-		elif fire_stream.format == AudioStreamWAV.FORMAT_8_BITS:
-			fire_stream.loop_end = fire_stream.data.size()
-
 	var player_3d := AudioStreamPlayer3D.new()
 	player_3d.name = "FireplaceAudio3D"
-	player_3d.stream = fire_stream
 	player_3d.position = world_pos
 	player_3d.bus = "Master"
-	# Хорошо слышно по всей комнате на динамике iPhone, громче у самого камина
 	player_3d.volume_db = -1.5
 	player_3d.unit_size = 3.2
 	player_3d.max_distance = 13.0
 	player_3d.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 	player_3d.autoplay = true
 	player_3d.max_db = 2.0
+
+	if _stream_fireplace != null:
+		var fire_stream: AudioStreamWAV = _stream_fireplace.duplicate() as AudioStreamWAV
+		if fire_stream != null:
+			fire_stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			fire_stream.loop_begin = 0
+			if fire_stream.format == AudioStreamWAV.FORMAT_16_BITS:
+				fire_stream.loop_end = int(fire_stream.data.size() / 2)
+			elif fire_stream.format == AudioStreamWAV.FORMAT_8_BITS:
+				fire_stream.loop_end = fire_stream.data.size()
+			player_3d.stream = fire_stream
+
 	parent.add_child(player_3d)
 	return player_3d

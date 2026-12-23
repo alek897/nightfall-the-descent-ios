@@ -597,7 +597,7 @@ func _make_box_style(bg: Color, border: Color, radius: int) -> StyleBoxFlat:
 
 func _build_toast() -> void:
 	_toast_panel = PanelContainer.new()
-	_toast_panel.set_anchors_preset(Control.PRESET_BOTTOM_CENTER)
+	_toast_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	_toast_panel.offset_left = -160
 	_toast_panel.offset_right = 160
 	_toast_panel.offset_top = -72

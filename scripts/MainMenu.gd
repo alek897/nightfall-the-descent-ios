@@ -346,7 +346,9 @@ func _on_play_pressed() -> void:
 
 
 func _do_switch_loading() -> void:
-	if not SaveManager.has_save() and ResourceLoader.exists("res://scenes/Cutscene.tscn"):
+	if ResourceLoader.exists("res://scenes/WorldSelectMenu.tscn"):
+		get_tree().change_scene_to_file("res://scenes/WorldSelectMenu.tscn")
+	elif not SaveManager.has_save() and ResourceLoader.exists("res://scenes/Cutscene.tscn"):
 		get_tree().change_scene_to_file("res://scenes/Cutscene.tscn")
 	else:
 		get_tree().change_scene_to_file(LOADING_SCENE)

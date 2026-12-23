@@ -1,24 +1,24 @@
 ; Engine configuration file.
-; KINGCRAFT (ex-Kristaliya) - Stage 2 (Godot 4.3 Mobile, optimized for iPhone 11+)
+; Россия X (Godot 4.3 Mobile, iOS Landscape)
 
 config_version=5
 
 [application]
 
-config/name="KINGCRAFT"
-run/main_scene="res://scenes/SplashScreen.tscn"
-config/features=PackedStringArray("4.3", "Forward Plus")
+config/name="Россия X"
+run/main_scene="res://scenes/MainMenu.tscn"
+config/features=PackedStringArray("4.3", "Mobile")
 config/icon="res://assets/textures/app_icon.png"
 run/max_fps=60
 
 [autoload]
 
-GameState="*res://scripts/GameState.gd"
+SettingsManager="*res://scripts/SettingsManager.gd"
 
 [display]
 
-window/size/viewport_width=960
-window/size/viewport_height=540
+window/size/viewport_width=1280
+window/size/viewport_height=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=4
@@ -26,20 +26,13 @@ window/handheld/orientation=4
 [input_devices]
 
 pointing/emulate_touch_from_mouse=true
-pointing/emulate_mouse_from_touch=true
+pointing/emulate_mouse_from_touch=false
 
 [rendering]
 
-renderer/rendering_method="forward_plus"
+renderer/rendering_method="mobile"
 renderer/rendering_method.mobile="mobile"
-scaling_3d/mode=1
-scaling_3d/scale=0.92
-textures/canvas_textures/default_texture_filter=1
+scaling_3d/scale=1.0
+textures/canvas_textures/default_texture_filter=2
 anti_aliasing/quality/msaa_3d=0
-anti_aliasing/quality/use_taa=true
-textures/vram_compression/import_etc2_astc=true
-lights_and_shadows/directional_shadow/size=4096
-lights_and_shadows/directional_shadow/size.mobile=2048
-lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
-lights_and_shadows/directional_shadow/soft_shadow_filter_quality.mobile=2
-environment/defaults/default_clear_color=Color(0.16, 0.18, 0.21, 1)
+environment/defaults/default_clear_color=Color(0.07, 0.08, 0.12, 1)

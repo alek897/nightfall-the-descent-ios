@@ -1,6 +1,51 @@
-[gd_scene load_steps=2 format=3 uid="uid://russiax_game"]
+[gd_scene load_steps=6 format=3 uid="uid://russiax_game"]
 
 [ext_resource type="Script" path="res://scripts/Game.gd" id="1_game"]
+[ext_resource type="Script" path="res://scripts/player.gd" id="2_player"]
+[ext_resource type="Script" path="res://scripts/camera_rig.gd" id="3_camera"]
+[ext_resource type="Script" path="res://scripts/touch_controls.gd" id="4_touch"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
+radius = 0.35
+height = 1.8
 
 [node name="Game" type="Node3D"]
 script = ExtResource("1_game")
+
+[node name="Player" type="CharacterBody3D" parent="."]
+collision_layer = 2
+collision_mask = 1
+script = ExtResource("2_player")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Player"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
+shape = SubResource("CapsuleShape3D_player")
+
+[node name="Model" type="Node3D" parent="Player"]
+
+[node name="AnimationTree" type="AnimationTree" parent="Player"]
+
+[node name="CameraRig" type="Node3D" parent="Player"]
+top_level = true
+script = ExtResource("3_camera")
+
+[node name="Yaw" type="Node3D" parent="Player/CameraRig"]
+
+[node name="Pitch" type="Node3D" parent="Player/CameraRig/Yaw"]
+
+[node name="Shoulder" type="Node3D" parent="Player/CameraRig/Yaw/Pitch"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.35, 0, 0)
+
+[node name="SpringArm3D" type="SpringArm3D" parent="Player/CameraRig/Yaw/Pitch/Shoulder"]
+collision_mask = 1
+spring_length = 3.0
+
+[node name="Camera3D" type="Camera3D" parent="Player/CameraRig/Yaw/Pitch/Shoulder"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 3.0)
+keep_aspect = 1
+current = true
+fov = 46.0
+near = 0.05
+
+[node name="TouchControls" type="CanvasLayer" parent="."]
+script = ExtResource("4_touch")

@@ -82,6 +82,23 @@ func set_night_label(is_night: bool) -> void:
 	_time_btn.text = "НОЧЬ" if is_night else "ДЕНЬ"
 
 
+func set_underwater(submerged: bool) -> void:
+	if _water_tint == null:
+		return
+	var target_a: float = 0.34 if submerged else 0.0
+	_water_tint.color.a = lerpf(_water_tint.color.a, target_a, 0.25)
+
+
+func show_toast(msg: String) -> void:
+	if _toast_label == null:
+		return
+	_toast_label.text = msg
+	_toast_label.modulate.a = 1.0
+	var tw: Tween = create_tween()
+	tw.tween_interval(1.1)
+	tw.tween_property(_toast_label, "modulate:a", 0.0, 0.45)
+
+
 func get_jump_button_rect() -> Rect2:
 	return _jump_btn.get_global_rect().grow(12.0)
 

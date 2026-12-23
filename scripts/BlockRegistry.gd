@@ -100,7 +100,7 @@ func _init() -> void:
 	solid_material.albedo_texture = atlas_texture
 	solid_material.normal_enabled = true
 	solid_material.normal_texture = atlas_normal
-	solid_material.normal_scale = 1.28
+	solid_material.normal_scale = 0.55
 	solid_material.roughness = 1.0
 	solid_material.roughness_texture = atlas_roughness
 	solid_material.vertex_color_use_as_albedo = true
@@ -116,7 +116,7 @@ func _init() -> void:
 	crystal_material.albedo_texture = atlas_texture
 	crystal_material.normal_enabled = true
 	crystal_material.normal_texture = atlas_normal
-	crystal_material.normal_scale = 1.35
+	crystal_material.normal_scale = 0.70
 	crystal_material.vertex_color_use_as_albedo = true
 	crystal_material.roughness = 0.14
 	crystal_material.metallic = 0.42
@@ -129,7 +129,7 @@ func _init() -> void:
 	lantern_material.albedo_texture = atlas_texture
 	lantern_material.normal_enabled = true
 	lantern_material.normal_texture = atlas_normal
-	lantern_material.normal_scale = 0.85
+	lantern_material.normal_scale = 0.55
 	lantern_material.vertex_color_use_as_albedo = true
 	lantern_material.roughness = 0.28
 	lantern_material.metallic = 0.22
@@ -290,7 +290,7 @@ func _build_pbr_atlases() -> Dictionary:
 				img_rough.set_pixel(ox + lx, oy + ly, Color(r, r, r, 1.0))
 
 		# Построение карты нормалей из поля высот тайла (Sobel-подобный градиент)
-		var strength: float = 3.8
+		var strength: float = 1.35
 		for ly in range(TILE_SIZE):
 			for lx in range(TILE_SIZE):
 				var xl: int = maxi(0, lx - 1)
@@ -340,33 +340,29 @@ func _sample_pbr_pixel(tile_idx: int, x: int, y: int) -> Dictionary:
 			return _sample_pbr_pixel(TILE_DIRT, x, y)
 
 		TILE_DIRT:
-			# Натуральный суглинок с мелким щебнем и влажными пятнами
-			var d: Color = Color(0.33, 0.23, 0.15).lerp(Color(0.49, 0.36, 0.24), n1)
-			var h_d: float = 0.35 + n1 * 0.45
-			var r_d: float = 0.92
-			if micro > 0.93:
-				d = Color(0.58, 0.52, 0.45)
-				h_d = 0.85
-				r_d = 0.76
-			elif n2 < 0.22:
-				d = d.darkened(0.18)
-				h_d *= 0.65
+			# Чистый натуральный суглинок без чёрных точек
+			var d: Color = Color(0.39, 0.27, 0.18).lerp(Color(0.54, 0.39, 0.26), n1 * 0.7 + n2 * 0.3)
+			var h_d: float = 0.45 + n1 * 0.30
+			var r_d: float = 0.90
+			if micro > 0.92:
+				d = d.lightened(0.08)
+				h_d = 0.62
+			elif micro < 0.08:
+				d = d.darkened(0.07)
 			return {"col": d, "h": h_d, "r": r_d}
 
 		TILE_STONE:
-			# Слоистый гранит/известняк с трещинами и минеральной крошкой
+			# Чистый слоистый известняк/гранит без резких чёрных точек
 			var facet: float = _fbm(float(x), float(y), 16.0, 211)
-			var s: Color = Color(0.36, 0.35, 0.34).lerp(Color(0.57, 0.55, 0.52), facet)
-			var crack: float = absf(sin((float(x) * 0.55 + float(y) * 0.40) * 0.24 + facet * 3.2))
-			var h_s: float = 0.45 + facet * 0.45
-			var r_s: float = 0.80 - facet * 0.14
-			if crack < 0.08:
-				s = s.darkened(0.30)
-				h_s = 0.14
-				r_s = 0.94
-			elif micro > 0.91:
-				s = s.lightened(0.10)
-				r_s = 0.62
+			var s: Color = Color(0.45, 0.44, 0.42).lerp(Color(0.62, 0.60, 0.57), facet)
+			var crack: float = absf(sin((float(x) * 0.35 + float(y) * 0.28) * 0.20 + facet * 2.2))
+			var h_s: float = 0.48 + facet * 0.32
+			var r_s: float = 0.80 - facet * 0.10
+			if crack < 0.06:
+				s = s.darkened(0.14)
+				h_s = 0.34
+			elif micro > 0.92:
+				s = s.lightened(0.06)
 			return {"col": s, "h": h_s, "r": r_s}
 
 		TILE_WOOD_TOP:

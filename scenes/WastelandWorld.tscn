@@ -1,0 +1,58 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/WastelandWorld.gd" id="1_ww"]
+[ext_resource type="Environment" path="res://resources/wasteland_environment.tres" id="2_env"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_merc"]
+radius = 0.42
+height = 1.85
+
+
+[node name="WastelandWorld" type="Node3D"]
+script = ExtResource("1_ww")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = ExtResource("2_env")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.882948, 0.262432, -0.389282, 0, 0.829038, 0.559193, 0.469472, -0.493738, 0.731997, 0, 20, 0)
+light_color = Color(0.819608, 0.811765, 0.658824, 1)
+light_energy = 0.72
+light_volumetric_fog_energy = 1.8
+shadow_enabled = true
+shadow_blur = 2.5
+directional_shadow_mode = 2
+
+[node name="WastelandProps" type="Node3D" parent="."]
+
+[node name="Fires" type="Node3D" parent="."]
+
+[node name="MercenaryPlayer" type="CharacterBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 4.0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="MercenaryPlayer"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.95, 0)
+shape = SubResource("CapsuleShape3D_merc")
+
+[node name="MercenaryModel" type="Node3D" parent="MercenaryPlayer"]
+
+[node name="PlayerCamera" type="Camera3D" parent="MercenaryPlayer"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.72, 0)
+fov = 68.0
+near = 0.1
+far = 160.0
+
+[node name="CutsceneCamera" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -16, 9.5, 16)
+current = true
+fov = 58.0
+near = 0.1
+far = 160.0
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="."]
+
+[node name="WastelandHUD" type="CanvasLayer" parent="."]
+visible = false
+
+[node name="CutsceneSkipUI" type="CanvasLayer" parent="."]
+layer = 5

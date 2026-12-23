@@ -45,7 +45,6 @@ jobs:
           rm -rf templates.tpz templates_tmp
 
           test -f "$TARGET_DIR/ios.zip"
-          ls -lh "$TARGET_DIR/" | grep -E "ios\.zip|version\.txt"
           godot --version
 
       - name: Import project resources
@@ -57,6 +56,13 @@ jobs:
       - name: Export iOS Xcode project
         run: |
           set -euo pipefail
+          echo "=== TEMPLATES ==="
+          ls -lh "$HOME/Library/Application Support/Godot/export_templates/${GODOT_TEMPLATE_DIR}/" | grep -E "ios|version" || true
+          echo "=== EXPORT PRESETS ==="
+          cat export_presets.cfg
+          echo "=== ICON CHECK ==="
+          ls -lh assets/textures/app_icon.png || true
+          echo "=== EXPORT ==="
           godot --headless --verbose --path . --export-release "$EXPORT_PRESET" "$EXPORT_PATH"
 
       - name: Build unsigned IPA with xcodebuild

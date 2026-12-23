@@ -29,6 +29,11 @@ func _ready() -> void:
 	_load_stream("ambient_water", "res://assets/audio/ambient_water.wav", true)
 	_load_stream("underwater_loop", "res://assets/audio/underwater_loop.wav", true)
 	_load_stream("break_crystal", "res://assets/audio/break_crystal.wav")
+	_load_stream("break_stone", "res://assets/audio/break_stone.wav")
+	_load_stream("break_wood", "res://assets/audio/break_wood.wav")
+	_load_stream("step_sand", "res://assets/audio/step_sand.wav")
+	_load_stream("step_stone", "res://assets/audio/step_stone.wav")
+	_load_stream("swim_stroke", "res://assets/audio/swim_stroke.wav")
 	_load_stream("water_splash", "res://assets/audio/water_splash.wav")
 	_load_stream("player_hurt", "res://assets/audio/player_hurt.wav")
 	_load_stream("ui_save", "res://assets/audio/ui_save.wav")
@@ -108,11 +113,11 @@ func play_step(block_id: int) -> void:
 	if block_id == BlockRegistry.WOOD or block_id == BlockRegistry.PLANKS:
 		_play("step_wood", -9.0, randf_range(0.92, 1.08))
 	elif block_id == BlockRegistry.STONE or block_id == BlockRegistry.BRICK:
-		_play("step_wood", -8.0, randf_range(0.76, 0.90))
+		_play("step_stone", -8.5, randf_range(0.92, 1.10))
 	elif block_id == BlockRegistry.CRYSTAL or block_id == BlockRegistry.LANTERN:
-		_play("step_wood", -7.5, randf_range(1.22, 1.38))
+		_play("step_stone", -7.5, randf_range(1.24, 1.40))
 	elif block_id == BlockRegistry.SAND:
-		_play("step_grass", -10.5, randf_range(0.82, 0.94))
+		_play("step_sand", -9.0, randf_range(0.92, 1.10))
 	else:
 		_play("step_grass", -9.5, randf_range(0.90, 1.12))
 
@@ -137,12 +142,12 @@ func play_break(block_id: int) -> void:
 	match block_id:
 		BlockRegistry.GRASS:
 			pitch = randf_range(1.02, 1.16)
-		BlockRegistry.STONE:
-			pitch = randf_range(0.68, 0.80)
+		BlockRegistry.STONE, BlockRegistry.BRICK:
+			_play("break_stone", -3.0, randf_range(0.90, 1.10))
+			return
 		BlockRegistry.WOOD, BlockRegistry.PLANKS:
-			pitch = randf_range(0.82, 0.94)
-		BlockRegistry.BRICK:
-			pitch = randf_range(0.64, 0.76)
+			_play("break_wood", -3.0, randf_range(0.90, 1.10))
+			return
 		BlockRegistry.SAND:
 			pitch = randf_range(1.12, 1.26)
 		BlockRegistry.LEAVES:
@@ -178,6 +183,10 @@ func play_save() -> void:
 
 func play_water_splash() -> void:
 	_play("water_splash", -4.5, randf_range(0.90, 1.08))
+
+
+func play_swim_stroke() -> void:
+	_play("swim_stroke", -7.5, randf_range(0.90, 1.12))
 
 
 func play_player_hurt() -> void:

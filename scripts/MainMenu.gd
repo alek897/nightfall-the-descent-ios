@@ -107,9 +107,8 @@ func _build_ui() -> void:
 
 	_logo = TextureRect.new()
 	_logo.texture = load("res://assets/textures/ui/kingcraft_logo.png")
-	_logo.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
+	_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_logo.size = Vector2(590, 178)
 	_logo.pivot_offset = Vector2(295, 89)
 	_logo.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	_logo.offset_left = -295
@@ -305,4 +304,8 @@ func _on_play_pressed() -> void:
 	tw.tween_property(_play_btn, "scale", Vector2(0.92, 0.92), 0.08)
 	tw.tween_property(_play_btn, "scale", Vector2(1.06, 1.06), 0.10)
 	tw.tween_property(_fade_rect, "color:a", 1.0, 0.42)
-	tw.tween_callback(func(): get_tree().change_scene_to_file(LOADING_SCENE))
+	tw.tween_callback(func(): call_deferred("_do_switch_loading"))
+
+
+func _do_switch_loading() -> void:
+	get_tree().change_scene_to_file(LOADING_SCENE)

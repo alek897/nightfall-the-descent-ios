@@ -10,6 +10,8 @@ signal render_distance_changed(new_dist: int)
 signal sensitivity_changed(new_sens: float)
 signal time_mode_toggled()
 signal save_requested()
+signal inventory_toggled(is_open: bool)
+signal item_used(item_id: int)
 signal ui_clicked()
 
 const RENDER_DIST_OPTIONS: Array[int] = [2, 3, 4]
@@ -24,6 +26,9 @@ var _rd_btn: Button
 var _sens_btn: Button
 var _time_btn: Button
 var _save_btn: Button
+var _inv_btn: Button
+var _inv_ui: InventoryUI
+var _inventory_ref: Inventory
 var _hp_bar: ProgressBar
 var _hp_label: Label
 var _damage_flash: ColorRect
@@ -90,6 +95,7 @@ func get_top_controls_rect() -> Rect2:
 	r = r.merge(_sens_btn.get_global_rect())
 	r = r.merge(_time_btn.get_global_rect())
 	r = r.merge(_save_btn.get_global_rect())
+	r = r.merge(_inv_btn.get_global_rect())
 	return r.grow(8.0)
 
 
@@ -137,6 +143,21 @@ func _build_ui() -> void:
 	_save_btn = _make_pill_button("СОХР")
 	_save_btn.pressed.connect(_on_save_pressed)
 	top_bar.add_child(_save_btn)
+
+	_inv_btn = _make_pill_button("ИНВ")
+	_inv_btn.pressed.connect(_on_inv_pressed)
+	top_bar.add_child(_inv_btn)
+
+	_inv_ui = InventoryUI.new()
+	_inv_ui.closed.connect(func(): emit_signal("inventory_toggled", false))
+	_inv_ui.ui_clicked.connect(func(): emit_signal("ui_clicked"))
+	_inv_ui.item_equipped.connect(func(item_id: int):
+		if Inventory.is_block_item(item_id):
+			emit_signal("block_selected", item_id)
+		show_toast("Взято: " + Inventory.get_item_name(item_id))
+	)
+	_inv_ui.item_used.connect(func(item_id: int): emit_signal("item_used", item_id))
+	add_child(_inv_ui)
 
 	# Полоска здоровья игрока (справа вверху)
 	var hp_box: VBoxContainer = VBoxContainer.new()
@@ -351,6 +372,24 @@ func _on_time_pressed() -> void:
 func _on_save_pressed() -> void:
 	Input.vibrate_handheld(14)
 	emit_signal("save_requested")
+
+
+func bind_inventory(inv: Inventory) -> void:
+	_inventory_ref = inv
+
+
+func is_inventory_open() -> bool:
+	return _inv_ui != null and _inv_ui.visible
+
+
+func _on_inv_pressed() -> void:
+	Input.vibrate_handheld(14)
+	emit_signal("ui_clicked")
+	if _inv_ui.visible:
+		_inv_ui.close_ui()
+	elif _inventory_ref != null:
+		_inv_ui.open_ui(_inventory_ref, _hp_bar.value, _hp_bar.max_value)
+		emit_signal("inventory_toggled", true)
 
 
 func _apply_safe_area() -> void:

@@ -313,5 +313,9 @@ func on_death() -> void:
 	if world_ref:
 		if world_ref.sound_manager:
 			world_ref.sound_manager.play_goremor_death()
+		if world_ref.inventory:
+			world_ref.inventory.mobs_killed += 1
+			world_ref.inventory.add_xp(18)
+			world_ref.inventory.add_item(Inventory.ITEM_CRYSTAL_GEM, 1)
 		world_ref.spawn_mob_death_particles(global_position + Vector3(0.0, 1.0, 0.0))
 	queue_free()

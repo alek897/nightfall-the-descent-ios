@@ -19,6 +19,7 @@ var is_night: bool = false
 
 var registry: BlockRegistry
 var sound_manager: SoundManager
+var inventory: Inventory
 var player: Player
 var touch_controls: TouchControls
 var hud: HUD
@@ -49,6 +50,7 @@ var _fireflies: CPUParticles3D
 
 func _ready() -> void:
 	registry = BlockRegistry.new()
+	inventory = Inventory.new()
 	_setup_atmosphere()
 
 	sound_manager = SoundManager.new()
@@ -65,7 +67,9 @@ func _ready() -> void:
 	player.touch_controls = touch_controls
 	player.hud_ref = hud
 	player.sound_ref = sound_manager
+	player.inventory_ref = inventory
 	add_child(player)
+	hud.bind_inventory(inventory)
 
 	# Связь сигналов
 	touch_controls.place_requested.connect(player.on_place_requested)
@@ -80,6 +84,20 @@ func _ready() -> void:
 	hud.sensitivity_changed.connect(func(s: float): touch_controls.look_sensitivity = s)
 	hud.time_mode_toggled.connect(toggle_day_night)
 	hud.save_requested.connect(func(): save_world_now(true))
+	hud.inventory_toggled.connect(func(is_open: bool):
+		touch_controls.set_process_input(not is_open)
+		touch_controls.visible = not is_open
+		if is_open:
+			touch_controls.move_input = Vector2.ZERO
+	)
+	hud.item_used.connect(func(item_id: int):
+		if inventory.remove_item(item_id, 1):
+			var heal: float = float(Inventory.ITEM_INFO.get(item_id, {}).get("heal", 35.0))
+			player.health = minf(Player.MAX_HEALTH, player.health + heal)
+			hud.set_health(player.health, Player.MAX_HEALTH)
+			hud.show_toast("+%d HP" % int(round(heal)))
+			sound_manager.play_save()
+	)
 	hud.ui_clicked.connect(sound_manager.play_ui_slot)
 
 	var saved: Dictionary = SaveManager.load_world()

@@ -17,6 +17,7 @@ var world_ref: World
 var touch_controls: TouchControls
 var hud_ref: HUD
 var sound_ref: SoundManager
+var inventory_ref: Inventory
 
 var selected_block: int = BlockRegistry.GRASS
 var spawn_point: Vector3 = Vector3(8.5, 34.0, 8.5)
@@ -30,8 +31,11 @@ var _bob_time: float = 0.0
 var _step_accum: float = 0.0
 var _was_on_floor: bool = true
 var _was_in_water: bool = false
+var _swim_accum: float = 0.0
 var _head_in_water: bool = false
 var _jump_queued: bool = false
+var _jump_buffer_timer: float = 0.0
+var _coyote_timer: float = 0.0
 var _auto_jump_cd: float = 0.0
 var _regen_delay: float = 0.0
 
@@ -122,6 +126,7 @@ func _make_crack_texture() -> ImageTexture:
 
 func queue_jump() -> void:
 	_jump_queued = true
+	_jump_buffer_timer = 0.18
 
 
 func get_look_angles() -> Vector2:
@@ -169,6 +174,8 @@ func on_place_requested() -> void:
 	var cur: int = world_ref.get_block(_place_block.x, _place_block.y, _place_block.z)
 	if cur == BlockRegistry.AIR or cur == BlockRegistry.WATER:
 		world_ref.place_block_animated(_place_block, selected_block)
+		if inventory_ref:
+			inventory_ref.blocks_placed += 1
 		if sound_ref:
 			sound_ref.play_place(selected_block)
 		Input.vibrate_handheld(15)
@@ -185,7 +192,10 @@ func _try_hit_mob() -> bool:
 		var col: Object = res["collider"]
 		if col is Goremor:
 			var g: Goremor = col as Goremor
-			g.take_hit(ATTACK_DAMAGE, Vector3(dir.x, 0.0, dir.z).normalized())
+			var dmg: float = ATTACK_DAMAGE
+			if inventory_ref != null and Inventory.get_item_kind(inventory_ref.equipped_item_id) == "weapon":
+				dmg = Inventory.get_item_damage(inventory_ref.equipped_item_id)
+			g.take_hit(dmg, Vector3(dir.x, 0.0, dir.z).normalized())
 			if sound_ref:
 				sound_ref.play_goremor_hurt()
 			Input.vibrate_handheld(22)
@@ -220,6 +230,12 @@ func on_break_state_changed(is_breaking: bool, progress: float) -> void:
 		var broken_id: int = world_ref.get_block(_target_block.x, _target_block.y, _target_block.z)
 		if BlockRegistry.is_solid(broken_id):
 			world_ref.break_block_with_particles(_target_block, broken_id)
+			if inventory_ref:
+				inventory_ref.add_item(broken_id, 1)
+				inventory_ref.blocks_broken += 1
+				inventory_ref.add_xp(2)
+				if broken_id == BlockRegistry.CRYSTAL:
+					inventory_ref.add_item(Inventory.ITEM_CRYSTAL_GEM, 1)
 			if sound_ref:
 				sound_ref.play_break(broken_id)
 			Input.vibrate_handheld(26)
@@ -253,8 +269,8 @@ func _physics_process(delta: float) -> void:
 		var kx: float = float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A))
 		var ky: float = float(Input.is_key_pressed(KEY_S)) - float(Input.is_key_pressed(KEY_W))
 		move_2d = Vector2(kx, ky).limit_length(1.0)
-	if Input.is_key_pressed(KEY_SPACE) and is_on_floor():
-		_jump_queued = true
+	if Input.is_key_pressed(KEY_SPACE):
+		_jump_buffer_timer = 0.14
 
 	var forward: Vector3 = -transform.basis.z
 	var right: Vector3 = transform.basis.x
@@ -306,8 +322,17 @@ func _physics_process(delta: float) -> void:
 			_jump_queued = true
 			_auto_jump_cd = 0.28
 
-	if _jump_queued and is_on_floor() and not in_water:
-		velocity.y = JUMP_VELOCITY
+	if is_on_floor():
+		_coyote_timer = 0.14
+	else:
+		_coyote_timer = maxf(0.0, _coyote_timer - delta)
+
+	if _jump_buffer_timer > 0.0:
+		_jump_buffer_timer -= delta
+		if _coyote_timer > 0.0 and not in_water:
+			velocity.y = JUMP_VELOCITY
+			_jump_buffer_timer = 0.0
+			_coyote_timer = 0.0
 	_jump_queued = false
 
 	move_and_slide()
@@ -320,7 +345,16 @@ func _physics_process(delta: float) -> void:
 
 	# Мягкое покачивание камеры и звуки шагов
 	var hspeed: float = Vector2(velocity.x, velocity.z).length()
-	if on_floor_now and hspeed > 0.6:
+	if _was_in_water and hspeed > 0.7:
+		_swim_accum += delta * hspeed
+		if _swim_accum >= 2.8:
+			_swim_accum = 0.0
+			if sound_ref:
+				sound_ref.play_swim_stroke()
+	else:
+		_swim_accum = 0.0
+
+	if on_floor_now and not _was_in_water and hspeed > 0.6:
 		_bob_time += delta * hspeed * 1.9
 		_camera.position.y = lerpf(_camera.position.y, EYE_HEIGHT + sin(_bob_time) * 0.045, delta * 12.0)
 		_step_accum += delta * hspeed

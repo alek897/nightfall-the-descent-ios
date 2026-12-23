@@ -100,13 +100,13 @@ func _init() -> void:
 	solid_material.albedo_texture = atlas_texture
 	solid_material.normal_enabled = true
 	solid_material.normal_texture = atlas_normal
-	solid_material.normal_scale = 0.92
+	solid_material.normal_scale = 1.28
 	solid_material.roughness = 1.0
 	solid_material.roughness_texture = atlas_roughness
 	solid_material.vertex_color_use_as_albedo = true
 	solid_material.metallic = 0.04
 	solid_material.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
-	solid_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	solid_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
 
 	foliage_material = ShaderMaterial.new()
 	foliage_material.shader = preload("res://shaders/foliage.gdshader")
@@ -116,14 +116,14 @@ func _init() -> void:
 	crystal_material.albedo_texture = atlas_texture
 	crystal_material.normal_enabled = true
 	crystal_material.normal_texture = atlas_normal
-	crystal_material.normal_scale = 1.15
+	crystal_material.normal_scale = 1.35
 	crystal_material.vertex_color_use_as_albedo = true
 	crystal_material.roughness = 0.14
 	crystal_material.metallic = 0.42
 	crystal_material.emission_enabled = true
 	crystal_material.emission = Color(0.24, 0.78, 0.92)
 	crystal_material.emission_energy_multiplier = 2.2
-	crystal_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	crystal_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
 
 	lantern_material = StandardMaterial3D.new()
 	lantern_material.albedo_texture = atlas_texture
@@ -136,7 +136,7 @@ func _init() -> void:
 	lantern_material.emission_enabled = true
 	lantern_material.emission = Color(1.0, 0.74, 0.26)
 	lantern_material.emission_energy_multiplier = 2.6
-	lantern_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	lantern_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
 
 	water_material = ShaderMaterial.new()
 	water_material.shader = preload("res://shaders/water.gdshader")
@@ -290,7 +290,7 @@ func _build_pbr_atlases() -> Dictionary:
 				img_rough.set_pixel(ox + lx, oy + ly, Color(r, r, r, 1.0))
 
 		# Построение карты нормалей из поля высот тайла (Sobel-подобный градиент)
-		var strength: float = 2.6
+		var strength: float = 3.8
 		for ly in range(TILE_SIZE):
 			for lx in range(TILE_SIZE):
 				var xl: int = maxi(0, lx - 1)

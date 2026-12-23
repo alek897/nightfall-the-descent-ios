@@ -61,8 +61,10 @@ func _build_ui() -> void:
 	# Центральная колонка с логотипом
 	var center_vbox: VBoxContainer = VBoxContainer.new()
 	center_vbox.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	center_vbox.custom_minimum_size = Vector2(560, 420)
-	center_vbox.position = Vector2(-280, -210)
+	center_vbox.offset_left = -280
+	center_vbox.offset_right = 280
+	center_vbox.offset_top = -210
+	center_vbox.offset_bottom = 210
 	center_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	center_vbox.add_theme_constant_override("separation", 6)
 	add_child(center_vbox)
@@ -180,4 +182,8 @@ func _go_next() -> void:
 	_transitioning = true
 	var tw: Tween = create_tween()
 	tw.tween_property(_fade_rect, "color:a", 1.0, 0.55)
-	tw.tween_callback(func(): get_tree().change_scene_to_file(NEXT_SCENE))
+	tw.tween_callback(func(): call_deferred("_do_switch_scene"))
+
+
+func _do_switch_scene() -> void:
+	get_tree().change_scene_to_file(NEXT_SCENE)

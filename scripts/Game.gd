@@ -41,15 +41,35 @@ func _build_room_model() -> void:
 	var room: Node3D = packed.instantiate() as Node3D
 	room.name = "LivingRoom"
 	add_child(room)
+	# Автоматические твёрдые коллайдеры для диванов, кресел и столика
+	_add_furniture_trimesh_colliders(room, "")
+
+func _add_furniture_trimesh_colliders(node: Node, parent_name: String) -> void:
+	var combined_name: String = (parent_name + " " + node.name).to_lower()
+	if node is MeshInstance3D:
+		var mi: MeshInstance3D = node as MeshInstance3D
+		if mi.mesh != null and (
+			"sofa" in combined_name
+			or "seat" in combined_name
+			or "coffeetable" in combined_name
+			or "fireplace" in combined_name
+		):
+			mi.create_trimesh_collision()
+			for ch in mi.get_children():
+				if ch is StaticBody3D:
+					var sb := ch as StaticBody3D
+					sb.collision_layer = 1
+					sb.collision_mask = 0
+	for ch in node.get_children():
+		_add_furniture_trimesh_colliders(ch, combined_name)
 
 func _build_room_colliders() -> void:
 	var body: StaticBody3D = StaticBody3D.new()
 	body.name = "RoomCollisions"
-	body.collision_layer = 1 # Слой мира (World)
+	body.collision_layer = 1
 	body.collision_mask = 0
 	add_child(body)
 
-	# Координаты комнаты по мировым AABB узлов living_room.glb
 	var min_x: float = -2.70
 	var max_x: float = 2.93
 	var min_z: float = -4.83
@@ -63,17 +83,14 @@ func _build_room_colliders() -> void:
 	var wall_t: float = 0.60
 	var wall_h: float = 4.40
 
-	# Толстая плита пола — нельзя провалиться под текстуры
 	_add_box_collider(body, "FloorSlab", Vector3(mid_x, floor_y - 0.60, mid_z), Vector3(room_w + 2.0, 1.20, room_d + 2.0))
 	_add_box_collider(body, "CeilingSlab", Vector3(mid_x, ceil_y + 0.30, mid_z), Vector3(room_w + 2.0, 0.60, room_d + 2.0))
 
-	# 4 внешние стены по периметру
 	_add_box_collider(body, "WallLeft",  Vector3(min_x - wall_t * 0.5, floor_y + wall_h * 0.5, mid_z), Vector3(wall_t, wall_h, room_d + wall_t * 2.0))
 	_add_box_collider(body, "WallRight", Vector3(max_x + wall_t * 0.5, floor_y + wall_h * 0.5, mid_z), Vector3(wall_t, wall_h, room_d + wall_t * 2.0))
 	_add_box_collider(body, "WallBack",  Vector3(mid_x, floor_y + wall_h * 0.5, min_z - wall_t * 0.5), Vector3(room_w + wall_t * 2.0, wall_h, wall_t))
 	_add_box_collider(body, "WallFront", Vector3(mid_x, floor_y + wall_h * 0.5, max_z + wall_t * 0.5), Vector3(room_w + wall_t * 2.0, wall_h, wall_t))
 
-	# Коллайдеры мебели по плану комнаты
 	_add_aabb_collider(body, "CoffeeTable", Vector3(-0.60, -0.11, -3.09), Vector3(0.49, 0.63, -1.01))
 	_add_aabb_collider(body, "FrontDesk", Vector3(-1.60, -0.11, 3.58), Vector3(2.76, 0.82, 4.42))
 	_add_aabb_collider(body, "FrontLeftCabinet", Vector3(-2.73, -0.11, 1.58), Vector3(-2.29, 2.10, 4.12))
@@ -118,5 +135,4 @@ func _build_lighting() -> void:
 	add_child(neon_light)
 
 func _build_audio() -> void:
-	# Позиция 3D-звука совпадает с источником света камина
 	AudioManager.create_fireplace_3d(self, Vector3(0.12, 0.55, -4.15))

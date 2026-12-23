@@ -3,26 +3,18 @@ extends CanvasLayer
 
 const CAMERA_CFG_PATH: String = "user://camera.cfg"
 const MAIN_MENU_SCENE: String = "res://scenes/MainMenu.tscn"
+const SETTINGS_SCENE: String = "res://scenes/Settings.tscn"
 
 @export_group("Joystick")
-@export var stick_zone_ratio_x: float = 0.45
-@export var stick_radius_ratio_h: float = 0.14
+@export var stick_zone_ratio_x: float = 0.36
 @export var stick_deadzone: float = 0.12
 
 @export_group("Camera Swipe")
-@export var swipe_yaw_deg_per_h: float = 170.0
-@export var swipe_pitch_deg_per_h: float = 110.0
+@export var swipe_yaw_deg_per_h: float = 195.0
+@export var swipe_pitch_deg_per_h: float = 120.0
 
-@export_group("Button Appearance")
-@export var btn_alpha_idle: float = 0.35
-@export var btn_alpha_pressed: float = 0.70
-@export var haptic_ms: int = 15
-
-@export_group("Context Visibility")
-@export var show_jump: bool = false
-@export var show_crouch: bool = false
-@export var show_attack: bool = false
-@export var show_action: bool = false
+@export_group("Haptics")
+@export var haptic_ms: int = 12
 
 var player: Player = null
 var camera_rig: CameraRig = null
@@ -31,9 +23,10 @@ var _draw_layer: Control
 var _safe_rect: Rect2 = Rect2()
 var _vp_size: Vector2 = Vector2(1560.0, 720.0)
 
-# Мультитач-привязки (каждый event.index принадлежит одному элементу)
+# Мультитач
 var _stick_touch_id: int = -1
-var _stick_origin: Vector2 = Vector2.ZERO
+var _stick_center: Vector2 = Vector2.ZERO
+var _stick_radius: float = 90.0
 var _stick_pos: Vector2 = Vector2.ZERO
 var _stick_vec: Vector2 = Vector2.ZERO
 
@@ -43,37 +36,45 @@ var _look_last_pos: Vector2 = Vector2.ZERO
 var _active_btn_touches: Dictionary = {} # touch_index -> button_id
 var _buttons: Array[Dictionary] = []
 
-# DEV-панель отладки
-var _dev_open: bool = false
-var _dev_toggle_btn: Button
-var _dev_panel: PanelContainer
-var _dev_status_lbl: Label
-var _dev_sliders: Dictionary = {}
-var _dev_toggles: Dictionary = {}
+# Уведомления (тосты)
+var _toast_text: String = ""
+var _toast_timer: float = 0.0
+
+# Меню паузы
+var _pause_open: bool = false
+var _pause_overlay: ColorRect
+
+# Вспышка выстрела / обратной связи
+var _fire_flash: float = 0.0
 
 func setup(p: Player, rig: CameraRig) -> void:
 	player = p
 	camera_rig = rig
 	_load_camera_cfg()
-	_sync_dev_panel_from_values()
 
 func _ready() -> void:
 	layer = 10
 	_draw_layer = Control.new()
-	_draw_layer.name = "ControlsDrawLayer"
+	_draw_layer.name = "RussiaX_HUD"
 	_draw_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_draw_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_draw_layer.draw.connect(_on_draw_controls)
+	_draw_layer.draw.connect(_on_draw_hud)
 	add_child(_draw_layer)
 
 	_recompute_layout()
-	_build_dev_ui()
+	_build_pause_menu()
 	get_viewport().size_changed.connect(_on_viewport_resized)
+
+func _process(delta: float) -> void:
+	if _toast_timer > 0.0:
+		_toast_timer -= delta
+	if _fire_flash > 0.0:
+		_fire_flash = maxf(0.0, _fire_flash - delta * 6.0)
+	if _draw_layer != null:
+		_draw_layer.queue_redraw()
 
 func _on_viewport_resized() -> void:
 	_recompute_layout()
-	_reposition_dev_button()
-	_draw_layer.queue_redraw()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
@@ -82,11 +83,15 @@ func _notification(what: int) -> void:
 func _reset_all_touches() -> void:
 	_stick_touch_id = -1
 	_stick_vec = Vector2.ZERO
+	_stick_pos = _stick_center
 	_look_touch_id = -1
 	_active_btn_touches.clear()
 	if player != null:
 		player.set_stick_input(Vector2.ZERO)
-	_draw_layer.queue_redraw()
+
+func _show_toast(msg: String, duration: float = 1.8) -> void:
+	_toast_text = msg
+	_toast_timer = duration
 
 func _compute_safe_rect_in_viewport() -> Rect2:
 	var vp: Vector2 = get_viewport().get_visible_rect().size
@@ -96,7 +101,7 @@ func _compute_safe_rect_in_viewport() -> Rect2:
 		return Rect2(Vector2.ZERO, vp)
 	var sx: float = vp.x / float(win_size.x)
 	var sy: float = vp.y / float(win_size.y)
-	var r: Rect2 = Rect2(
+	var r := Rect2(
 		Vector2(float(safe_px.position.x) * sx, float(safe_px.position.y) * sy),
 		Vector2(float(safe_px.size.x) * sx, float(safe_px.size.y) * sy)
 	)
@@ -106,78 +111,108 @@ func _recompute_layout() -> void:
 	_vp_size = get_viewport().get_visible_rect().size
 	_safe_rect = _compute_safe_rect_in_viewport()
 	var h: float = _safe_rect.size.y
-	var r_edge: float = _safe_rect.end.x
-	var b_edge: float = _safe_rect.end.y
-	var t_edge: float = _safe_rect.position.y
+	var lx: float = _safe_rect.position.x
+	var rx: float = _safe_rect.end.x
+	var ty: float = _safe_rect.position.y
+	var by: float = _safe_rect.end.y
+	var cx: float = _safe_rect.position.x + _safe_rect.size.x * 0.5
+
+	# Левый джойстик (1в1 как на фото)
+	_stick_radius = h * 0.132
+	_stick_center = Vector2(lx + h * 0.195, by - h * 0.215)
+	if _stick_touch_id == -1:
+		_stick_pos = _stick_center
 
 	_buttons.clear()
-	# Бег: 0.20H / 0.20H, диаметр 0.19H
+
+	# Верхние правые кнопки: Телефон и Пауза
 	_buttons.append({
-		"id": "sprint",
-		"label": "БЕГ",
-		"center": Vector2(r_edge - 0.20 * h, b_edge - 0.20 * h),
-		"radius": 0.095 * h,
-		"visible": true
+		"id": "top_phone", "shape": "rect",
+		"rect": Rect2(rx - h * 0.205, ty + h * 0.032, h * 0.068, h * 0.068)
 	})
-	# Прыжок (пока скрыт): 0.20H / 0.45H, диаметр 0.15H
 	_buttons.append({
-		"id": "jump",
-		"label": "ПРЫЖОК",
-		"center": Vector2(r_edge - 0.20 * h, b_edge - 0.45 * h),
-		"radius": 0.075 * h,
-		"visible": show_jump
-	})
-	# Присед (пока скрыт): 0.07H / 0.40H, диаметр 0.12H
-	_buttons.append({
-		"id": "crouch",
-		"label": "ПРИСЕД",
-		"center": Vector2(r_edge - 0.07 * h, b_edge - 0.40 * h),
-		"radius": 0.060 * h,
-		"visible": show_crouch
-	})
-	# Удар (пока скрыт): 0.43H / 0.20H, диаметр 0.14H
-	_buttons.append({
-		"id": "attack",
-		"label": "УДАР",
-		"center": Vector2(r_edge - 0.43 * h, b_edge - 0.20 * h),
-		"radius": 0.070 * h,
-		"visible": show_attack
-	})
-	# Действие (пока скрыто): 0.40H / 0.42H, диаметр 0.13H
-	_buttons.append({
-		"id": "action",
-		"label": "ДЕЙСТВИЕ",
-		"center": Vector2(r_edge - 0.40 * h, b_edge - 0.42 * h),
-		"radius": 0.065 * h,
-		"visible": show_action
-	})
-	# Камера: 0.10H справа, 0.10H сверху, диаметр 0.12H
-	_buttons.append({
-		"id": "camera",
-		"label": "CAM",
-		"center": Vector2(r_edge - 0.10 * h, t_edge + 0.10 * h),
-		"radius": 0.060 * h,
-		"visible": true
+		"id": "pause", "shape": "rect",
+		"rect": Rect2(rx - h * 0.118, ty + h * 0.032, h * 0.068, h * 0.068)
 	})
 
+	# Нижние левые кнопки рядом со стиком
+	_buttons.append({
+		"id": "crouch", "shape": "circle", "label": "ПРИСЕД",
+		"center": Vector2(lx + h * 0.430, by - h * 0.245), "radius": h * 0.056
+	})
+	_buttons.append({
+		"id": "walk", "shape": "circle", "label": "ШАГ",
+		"center": Vector2(lx + h * 0.395, by - h * 0.095), "radius": h * 0.056
+	})
+	_buttons.append({
+		"id": "medkit", "shape": "rect", "label": "",
+		"rect": Rect2(lx + h * 0.482, by - h * 0.128, h * 0.068, h * 0.064)
+	})
+	_buttons.append({
+		"id": "armor", "shape": "rect", "label": "",
+		"rect": Rect2(lx + h * 0.574, by - h * 0.128, h * 0.068, h * 0.064)
+	})
+
+	# Нижняя центральная кнопка: ОСМОТРЕТЬСЯ
+	_buttons.append({
+		"id": "freelook", "shape": "rect", "label": "ОСМОТРЕТЬСЯ",
+		"rect": Rect2(cx - h * 0.145, by - h * 0.105, h * 0.290, h * 0.068)
+	})
+
+	# Нижний правый блок кнопок (1в1 дуга как на фото)
+	_buttons.append({
+		"id": "fire", "shape": "circle", "label": "ОГОНЬ",
+		"center": Vector2(rx - h * 0.315, by - h * 0.228), "radius": h * 0.098
+	})
+	_buttons.append({
+		"id": "sprint", "shape": "circle", "label": "БЕГ",
+		"center": Vector2(rx - h * 0.095, by - h * 0.470), "radius": h * 0.055
+	})
+	_buttons.append({
+		"id": "jump", "shape": "circle", "label": "ПРЫЖОК",
+		"center": Vector2(rx - h * 0.095, by - h * 0.305), "radius": h * 0.055
+	})
+	_buttons.append({
+		"id": "melee", "shape": "circle", "label": "УДАР",
+		"center": Vector2(rx - h * 0.125, by - h * 0.125), "radius": h * 0.060
+	})
+	_buttons.append({
+		"id": "aim", "shape": "circle", "label": "ПРИЦЕЛ",
+		"center": Vector2(rx - h * 0.295, by - h * 0.435), "radius": h * 0.056
+	})
+	_buttons.append({
+		"id": "reload", "shape": "circle", "label": "ПЕРЕЗАРЯДКА",
+		"center": Vector2(rx - h * 0.455, by - h * 0.375), "radius": h * 0.056
+	})
+	_buttons.append({
+		"id": "car", "shape": "circle", "label": "В АВТО",
+		"center": Vector2(rx - h * 0.505, by - h * 0.225), "radius": h * 0.056
+	})
+	_buttons.append({
+		"id": "cover", "shape": "circle", "label": "УКРЫТИЕ",
+		"center": Vector2(rx - h * 0.425, by - h * 0.098), "radius": h * 0.052
+	})
+	_buttons.append({
+		"id": "phone", "shape": "circle", "label": "ТЕЛЕФОН",
+		"center": Vector2(rx - h * 0.655, by - h * 0.098), "radius": h * 0.052
+	})
+
+# ==================== МУЛЬТИТАЧ ВВОД ====================
 func _input(event: InputEvent) -> void:
-	if _dev_open:
+	if _pause_open:
 		return
 
 	if event is InputEventScreenTouch:
-		var st: InputEventScreenTouch = event as InputEventScreenTouch
+		var st := event as InputEventScreenTouch
 		if st.pressed and not st.canceled:
 			_handle_touch_down(st.index, st.position)
 		else:
 			_handle_touch_up(st.index)
-		_draw_layer.queue_redraw()
 	elif event is InputEventScreenDrag:
-		var sd: InputEventScreenDrag = event as InputEventScreenDrag
+		var sd := event as InputEventScreenDrag
 		_handle_touch_drag(sd.index, sd.position)
-		_draw_layer.queue_redraw()
 
 func _handle_touch_down(idx: int, pos: Vector2) -> void:
-	# 1. Проверяем попадание в видимую кнопку
 	var hit_btn: String = _hit_test_button(pos)
 	if hit_btn != "":
 		_active_btn_touches[idx] = hit_btn
@@ -185,39 +220,23 @@ func _handle_touch_down(idx: int, pos: Vector2) -> void:
 		_trigger_button(hit_btn)
 		return
 
-	# 2. Левые 45% экрана -> плавающий стик
-	if pos.x <= _vp_size.x * stick_zone_ratio_x and _stick_touch_id == -1:
+	if pos.distance_to(_stick_center) <= _stick_radius * 1.45 and _stick_touch_id == -1:
 		_stick_touch_id = idx
-		_stick_origin = pos
-		_stick_pos = pos
-		_stick_vec = Vector2.ZERO
-		if player != null:
-			player.set_stick_input(Vector2.ZERO)
+		_update_stick(pos)
 		return
 
-	# 3. Остальная область -> свайп камеры
+	if pos.x <= _vp_size.x * stick_zone_ratio_x and pos.y >= _vp_size.y * 0.42 and _stick_touch_id == -1:
+		_stick_touch_id = idx
+		_update_stick(pos)
+		return
+
 	if _look_touch_id == -1:
 		_look_touch_id = idx
 		_look_last_pos = pos
 
 func _handle_touch_drag(idx: int, pos: Vector2) -> void:
 	if idx == _stick_touch_id:
-		var radius: float = _safe_rect.size.y * stick_radius_ratio_h
-		var delta: Vector2 = pos - _stick_origin
-		var dist: float = delta.length()
-		if dist > radius:
-			delta = delta.normalized() * radius
-		_stick_pos = _stick_origin + delta
-
-		var norm_mag: float = dist / maxf(radius, 1.0)
-		if norm_mag < stick_deadzone:
-			_stick_vec = Vector2.ZERO
-		else:
-			var remapped: float = clampf((norm_mag - stick_deadzone) / (1.0 - stick_deadzone), 0.0, 1.0)
-			_stick_vec = delta.normalized() * remapped
-		if player != null:
-			player.set_stick_input(_stick_vec)
-
+		_update_stick(pos)
 	elif idx == _look_touch_id:
 		var d: Vector2 = pos - _look_last_pos
 		_look_last_pos = pos
@@ -233,347 +252,579 @@ func _handle_touch_up(idx: int) -> void:
 	elif idx == _stick_touch_id:
 		_stick_touch_id = -1
 		_stick_vec = Vector2.ZERO
+		_stick_pos = _stick_center
 		if player != null:
 			player.set_stick_input(Vector2.ZERO)
 	elif idx == _look_touch_id:
 		_look_touch_id = -1
 
+func _update_stick(pos: Vector2) -> void:
+	var delta: Vector2 = pos - _stick_center
+	var dist: float = delta.length()
+	if dist > _stick_radius:
+		delta = delta.normalized() * _stick_radius
+	_stick_pos = _stick_center + delta
+
+	var norm_mag: float = dist / maxf(_stick_radius, 1.0)
+	if norm_mag < stick_deadzone:
+		_stick_vec = Vector2.ZERO
+	else:
+		var remapped: float = clampf((norm_mag - stick_deadzone) / (1.0 - stick_deadzone), 0.0, 1.0)
+		_stick_vec = delta.normalized() * remapped
+	if player != null:
+		player.set_stick_input(_stick_vec)
+
 func _hit_test_button(pos: Vector2) -> String:
 	for btn in _buttons:
-		if not bool(btn["visible"]):
-			continue
-		var c: Vector2 = btn["center"]
-		var r: float = float(btn["radius"])
-		if pos.distance_to(c) <= r * 1.12:
-			return String(btn["id"])
+		if String(btn["shape"]) == "circle":
+			var c: Vector2 = btn["center"]
+			var r: float = float(btn["radius"])
+			if pos.distance_to(c) <= r * 1.16:
+				return String(btn["id"])
+		else:
+			var rc: Rect2 = btn["rect"]
+			if rc.grow(8.0).has_point(pos):
+				return String(btn["id"])
 	return ""
+
+func _is_pressed(btn_id: String) -> bool:
+	for k in _active_btn_touches.keys():
+		if String(_active_btn_touches[k]) == btn_id:
+			return true
+	return false
 
 func _trigger_button(btn_id: String) -> void:
 	match btn_id:
 		"sprint":
 			if player != null:
 				player.cycle_gait_on_tap()
-		"camera":
-			AudioManager.play_ui_apply(-5.0, 1.15)
-			if camera_rig != null:
-				camera_rig.cycle_preset()
-				_sync_dev_panel_from_values()
+				AudioManager.play_ui_apply(-5.0, 1.18 if player.gait_mode == Player.GaitMode.SPRINT else 1.0)
+				_show_toast(player.get_gait_label(), 1.0)
+		"walk":
+			if player != null:
+				player.toggle_walk_mode()
+				AudioManager.play_ui_apply(-5.0, 0.94)
+				_show_toast("ШАГ ВКЛ" if player.walk_locked else "ОБЫЧНЫЙ БЕГ", 1.1)
 		"crouch":
 			if player != null:
-				player.play_crouch_sfx()
+				player.toggle_crouch()
+		"jump":
+			if player != null:
+				player.jump()
+		"cover":
+			if player != null:
+				player.toggle_cover()
+				_show_toast("В УКРЫТИИ" if player.is_in_cover else "ВЫШЛИ ИЗ УКРЫТИЯ", 1.1)
+		"aim":
+			if player != null:
+				player.toggle_aim()
+		"fire":
+			if player != null and player.fire_weapon():
+				_fire_flash = 1.0
+		"reload":
+			if player != null:
+				if player.reload_weapon():
+					_show_toast("ПЕРЕЗАРЯДКА...", 2.2)
+				else:
+					_show_toast("МАГАЗИН ПОЛОН", 1.0)
+		"car":
+			AudioManager.play_car_door_start()
+			_show_toast("АВТОМОБИЛЬ", 2.0)
+		"melee":
+			AudioManager.play_ui_back(-2.0, 0.85)
+			_show_toast("УДАР", 0.8)
+		"medkit":
+			if player != null and player.use_medkit():
+				_show_toast("+30 ЗДОРОВЬЕ", 1.2)
+			else:
+				_show_toast("ЗДОРОВЬЕ ПОЛНОЕ", 1.0)
+		"armor":
+			if player != null and player.use_armor():
+				_show_toast("+25 БРОНЯ", 1.2)
+			else:
+				_show_toast("БРОНЯ ПОЛНАЯ", 1.0)
+		"phone", "top_phone":
+			AudioManager.play_notification()
+			_show_toast("ТЕЛЕФОН: НЕТ НОВЫХ СООБЩЕНИЙ", 2.0)
+		"freelook":
+			if camera_rig != null:
+				camera_rig.is_free_look = not camera_rig.is_free_look
+				AudioManager.play_ui_apply(-5.0, 1.08)
+				_show_toast("СВОБОДНЫЙ ОБЗОР" if camera_rig.is_free_look else "КАМЕРА ЗА ПЕРСОНАЖЕМ", 1.3)
+		"pause":
+			_toggle_pause(true)
 
-func _is_button_pressed(btn_id: String) -> bool:
-	for k in _active_btn_touches.keys():
-		if String(_active_btn_touches[k]) == btn_id:
-			return true
-	return false
-
-# ==================== ОТРИСОВКА ЧЕРЕЗ _draw() ====================
-func _on_draw_controls() -> void:
+# ==================== ОТРИСОВКА HUD 1в1 ====================
+func _on_draw_hud() -> void:
 	var font: Font = ThemeDB.fallback_font
 	var h: float = _safe_rect.size.y
+	if h < 10.0:
+		return
 
-	# Плавающий стик (появляется под пальцем в левых 45%)
-	if _stick_touch_id != -1:
-		var radius: float = h * stick_radius_ratio_h
-		_draw_layer.draw_circle(_stick_origin, radius, Color(0.08, 0.09, 0.14, 0.30))
-		_draw_layer.draw_arc(_stick_origin, radius, 0.0, TAU, 48, Color(1.0, 1.0, 1.0, 0.45), 2.5, true)
-		_draw_layer.draw_arc(_stick_origin, radius * stick_deadzone, 0.0, TAU, 24, Color(1.0, 1.0, 1.0, 0.20), 1.2, true)
-		_draw_layer.draw_circle(_stick_pos, radius * 0.36, Color(1.0, 1.0, 1.0, 0.48))
-		_draw_layer.draw_arc(_stick_pos, radius * 0.36, 0.0, TAU, 32, Color(1.0, 1.0, 1.0, 0.78), 2.0, true)
+	_draw_minimap_and_stats(font, h)
+	_draw_top_right_hud(font, h)
+	_draw_joystick(h)
+	_draw_all_buttons(font, h)
+	if player != null and player.is_aiming:
+		_draw_crosshair()
+	if _toast_timer > 0.0 and _toast_text != "":
+		_draw_toast(font, h)
 
-	# Кнопки
-	for btn in _buttons:
-		if not bool(btn["visible"]):
-			continue
-		var btn_id: String = String(btn["id"])
-		var c: Vector2 = btn["center"]
-		var r: float = float(btn["radius"])
-		var pressed: bool = _is_button_pressed(btn_id)
-		var alpha: float = btn_alpha_pressed if pressed else btn_alpha_idle
+func _draw_minimap_and_stats(font: Font, h: float) -> void:
+	var lx: float = _safe_rect.position.x
+	var ty: float = _safe_rect.position.y
+	var r: float = h * 0.138
+	var mc := Vector2(lx + h * 0.175, ty + h * 0.175)
 
-		var fill_col: Color = Color(0.10, 0.12, 0.18, alpha)
-		var rim_col: Color = Color(1.0, 1.0, 1.0, minf(alpha + 0.28, 0.96))
+	# Тень и тёмная основа миникарты
+	_draw_layer.draw_circle(mc + Vector2(0, 3), r + 4.0, Color(0.0, 0.0, 0.0, 0.45))
+	_draw_layer.draw_circle(mc, r, Color(0.11, 0.14, 0.18, 0.90))
 
-		var label_text: String = String(btn["label"])
-		if btn_id == "sprint" and player != null:
-			label_text = player.get_gait_label()
-			if player.gait_mode == Player.GaitMode.JOG:
-				rim_col = Color(0.24, 0.90, 0.96, minf(alpha + 0.35, 1.0))
-			elif player.gait_mode == Player.GaitMode.SPRINT:
-				rim_col = Color(1.0, 0.56, 0.30, minf(alpha + 0.40, 1.0))
-		elif btn_id == "camera" and camera_rig != null:
-			label_text = "CAM %d" % camera_rig.get_preset_number()
+	# План комнаты внутри миникарты с вращением по камере
+	var yaw: float = camera_rig.get_yaw_rad() if camera_rig != null else 0.0
+	var ppos: Vector3 = player.global_position if player != null else Vector3.ZERO
+	var scale_m: float = r / 5.2
 
-		_draw_layer.draw_circle(c, r, fill_col)
-		_draw_layer.draw_arc(c, r, 0.0, TAU, 44, rim_col, 2.5, true)
+	# Комната (мировые координаты: x in [-2.70, 2.93], z in [-4.83, 4.39])
+	_draw_map_rect_world(mc, r, ppos, yaw, scale_m, Rect2(-2.70, -4.83, 5.63, 9.22), Color(0.20, 0.25, 0.30, 0.95))
+	# Ковёр
+	_draw_map_rect_world(mc, r, ppos, yaw, scale_m, Rect2(-1.45, -3.45, 2.90, 3.15), Color(0.29, 0.26, 0.38, 0.90))
+	# Столик
+	_draw_map_rect_world(mc, r, ppos, yaw, scale_m, Rect2(-0.60, -3.09, 1.09, 2.08), Color(0.13, 0.15, 0.19, 1.0))
+	# Камин (фиолетово-оранжевая метка маршрута как на фото)
+	_draw_map_rect_world(mc, r, ppos, yaw, scale_m, Rect2(-0.55, -4.83, 1.37, 0.38), Color(0.76, 0.38, 0.98, 1.0))
 
-		if font != null:
-			var fs: int = maxi(12, int(r * 0.34))
-			var tw: float = font.get_string_size(label_text, HORIZONTAL_ALIGNMENT_CENTER, -1, fs).x
-			_draw_layer.draw_string(
-				font,
-				Vector2(c.x - tw * 0.5, c.y + float(fs) * 0.35),
-				label_text,
-				HORIZONTAL_ALIGNMENT_LEFT,
-				-1,
-				fs,
-				Color(1.0, 1.0, 1.0, minf(alpha + 0.55, 1.0))
-			)
+	# Линия GPS к камину
+	var fire_pt: Vector2 = _world_to_minimap(Vector3(0.12, 0.0, -4.15), ppos, yaw, scale_m, mc, r * 0.88)
+	var mid_pt: Vector2 = _world_to_minimap(Vector3(ppos.x, 0.0, -2.0), ppos, yaw, scale_m, mc, r * 0.88)
+	_draw_layer.draw_line(mc, mid_pt, Color(0.70, 0.38, 0.96, 0.95), 4.0, true)
+	_draw_layer.draw_line(mid_pt, fire_pt, Color(0.70, 0.38, 0.96, 0.95), 4.0, true)
+	_draw_layer.draw_circle(fire_pt, 4.5, Color(1.0, 0.56, 0.30, 1.0))
 
-# ==================== DEV ОТЛАДОЧНАЯ ПАНЕЛЬ ====================
-func _build_dev_ui() -> void:
-	_dev_toggle_btn = Button.new()
-	_dev_toggle_btn.text = "DEV"
-	_dev_toggle_btn.focus_mode = Control.FOCUS_NONE
-	_dev_toggle_btn.custom_minimum_size = Vector2(72, 40)
-	_dev_toggle_btn.add_theme_font_size_override("font_size", 15)
-	_dev_toggle_btn.add_theme_stylebox_override("normal", _flat_style(Color(0.10, 0.12, 0.18, 0.58), Color(1, 1, 1, 0.35), 8))
-	_dev_toggle_btn.pressed.connect(_toggle_dev_panel)
-	add_child(_dev_toggle_btn)
-	_reposition_dev_button()
+	# Белая стрелка игрока в центре
+	var arrow := PackedVector2Array([
+		mc + Vector2(0, -11),
+		mc + Vector2(7.5, 9),
+		mc + Vector2(0, 4.5),
+		mc + Vector2(-7.5, 9)
+	])
+	_draw_layer.draw_colored_polygon(arrow, Color(0.96, 0.98, 1.0, 1.0))
 
-	_dev_panel = PanelContainer.new()
-	_dev_panel.visible = false
-	_dev_panel.set_anchors_preset(Control.PRESET_LEFT_WIDE)
-	_dev_panel.offset_left = 18
-	_dev_panel.offset_top = 66
-	_dev_panel.offset_right = 430
-	_dev_panel.offset_bottom = -18
-	_dev_panel.add_theme_stylebox_override("panel", _flat_style(Color(0.08, 0.09, 0.14, 0.92), Color(0.95, 0.42, 0.74, 0.65), 12))
-	add_child(_dev_panel)
+	# Ободок миникарты
+	_draw_layer.draw_arc(mc, r, 0.0, TAU, 64, Color(0.72, 0.76, 0.84, 0.85), 3.0, true)
+	_draw_layer.draw_arc(mc, r + 3.0, 0.0, TAU, 64, Color(0.08, 0.10, 0.14, 0.75), 2.0, true)
 
-	var scroll: ScrollContainer = ScrollContainer.new()
-	_dev_panel.add_child(scroll)
+	# Значок севера N
+	var n_pos := mc + Vector2(0, -r)
+	_draw_layer.draw_circle(n_pos, 10.0, Color(0.10, 0.11, 0.15, 0.95))
+	_draw_layer.draw_arc(n_pos, 10.0, 0.0, TAU, 20, Color(0.85, 0.88, 0.95, 0.65), 1.4, true)
+	_draw_centered_text(font, n_pos + Vector2(0, 4), "N", 11, Color(1, 1, 1, 0.95))
 
-	var col: VBoxContainer = VBoxContainer.new()
-	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.add_theme_constant_override("separation", 8)
-	scroll.add_child(col)
+	# Зелёная метка дистанции (15)
+	var dist_m: int = int(round(ppos.distance_to(Vector3(0.12, ppos.y, -4.15))))
+	var d_pos := mc + Vector2(r * 0.72, r * 0.70)
+	_draw_layer.draw_circle(d_pos, 11.0, Color(0.16, 0.68, 0.34, 0.95))
+	_draw_layer.draw_arc(d_pos, 11.0, 0.0, TAU, 20, Color(0.92, 1.0, 0.94, 0.85), 1.5, true)
+	_draw_centered_text(font, d_pos + Vector2(0, 3.5), "%d" % max(dist_m, 1), 10, Color(1, 1, 1, 1))
 
-	var title: Label = Label.new()
-	title.text = "DEV: Камера и движение"
-	title.add_theme_font_size_override("font_size", 17)
+	# Карточка ЗДОРОВЬЕ и БРОНЯ
+	var card_x: float = lx + h * 0.038
+	var card_y: float = mc.y + r + h * 0.022
+	var card_w: float = h * 0.345
+	var card_h: float = h * 0.088
+	_draw_round_rect(Rect2(card_x, card_y, card_w, card_h), 8.0, Color(0.10, 0.11, 0.16, 0.72), Color(1, 1, 1, 0.16), 1.2)
+
+	var hp_ratio: float = clampf(player.hp / player.max_hp, 0.0, 1.0) if player != null else 1.0
+	var ar_ratio: float = clampf(player.armor / player.max_armor, 0.0, 1.0) if player != null else 0.78
+
+	# Сердце + полоса здоровья
+	var bar_x: float = card_x + 28.0
+	var bar_w: float = card_w - 110.0
+	_draw_heart_icon(Vector2(card_x + 15.0, card_y + card_h * 0.31), 6.2, Color(0.98, 0.36, 0.44, 1.0))
+	_draw_round_rect(Rect2(bar_x, card_y + card_h * 0.22, bar_w, 8.0), 4.0, Color(0.05, 0.06, 0.09, 0.75), Color(0, 0, 0, 0), 0.0)
+	_draw_round_rect(Rect2(bar_x, card_y + card_h * 0.22, maxf(8.0, bar_w * hp_ratio), 8.0), 4.0, Color(0.98, 0.38, 0.46, 1.0), Color(0, 0, 0, 0), 0.0)
+	_draw_layer.draw_string(font, Vector2(bar_x + bar_w + 8.0, card_y + card_h * 0.36), "ЗДОРОВЬЕ", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.95, 0.96, 0.99, 0.92))
+
+	# Щит + полоса брони
+	_draw_shield_icon(Vector2(card_x + 15.0, card_y + card_h * 0.70), 6.2, Color(0.28, 0.80, 0.98, 1.0))
+	_draw_round_rect(Rect2(bar_x, card_y + card_h * 0.62, bar_w, 8.0), 4.0, Color(0.05, 0.06, 0.09, 0.75), Color(0, 0, 0, 0), 0.0)
+	_draw_round_rect(Rect2(bar_x, card_y + card_h * 0.62, maxf(8.0, bar_w * ar_ratio), 8.0), 4.0, Color(0.28, 0.82, 0.99, 1.0), Color(0, 0, 0, 0), 0.0)
+	_draw_layer.draw_string(font, Vector2(bar_x + bar_w + 8.0, card_y + card_h * 0.75), "БРОНЯ", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.95, 0.96, 0.99, 0.92))
+
+	# Звёзды розыска
+	var st_y: float = card_y + card_h + h * 0.015
+	var st_w: float = h * 0.255
+	var st_h: float = h * 0.054
+	_draw_round_rect(Rect2(card_x, st_y, st_w, st_h), 8.0, Color(0.10, 0.11, 0.16, 0.72), Color(1.0, 0.68, 0.42, 0.55), 1.3)
+	var stars: int = player.wanted_stars if player != null else 3
+	for i in 5:
+		var sx: float = card_x + 20.0 + float(i) * 26.0
+		var sy: float = st_y + st_h * 0.5
+		_draw_star_icon(Vector2(sx, sy), 9.0, i < stars, Color(1.0, 0.68, 0.36, 1.0))
+	_draw_shield_icon(Vector2(card_x + st_w - 20.0, st_y + st_h * 0.5), 8.5, Color(1.0, 0.68, 0.44, 0.95))
+
+func _draw_top_right_hud(font: Font, h: float) -> void:
+	var rx: float = _safe_rect.end.x
+	var ty: float = _safe_rect.position.y
+
+	# Кнопка Телефон (верх право)
+	var phone_rc: Rect2 = _buttons[0]["rect"]
+	_draw_round_rect(phone_rc, 8.0, Color(0.12, 0.13, 0.19, 0.72), Color(1, 1, 1, 0.35), 1.4)
+	_draw_phone_icon(phone_rc.get_center(), phone_rc.size.y * 0.28, Color(0.95, 0.97, 1.0, 0.96))
+
+	# Кнопка Пауза (верх право)
+	var pause_rc: Rect2 = _buttons[1]["rect"]
+	_draw_round_rect(pause_rc, 8.0, Color(0.12, 0.13, 0.19, 0.72), Color(1, 1, 1, 0.35), 1.4)
+	var pc := pause_rc.get_center()
+	_draw_layer.draw_rect(Rect2(pc.x - 6, pc.y - 9, 4, 18), Color(0.96, 0.98, 1.0, 0.96))
+	_draw_layer.draw_rect(Rect2(pc.x + 2, pc.y - 9, 4, 18), Color(0.96, 0.98, 1.0, 0.96))
+
+	# Карточка оружия (AK + патроны)
+	var w_rc := Rect2(rx - h * 0.335, ty + h * 0.125, h * 0.285, h * 0.115)
+	_draw_round_rect(w_rc, 9.0, Color(0.11, 0.12, 0.18, 0.72), Color(1, 1, 1, 0.20), 1.2)
+	_draw_ak_silhouette(w_rc.position + Vector2(18, 22), w_rc.size.x - 36.0)
+	var mag: int = player.ammo_mag if player != null else 30
+	var resv: int = player.ammo_reserve if player != null else 120
+	var ammo_txt: String = "%d / %d" % [mag, resv]
+	if player != null and player.is_reloading:
+		ammo_txt = "ПЕРЕЗАР."
+	_draw_layer.draw_string(font, Vector2(w_rc.position.x + 14, w_rc.end.y - 10), ammo_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.97, 0.98, 1.0, 0.96))
+	# Иконки патронов справа
+	for i in 4:
+		var bx: float = w_rc.end.x - 16.0 - float(i) * 6.5
+		_draw_layer.draw_rect(Rect2(bx, w_rc.end.y - 21, 3.0, 11.0), Color(0.95, 0.97, 1.0, 0.75))
+
+	# Плашка денег
+	var m_rc := Rect2(rx - h * 0.285, ty + h * 0.258, h * 0.235, h * 0.056)
+	_draw_round_rect(m_rc, 8.0, Color(0.11, 0.12, 0.18, 0.72), Color(1, 1, 1, 0.20), 1.2)
+	var money_val: int = player.money if player != null else 2450800
+	_draw_centered_text(font, m_rc.get_center() + Vector2(0, 5.5), "₽ " + _format_money(money_val), 17, Color(0.97, 0.99, 1.0, 0.98))
+
+func _draw_joystick(h: float) -> void:
+	var c := _stick_center
+	var r := _stick_radius
+	_draw_layer.draw_circle(c, r, Color(0.10, 0.12, 0.16, 0.28))
+	_draw_layer.draw_arc(c, r, 0.0, TAU, 56, Color(0.95, 0.97, 1.0, 0.55), 2.2, true)
+	_draw_layer.draw_arc(c, r * 0.70, 0.0, TAU, 48, Color(0.95, 0.97, 1.0, 0.20), 1.2, true)
+
+	# 4 стрелочки направлений
+	var arr_col := Color(0.96, 0.98, 1.0, 0.72)
+	var off := r * 0.80
+	_draw_chevron(c + Vector2(0, -off), -PI * 0.5, 6.0, arr_col)
+	_draw_chevron(c + Vector2(0, off), PI * 0.5, 6.0, arr_col)
+	_draw_chevron(c + Vector2(-off, 0), PI, 6.0, arr_col)
+	_draw_chevron(c + Vector2(off, 0), 0.0, 6.0, arr_col)
+
+	# Ручка стика
+	_draw_layer.draw_circle(_stick_pos, r * 0.34, Color(0.88, 0.92, 0.98, 0.36 if _stick_touch_id == -1 else 0.56))
+	_draw_layer.draw_arc(_stick_pos, r * 0.34, 0.0, TAU, 36, Color(1, 1, 1, 0.78), 2.0, true)
+
+func _draw_all_buttons(font: Font, h: float) -> void:
+	for i in _buttons.size():
+		if i < 2:
+			continue # top_phone и pause уже отрисованы
+		var btn: Dictionary = _buttons[i]
+		var bid: String = String(btn["id"])
+		var pressed: bool = _is_pressed(bid)
+		var label: String = String(btn.get("label", ""))
+
+		if String(btn["shape"]) == "circle":
+			var c: Vector2 = btn["center"]
+			var r: float = float(btn["radius"])
+			if bid == "fire":
+				var ring_col := Color(1.0, 0.44, 0.42, 0.95)
+				if _fire_flash > 0.0 or pressed:
+					_draw_layer.draw_circle(c, r + 6.0, Color(1.0, 0.35, 0.32, 0.32))
+				_draw_layer.draw_circle(c, r, Color(0.28, 0.10, 0.12, 0.62 if pressed else 0.46))
+				_draw_layer.draw_arc(c, r, 0.0, TAU, 56, ring_col, 4.0, true)
+				_draw_layer.draw_arc(c, r - 6.0, 0.0, TAU, 48, Color(1.0, 0.75, 0.70, 0.42), 1.5, true)
+				_draw_fire_icon(c, r * 0.46, Color(1.0, 0.92, 0.90, 0.98))
+			else:
+				var active: bool = (
+					(bid == "crouch" and player != null and player.is_crouching)
+					or (bid == "walk" and player != null and player.walk_locked)
+					or (bid == "sprint" and player != null and player.gait_mode == Player.GaitMode.SPRINT)
+					or (bid == "aim" and player != null and player.is_aiming)
+					or (bid == "cover" and player != null and player.is_in_cover)
+				)
+				var bg := Color(0.26, 0.22, 0.36, 0.72) if (pressed or active) else Color(0.11, 0.12, 0.18, 0.56)
+				var rim := Color(1.0, 0.66, 0.38, 0.95) if active else Color(0.95, 0.97, 1.0, 0.68 if pressed else 0.48)
+				_draw_layer.draw_circle(c, r, bg)
+				_draw_layer.draw_arc(c, r, 0.0, TAU, 40, rim, 2.2, true)
+				_draw_button_icon(bid, c, r * 0.44, Color(0.97, 0.98, 1.0, 0.95))
+
+			if label != "":
+				_draw_centered_text(font, c + Vector2(0, r + 14.0), label, 11, Color(0.98, 0.99, 1.0, 0.92))
+		else:
+			var rc: Rect2 = btn["rect"]
+			if bid == "freelook":
+				var active_fl: bool = (camera_rig != null and camera_rig.is_free_look)
+				var bg := Color(0.22, 0.28, 0.38, 0.78) if (pressed or active_fl) else Color(0.10, 0.12, 0.18, 0.64)
+				var rim := Color(0.26, 0.90, 0.96, 0.95) if active_fl else Color(1, 1, 1, 0.38)
+				_draw_round_rect(rc, 9.0, bg, rim, 1.5)
+				_draw_centered_text(font, rc.get_center() + Vector2(8, 4.5), "ОСМОТРЕТЬСЯ", 12, Color(0.96, 0.98, 1.0, 0.95))
+				_draw_layer.draw_arc(rc.position + Vector2(22, rc.size.y * 0.5), 7.0, 0.0, TAU, 16, Color(0.96, 0.98, 1.0, 0.85), 1.5, true)
+				# Индикаторная полоска снизу как на фото
+				_draw_round_rect(Rect2(rc.get_center().x - 28, rc.end.y + 6, 26, 4), 2.0, Color(1, 1, 1, 0.85), Color(0, 0, 0, 0), 0.0)
+				_draw_round_rect(Rect2(rc.get_center().x + 4, rc.end.y + 6, 26, 4), 2.0, Color(1, 1, 1, 0.28), Color(0, 0, 0, 0), 0.0)
+			elif bid == "medkit":
+				_draw_round_rect(rc, 8.0, Color(0.11, 0.12, 0.18, 0.64 if not pressed else 0.86), Color(1, 1, 1, 0.42), 1.4)
+				var mc := rc.get_center()
+				_draw_layer.draw_rect(Rect2(mc.x - 9, mc.y - 6, 18, 13), Color(0.95, 0.97, 1.0, 0.92))
+				_draw_layer.draw_rect(Rect2(mc.x - 2, mc.y - 4, 4, 9), Color(0.14, 0.15, 0.20, 1.0))
+				_draw_layer.draw_rect(Rect2(mc.x - 4.5, mc.y - 1.5, 9, 4), Color(0.14, 0.15, 0.20, 1.0))
+				_draw_centered_text(font, Vector2(rc.end.x + 8, mc.y + 5), "+", 15, Color(1, 1, 1, 0.9))
+			elif bid == "armor":
+				_draw_round_rect(rc, 8.0, Color(0.11, 0.12, 0.18, 0.64 if not pressed else 0.86), Color(1, 1, 1, 0.42), 1.4)
+				_draw_shield_icon(rc.get_center(), 10.0, Color(0.92, 0.96, 1.0, 0.92))
+
+func _draw_button_icon(bid: String, c: Vector2, s: float, col: Color) -> void:
+	match bid:
+		"sprint":
+			_draw_layer.draw_circle(c + Vector2(s * 0.22, -s * 0.52), s * 0.20, col)
+			_draw_layer.draw_line(c + Vector2(s * 0.10, -s * 0.26), c + Vector2(-s * 0.10, s * 0.22), col, 2.5, true)
+			_draw_layer.draw_line(c + Vector2(-s * 0.10, s * 0.22), c + Vector2(s * 0.34, s * 0.62), col, 2.3, true)
+			_draw_layer.draw_line(c + Vector2(-s * 0.10, s * 0.22), c + Vector2(-s * 0.46, s * 0.54), col, 2.3, true)
+			_draw_layer.draw_line(c + Vector2(s * 0.05, -s * 0.12), c + Vector2(s * 0.45, -s * 0.05), col, 2.2, true)
+			_draw_layer.draw_line(c + Vector2(s * 0.05, -s * 0.12), c + Vector2(-s * 0.36, -s * 0.28), col, 2.2, true)
+		"jump":
+			_draw_layer.draw_circle(c + Vector2(0, -s * 0.56), s * 0.18, col)
+			_draw_layer.draw_line(c + Vector2(0, -s * 0.32), c + Vector2(0, s * 0.14), col, 2.5, true)
+			_draw_layer.draw_line(c + Vector2(-s * 0.46, -s * 0.38), c + Vector2(0, -s * 0.22), col, 2.2, true)
+			_draw_layer.draw_line(c + Vector2(s * 0.46, -s * 0.38), c + Vector2(0, -s * 0.22), col, 2.2, true)
+			_draw_layer.draw_line(c + Vector2(0, s * 0.14), c + Vector2(-s * 0.38, s * 0.54), col, 2.3, true)
+			_draw_layer.draw_line(c + Vector2(0, s * 0.14), c + Vector2(s * 0.38, s * 0.58), col, 2.3, true)
+		"walk":
+			_draw_layer.draw_circle(c + Vector2(0, -s * 0.56), s * 0.18, col)
+			_draw_layer.draw_line(c + Vector2(0, -s * 0.32), c + Vector2(0, s * 0.14), col, 2.5, true)
+			_draw_layer.draw_line(c + Vector2(0, s * 0.14), c + Vector2(-s * 0.26, s * 0.62), col, 2.3, true)
+			_draw_layer.draw_line(c + Vector2(0, s * 0.14), c + Vector2(s * 0.28, s * 0.62), col, 2.3, true)
+		"crouch":
+			_draw_layer.draw_circle(c + Vector2(s * 0.12, -s * 0.44), s * 0.18, col)
+			_draw_layer.draw_line(c + Vector2(s * 0.08, -s * 0.20), c + Vector2(-s * 0.22, s * 0.20), col, 2.5, true)
+			_draw_layer.draw_line(c + Vector2(-s * 0.22, s * 0.20), c + Vector2(s * 0.24, s * 0.26), col, 2.3, true)
+			_draw_layer.draw_line(c + Vector2(s * 0.24, s * 0.26), c + Vector2(s * 0.24, s * 0.60), col, 2.3, true)
+		"aim":
+			_draw_layer.draw_arc(c, s * 0.56, 0.0, TAU, 28, col, 2.2, true)
+			_draw_layer.draw_line(c + Vector2(-s * 0.78, 0), c + Vector2(s * 0.78, 0), col, 1.8, true)
+			_draw_layer.draw_line(c + Vector2(0, -s * 0.78), c + Vector2(0, s * 0.78), col, 1.8, true)
+		"reload":
+			_draw_layer.draw_arc(c, s * 0.58, 0.3, PI * 1.15, 20, col, 2.4, true)
+			_draw_layer.draw_arc(c, s * 0.58, PI + 0.3, TAU - 0.1, 20, col, 2.4, true)
+			_draw_layer.draw_line(c + Vector2(-s * 0.16, s * 0.24), c + Vector2(s * 0.20, -s * 0.22), col, 3.0, true)
+		"car":
+			_draw_round_rect(Rect2(c.x - s * 0.55, c.y - s * 0.22, s * 1.10, s * 0.62), 4.0, Color(0, 0, 0, 0), col, 2.2)
+			_draw_layer.draw_line(c + Vector2(-s * 0.36, -s * 0.22), c + Vector2(-s * 0.18, -s * 0.55), col, 2.2, true)
+			_draw_layer.draw_line(c + Vector2(-s * 0.18, -s * 0.55), c + Vector2(s * 0.32, -s * 0.55), col, 2.2, true)
+		"melee":
+			_draw_layer.draw_rect(Rect2(c.x - s * 0.28, c.y - s * 0.15, s * 0.56, s * 0.60), col)
+			for k in 3:
+				var kx: float = c.x - s * 0.22 + float(k) * s * 0.22
+				_draw_layer.draw_line(Vector2(kx, c.y - s * 0.24), Vector2(kx, c.y - s * 0.58), col, 2.2, true)
+		"cover":
+			_draw_layer.draw_rect(Rect2(c.x - s * 0.45, c.y - s * 0.52, s * 0.22, s * 1.05), col)
+			_draw_layer.draw_circle(c + Vector2(s * 0.16, -s * 0.34), s * 0.18, col)
+			_draw_layer.draw_line(c + Vector2(s * 0.16, -s * 0.12), c + Vector2(s * 0.16, s * 0.45), col, 2.5, true)
+		"phone":
+			_draw_phone_icon(c, s * 0.58, col)
+
+func _draw_fire_icon(c: Vector2, s: float, col: Color) -> void:
+	_draw_layer.draw_arc(c, s * 0.72, 0.0, TAU, 32, col, 2.6, true)
+	_draw_layer.draw_line(c + Vector2(-s * 0.96, 0), c + Vector2(-s * 0.52, 0), col, 2.5, true)
+	_draw_layer.draw_line(c + Vector2(s * 0.52, 0), c + Vector2(s * 0.96, 0), col, 2.5, true)
+	_draw_layer.draw_line(c + Vector2(0, -s * 0.96), c + Vector2(0, -s * 0.52), col, 2.5, true)
+	_draw_layer.draw_line(c + Vector2(0, s * 0.52), c + Vector2(0, s * 0.96), col, 2.5, true)
+	_draw_layer.draw_line(c + Vector2(-s * 0.26, s * 0.30), c + Vector2(s * 0.28, -s * 0.32), col, 4.5, true)
+
+func _draw_crosshair() -> void:
+	var c := _vp_size * 0.5
+	var col := Color(1, 1, 1, 0.92)
+	_draw_layer.draw_circle(c, 2.2, col)
+	_draw_layer.draw_line(c + Vector2(-12, 0), c + Vector2(-5, 0), col, 1.8, true)
+	_draw_layer.draw_line(c + Vector2(5, 0), c + Vector2(12, 0), col, 1.8, true)
+	_draw_layer.draw_line(c + Vector2(0, -12), c + Vector2(0, -5), col, 1.8, true)
+	_draw_layer.draw_line(c + Vector2(0, 5), c + Vector2(0, 12), col, 1.8, true)
+
+func _draw_toast(font: Font, h: float) -> void:
+	var cx: float = _safe_rect.position.x + _safe_rect.size.x * 0.5
+	var cy: float = _safe_rect.end.y - h * 0.175
+	var rc := Rect2(cx - 140, cy - 18, 280, 36)
+	var a: float = clampf(_toast_timer, 0.0, 1.0)
+	_draw_round_rect(rc, 9.0, Color(0.08, 0.09, 0.14, 0.85 * a), Color(0.26, 0.90, 0.96, 0.65 * a), 1.3)
+	_draw_centered_text(font, rc.get_center() + Vector2(0, 4.5), _toast_text, 13, Color(1, 1, 1, 0.96 * a))
+
+# ==================== ВСПОМОГАТЕЛЬНАЯ ВЕКТОРНАЯ ГРАФИКА ====================
+func _world_to_minimap(wp: Vector3, player_pos: Vector3, yaw: float, sc: float, mc: Vector2, max_r: float) -> Vector2:
+	var dx: float = wp.x - player_pos.x
+	var dz: float = wp.z - player_pos.z
+	var cs: float = cos(-yaw)
+	var sn: float = sin(-yaw)
+	var rx: float = (dx * cs - dz * sn) * sc
+	var rz: float = (dx * sn + dz * cs) * sc
+	var v := Vector2(rx, rz)
+	if v.length() > max_r:
+		v = v.normalized() * max_r
+	return mc + v
+
+func _draw_map_rect_world(mc: Vector2, r: float, ppos: Vector3, yaw: float, sc: float, rect_xz: Rect2, col: Color) -> void:
+	var pts := PackedVector2Array([
+		_world_to_minimap(Vector3(rect_xz.position.x, 0, rect_xz.position.y), ppos, yaw, sc, mc, r * 0.92),
+		_world_to_minimap(Vector3(rect_xz.end.x, 0, rect_xz.position.y), ppos, yaw, sc, mc, r * 0.92),
+		_world_to_minimap(Vector3(rect_xz.end.x, 0, rect_xz.end.y), ppos, yaw, sc, mc, r * 0.92),
+		_world_to_minimap(Vector3(rect_xz.position.x, 0, rect_xz.end.y), ppos, yaw, sc, mc, r * 0.92),
+	])
+	_draw_layer.draw_colored_polygon(pts, col)
+
+func _draw_round_rect(rc: Rect2, rad: float, fill: Color, border: Color, bw: float) -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = fill
+	sb.border_color = border
+	sb.set_border_width_all(int(ceil(bw)))
+	sb.set_corner_radius_all(int(rad))
+	_draw_layer.draw_style_box(sb, rc)
+
+func _draw_centered_text(font: Font, pos: Vector2, text: String, fs: int, col: Color) -> void:
+	if font == null:
+		return
+	var tw: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, fs).x
+	_draw_layer.draw_string(font, Vector2(pos.x - tw * 0.5, pos.y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+func _draw_chevron(c: Vector2, ang: float, s: float, col: Color) -> void:
+	var dir := Vector2.from_angle(ang)
+	var nrm := Vector2(-dir.y, dir.x)
+	_draw_layer.draw_line(c - dir * s + nrm * s * 0.7, c + dir * s * 0.4, col, 2.0, true)
+	_draw_layer.draw_line(c - dir * s - nrm * s * 0.7, c + dir * s * 0.4, col, 2.0, true)
+
+func _draw_heart_icon(c: Vector2, s: float, col: Color) -> void:
+	_draw_layer.draw_circle(c + Vector2(-s * 0.35, -s * 0.2), s * 0.42, col)
+	_draw_layer.draw_circle(c + Vector2(s * 0.35, -s * 0.2), s * 0.42, col)
+	_draw_layer.draw_colored_polygon(PackedVector2Array([
+		c + Vector2(-s * 0.72, -s * 0.05),
+		c + Vector2(s * 0.72, -s * 0.05),
+		c + Vector2(0, s * 0.85)
+	]), col)
+
+func _draw_shield_icon(c: Vector2, s: float, col: Color) -> void:
+	_draw_layer.draw_colored_polygon(PackedVector2Array([
+		c + Vector2(0, -s * 0.9),
+		c + Vector2(s * 0.78, -s * 0.55),
+		c + Vector2(s * 0.62, s * 0.35),
+		c + Vector2(0, s * 0.95),
+		c + Vector2(-s * 0.62, s * 0.35),
+		c + Vector2(-s * 0.78, -s * 0.55)
+	]), col)
+
+func _draw_star_icon(c: Vector2, r_out: float, filled: bool, col: Color) -> void:
+	var pts := PackedVector2Array()
+	var r_in := r_out * 0.44
+	for i in 10:
+		var ang := -PI * 0.5 + float(i) * PI * 0.2
+		var rr := r_out if (i % 2 == 0) else r_in
+		pts.append(c + Vector2.from_angle(ang) * rr)
+	if filled:
+		_draw_layer.draw_colored_polygon(pts, col)
+	else:
+		pts.append(pts[0])
+		_draw_layer.draw_polyline(pts, Color(col.r, col.g, col.b, 0.72), 1.4, true)
+
+func _draw_phone_icon(c: Vector2, s: float, col: Color) -> void:
+	_draw_round_rect(Rect2(c.x - s * 0.58, c.y - s * 0.95, s * 1.16, s * 1.90), 3.0, Color(0, 0, 0, 0), col, 2.0)
+	_draw_layer.draw_line(c + Vector2(-s * 0.22, s * 0.65), c + Vector2(s * 0.22, s * 0.65), col, 1.8, true)
+
+func _draw_ak_silhouette(origin: Vector2, w: float) -> void:
+	var col := Color(0.95, 0.97, 1.0, 0.92)
+	_draw_layer.draw_rect(Rect2(origin.x, origin.y + 4, w * 0.18, 9), col) # приклад
+	_draw_layer.draw_rect(Rect2(origin.x + w * 0.18, origin.y + 3, w * 0.36, 8), col) # ствольная коробка
+	_draw_layer.draw_rect(Rect2(origin.x + w * 0.54, origin.y + 5, w * 0.42, 4), col) # ствол
+	_draw_layer.draw_line(origin + Vector2(w * 0.35, 11), origin + Vector2(w * 0.40, 25), col, 5.0, true) # рожок
+	_draw_layer.draw_line(origin + Vector2(w * 0.24, 11), origin + Vector2(w * 0.21, 21), col, 4.0, true) # рукоять
+
+func _format_money(val: int) -> String:
+	var s := str(val)
+	var out := ""
+	var count := 0
+	for i in range(s.length() - 1, -1, -1):
+		if count > 0 and count % 3 == 0:
+			out = "," + out
+		out = s[i] + out
+		count += 1
+	return out
+
+# ==================== МЕНЮ ПАУЗЫ ====================
+func _build_pause_menu() -> void:
+	_pause_overlay = ColorRect.new()
+	_pause_overlay.visible = false
+	_pause_overlay.color = Color(0.04, 0.05, 0.09, 0.72)
+	_pause_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_pause_overlay)
+
+	var panel := PanelContainer.new()
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.offset_left = -160
+	panel.offset_right = 160
+	panel.offset_top = -125
+	panel.offset_bottom = 125
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.11, 0.12, 0.18, 0.94)
+	sb.border_color = Color(0.95, 0.46, 0.76, 0.75)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(14)
+	sb.content_margin_left = 22
+	sb.content_margin_right = 22
+	sb.content_margin_top = 18
+	sb.content_margin_bottom = 18
+	panel.add_theme_stylebox_override("panel", sb)
+	_pause_overlay.add_child(panel)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 12)
+	panel.add_child(col)
+
+	var title := Label.new()
+	title.text = "ПАУЗА"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 24)
 	col.add_child(title)
 
-	_add_slider(col, "distance", "Дистанция (м)", 1.0, 7.0, 0.05, func(v: float) -> void:
-		if camera_rig != null: camera_rig.override_distance = v
-	)
-	_add_slider(col, "shoulder", "Плечо X (м)", -0.8, 1.0, 0.02, func(v: float) -> void:
-		if camera_rig != null: camera_rig.override_shoulder = v
-	)
-	_add_slider(col, "height", "Высота точки (м)", 0.8, 2.4, 0.02, func(v: float) -> void:
-		if camera_rig != null: camera_rig.override_height = v
-	)
-	_add_slider(col, "pitch", "Наклон (°)", -60.0, 40.0, 1.0, func(v: float) -> void:
-		if camera_rig != null: camera_rig.pitch_rad = deg_to_rad(v)
-	)
-	_add_slider(col, "fov", "FOV (°)", 30.0, 85.0, 0.5, func(v: float) -> void:
-		if camera_rig != null: camera_rig.override_fov = v
-	)
-	_add_slider(col, "sens_x", "Чувств. X", 0.2, 3.0, 0.05, func(v: float) -> void:
-		if camera_rig != null: camera_rig.sensitivity_x = v
-	)
-	_add_slider(col, "sens_y", "Чувств. Y", 0.2, 3.0, 0.05, func(v: float) -> void:
-		if camera_rig != null: camera_rig.sensitivity_y = v
-	)
-	_add_slider(col, "follow_speed", "Follow Speed", 1.0, 10.0, 0.1, func(v: float) -> void:
-		if camera_rig != null: camera_rig.follow_speed = v
-	)
-	_add_slider(col, "return_delay", "Задержка возврата (с)", 0.2, 4.0, 0.1, func(v: float) -> void:
-		if camera_rig != null: camera_rig.auto_return_delay = v
-	)
-	_add_slider(col, "walk_spd", "Скорость шага", 0.5, 3.0, 0.05, func(v: float) -> void:
-		if player != null: player.walk_speed = v
-	)
-	_add_slider(col, "jog_spd", "Скорость бега", 2.0, 5.5, 0.05, func(v: float) -> void:
-		if player != null: player.jog_speed = v
-	)
-	_add_slider(col, "sprint_spd", "Скорость спринта", 4.0, 9.0, 0.05, func(v: float) -> void:
-		if player != null: player.sprint_speed = v
-	)
+	var btn_resume := Button.new()
+	btn_resume.text = "ПРОДОЛЖИТЬ"
+	btn_resume.custom_minimum_size = Vector2(0, 44)
+	btn_resume.pressed.connect(func(): _toggle_pause(false))
+	col.add_child(btn_resume)
 
-	_add_toggle(col, "bobbing", "Покачивание камеры", func(on: bool) -> void:
-		if camera_rig != null: camera_rig.enable_bobbing = on
+	var btn_settings := Button.new()
+	btn_settings.text = "НАСТРОЙКИ"
+	btn_settings.custom_minimum_size = Vector2(0, 44)
+	btn_settings.pressed.connect(func():
+		AudioManager.play_ui_apply()
+		get_tree().change_scene_to_file(SETTINGS_SCENE)
 	)
-	_add_toggle(col, "invert_y", "Инверсия Y", func(on: bool) -> void:
-		if camera_rig != null: camera_rig.invert_y = on
-	)
+	col.add_child(btn_settings)
 
-	var btn_row: HBoxContainer = HBoxContainer.new()
-	btn_row.add_theme_constant_override("separation", 8)
-	col.add_child(btn_row)
-
-	var save_btn: Button = Button.new()
-	save_btn.text = "Сохранить"
-	save_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	save_btn.pressed.connect(_save_camera_cfg)
-	btn_row.add_child(save_btn)
-
-	var copy_btn: Button = Button.new()
-	copy_btn.text = "Копировать значения"
-	copy_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	copy_btn.pressed.connect(_copy_values_to_clipboard)
-	btn_row.add_child(copy_btn)
-
-	var menu_btn: Button = Button.new()
-	menu_btn.text = "В главное меню"
-	menu_btn.pressed.connect(func() -> void:
+	var btn_menu := Button.new()
+	btn_menu.text = "В ГЛАВНОЕ МЕНЮ"
+	btn_menu.custom_minimum_size = Vector2(0, 44)
+	btn_menu.pressed.connect(func():
 		AudioManager.play_ui_back()
 		get_tree().change_scene_to_file(MAIN_MENU_SCENE)
 	)
-	col.add_child(menu_btn)
+	col.add_child(btn_menu)
 
-	_dev_status_lbl = Label.new()
-	_dev_status_lbl.add_theme_font_size_override("font_size", 12)
-	_dev_status_lbl.add_theme_color_override("font_color", Color(0.32, 0.92, 0.96, 0.95))
-	col.add_child(_dev_status_lbl)
-
-func _reposition_dev_button() -> void:
-	if _dev_toggle_btn != null:
-		_dev_toggle_btn.position = Vector2(_safe_rect.position.x + 16.0, _safe_rect.position.y + 16.0)
-
-func _toggle_dev_panel() -> void:
-	AudioManager.play_ui_back(-5.0, 1.12)
-	_dev_open = not _dev_open
-	_dev_panel.visible = _dev_open
-	if _dev_open:
-		_reset_all_touches()
-		_sync_dev_panel_from_values()
-
-func _add_slider(parent: VBoxContainer, key: String, title: String, min_v: float, max_v: float, step_v: float, on_change: Callable) -> void:
-	var row: VBoxContainer = VBoxContainer.new()
-	row.add_theme_constant_override("separation", 2)
-	parent.add_child(row)
-
-	var top: HBoxContainer = HBoxContainer.new()
-	row.add_child(top)
-	var lbl: Label = Label.new()
-	lbl.text = title
-	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lbl.add_theme_font_size_override("font_size", 13)
-	top.add_child(lbl)
-
-	var val_lbl: Label = Label.new()
-	val_lbl.add_theme_font_size_override("font_size", 13)
-	top.add_child(val_lbl)
-
-	var sl: HSlider = HSlider.new()
-	sl.min_value = min_v
-	sl.max_value = max_v
-	sl.step = step_v
-	sl.value_changed.connect(func(v: float) -> void:
-		val_lbl.text = "%.2f" % v
-		on_change.call(v)
-	)
-	row.add_child(sl)
-	_dev_sliders[key] = {"slider": sl, "label": val_lbl}
-
-func _add_toggle(parent: VBoxContainer, key: String, title: String, on_change: Callable) -> void:
-	var cb: CheckBox = CheckBox.new()
-	cb.text = title
-	cb.toggled.connect(on_change)
-	parent.add_child(cb)
-	_dev_toggles[key] = cb
-
-func _sync_dev_panel_from_values() -> void:
-	if camera_rig == null or player == null or _dev_sliders.is_empty():
-		return
-	_set_slider_val("distance", camera_rig.get_active_distance())
-	_set_slider_val("shoulder", camera_rig.get_active_shoulder())
-	_set_slider_val("height", camera_rig.get_active_height())
-	_set_slider_val("pitch", rad_to_deg(camera_rig.pitch_rad))
-	_set_slider_val("fov", camera_rig.override_fov if camera_rig.override_fov > 0.0 else camera_rig.camera.fov)
-	_set_slider_val("sens_x", camera_rig.sensitivity_x)
-	_set_slider_val("sens_y", camera_rig.sensitivity_y)
-	_set_slider_val("follow_speed", camera_rig.follow_speed)
-	_set_slider_val("return_delay", camera_rig.auto_return_delay)
-	_set_slider_val("walk_spd", player.walk_speed)
-	_set_slider_val("jog_spd", player.jog_speed)
-	_set_slider_val("sprint_spd", player.sprint_speed)
-	(_dev_toggles["bobbing"] as CheckBox).set_pressed_no_signal(camera_rig.enable_bobbing)
-	(_dev_toggles["invert_y"] as CheckBox).set_pressed_no_signal(camera_rig.invert_y)
-
-func _set_slider_val(key: String, v: float) -> void:
-	if not _dev_sliders.has(key):
-		return
-	var entry: Dictionary = _dev_sliders[key]
-	(entry["slider"] as HSlider).set_value_no_signal(v)
-	(entry["label"] as Label).text = "%.2f" % v
-
-func _save_camera_cfg() -> void:
-	if camera_rig == null or player == null:
-		return
-	var cfg: ConfigFile = ConfigFile.new()
-	cfg.set_value("camera", "distance", camera_rig.get_active_distance())
-	cfg.set_value("camera", "shoulder", camera_rig.get_active_shoulder())
-	cfg.set_value("camera", "height", camera_rig.get_active_height())
-	cfg.set_value("camera", "pitch_deg", rad_to_deg(camera_rig.pitch_rad))
-	cfg.set_value("camera", "fov", camera_rig.override_fov if camera_rig.override_fov > 0.0 else camera_rig.camera.fov)
-	cfg.set_value("camera", "sens_x", camera_rig.sensitivity_x)
-	cfg.set_value("camera", "sens_y", camera_rig.sensitivity_y)
-	cfg.set_value("camera", "follow_speed", camera_rig.follow_speed)
-	cfg.set_value("camera", "return_delay", camera_rig.auto_return_delay)
-	cfg.set_value("camera", "bobbing", camera_rig.enable_bobbing)
-	cfg.set_value("camera", "invert_y", camera_rig.invert_y)
-	cfg.set_value("player", "walk_speed", player.walk_speed)
-	cfg.set_value("player", "jog_speed", player.jog_speed)
-	cfg.set_value("player", "sprint_speed", player.sprint_speed)
-	cfg.save(CAMERA_CFG_PATH)
-	AudioManager.play_ui_apply()
-	_dev_status_lbl.text = "Сохранено в user://camera.cfg"
+func _toggle_pause(open: bool) -> void:
+	_pause_open = open
+	_pause_overlay.visible = open
+	_reset_all_touches()
+	if open:
+		AudioManager.play_ui_back(-2.0, 1.05)
+	else:
+		AudioManager.play_ui_apply(-2.0, 1.05)
 
 func _load_camera_cfg() -> void:
 	if camera_rig == null or player == null:
 		return
-	var cfg: ConfigFile = ConfigFile.new()
+	var cfg := ConfigFile.new()
 	if cfg.load(CAMERA_CFG_PATH) != OK:
 		return
-	camera_rig.override_distance = float(cfg.get_value("camera", "distance", -1.0))
-	camera_rig.override_shoulder = float(cfg.get_value("camera", "shoulder", -999.0))
-	camera_rig.override_height = float(cfg.get_value("camera", "height", -1.0))
-	camera_rig.pitch_rad = deg_to_rad(float(cfg.get_value("camera", "pitch_deg", -10.0)))
-	camera_rig.override_fov = float(cfg.get_value("camera", "fov", -1.0))
 	camera_rig.sensitivity_x = float(cfg.get_value("camera", "sens_x", 1.0))
 	camera_rig.sensitivity_y = float(cfg.get_value("camera", "sens_y", 1.0))
-	camera_rig.follow_speed = float(cfg.get_value("camera", "follow_speed", 10.0))
-	camera_rig.auto_return_delay = float(cfg.get_value("camera", "return_delay", 1.2))
-	camera_rig.enable_bobbing = bool(cfg.get_value("camera", "bobbing", true))
 	camera_rig.invert_y = bool(cfg.get_value("camera", "invert_y", false))
-	player.walk_speed = float(cfg.get_value("player", "walk_speed", 1.5))
-	player.jog_speed = float(cfg.get_value("player", "jog_speed", 3.5))
-	player.sprint_speed = float(cfg.get_value("player", "sprint_speed", 6.0))
-
-func _copy_values_to_clipboard() -> void:
-	if camera_rig == null or player == null:
-		return
-	var text: String = "distance=%.2f, shoulder=%.2f, height=%.2f, pitch=%.1f, fov=%.1f, sens_x=%.2f, sens_y=%.2f, follow_speed=%.1f, return_delay=%.2f, bobbing=%s, invert_y=%s, walk=%.2f, jog=%.2f, sprint=%.2f" % [
-		camera_rig.get_active_distance(),
-		camera_rig.get_active_shoulder(),
-		camera_rig.get_active_height(),
-		rad_to_deg(camera_rig.pitch_rad),
-		camera_rig.override_fov if camera_rig.override_fov > 0.0 else camera_rig.camera.fov,
-		camera_rig.sensitivity_x,
-		camera_rig.sensitivity_y,
-		camera_rig.follow_speed,
-		camera_rig.auto_return_delay,
-		str(camera_rig.enable_bobbing),
-		str(camera_rig.invert_y),
-		player.walk_speed,
-		player.jog_speed,
-		player.sprint_speed
-	]
-	DisplayServer.clipboard_set(text)
-	_dev_status_lbl.text = "Значения скопированы в буфер обмена"
-
-func _flat_style(bg: Color, border: Color, radius: int) -> StyleBoxFlat:
-	var sb: StyleBoxFlat = StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(radius)
-	sb.content_margin_left = 12
-	sb.content_margin_right = 12
-	sb.content_margin_top = 8
-	sb.content_margin_bottom = 8
-	return sb

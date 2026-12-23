@@ -110,9 +110,9 @@ func _play(key: String, vol_db: float = -4.0, pitch: float = 1.0) -> void:
 
 
 func play_step(block_id: int) -> void:
-	if block_id == BlockRegistry.WOOD or block_id == BlockRegistry.PLANKS:
+	if block_id == BlockRegistry.WOOD or block_id == BlockRegistry.PLANKS or block_id == BlockRegistry.BUSH:
 		_play("step_wood", -9.0, randf_range(0.92, 1.08))
-	elif block_id == BlockRegistry.STONE or block_id == BlockRegistry.BRICK:
+	elif block_id == BlockRegistry.STONE or block_id == BlockRegistry.BRICK or block_id == BlockRegistry.PEBBLES:
 		_play("step_stone", -8.5, randf_range(0.92, 1.10))
 	elif block_id == BlockRegistry.CRYSTAL or block_id == BlockRegistry.LANTERN:
 		_play("step_stone", -7.5, randf_range(1.24, 1.40))
@@ -130,7 +130,7 @@ func play_place(block_id: int) -> void:
 	var pitch: float = randf_range(0.92, 1.08)
 	if block_id == BlockRegistry.CRYSTAL or block_id == BlockRegistry.LANTERN:
 		pitch = randf_range(1.25, 1.42)
-	elif block_id == BlockRegistry.STONE or block_id == BlockRegistry.BRICK:
+	elif block_id == BlockRegistry.STONE or block_id == BlockRegistry.BRICK or block_id == BlockRegistry.PEBBLES:
 		pitch = randf_range(0.78, 0.90)
 	elif block_id == BlockRegistry.SAND:
 		pitch = randf_range(0.86, 0.98)
@@ -142,10 +142,10 @@ func play_break(block_id: int) -> void:
 	match block_id:
 		BlockRegistry.GRASS:
 			pitch = randf_range(1.02, 1.16)
-		BlockRegistry.STONE, BlockRegistry.BRICK:
+		BlockRegistry.STONE, BlockRegistry.BRICK, BlockRegistry.PEBBLES:
 			_play("break_stone", -3.0, randf_range(0.90, 1.10))
 			return
-		BlockRegistry.WOOD, BlockRegistry.PLANKS:
+		BlockRegistry.WOOD, BlockRegistry.PLANKS, BlockRegistry.BUSH:
 			_play("break_wood", -3.0, randf_range(0.90, 1.10))
 			return
 		BlockRegistry.SAND:

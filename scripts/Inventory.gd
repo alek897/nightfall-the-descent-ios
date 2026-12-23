@@ -14,6 +14,10 @@ const ITEM_CRYSTAL_PICKAXE: int = 104
 const ITEM_HEALTH_POTION: int = 105
 const ITEM_GOLDEN_APPLE: int = 106
 const ITEM_CRYSTAL_GEM: int = 107
+const ITEM_APPLE: int = 108
+const ITEM_IRON_PICKAXE: int = 109
+const ITEM_IRON_SWORD: int = 110
+const ITEM_STICK: int = 111
 
 const ITEM_INFO: Dictionary = {
 	BlockRegistry.GRASS: {"name": "Трава", "kind": "block", "desc": "Блок луговой травы", "rarity": 0},
@@ -26,6 +30,9 @@ const ITEM_INFO: Dictionary = {
 	BlockRegistry.LEAVES: {"name": "Листва", "kind": "block", "desc": "Крона дерева", "rarity": 0},
 	BlockRegistry.CRYSTAL: {"name": "Кристалл", "kind": "block", "desc": "Светящийся магический блок", "rarity": 2},
 	BlockRegistry.LANTERN: {"name": "Фонарь", "kind": "block", "desc": "Тёплый источник света", "rarity": 2},
+	BlockRegistry.PEBBLES: {"name": "Камушки", "kind": "block", "desc": "Мелкие квадратные камушки с земли", "rarity": 0},
+	BlockRegistry.BUSH: {"name": "Кустарник", "kind": "block", "desc": "Кустарник из палок и листвы", "rarity": 0},
+	ITEM_STICK: {"name": "Палка", "kind": "material", "desc": "Добывается из кустарника\nНужна для крафта", "rarity": 0},
 	ITEM_CRYSTAL_SWORD: {
 		"name": "Кристальный меч",
 		"kind": "weapon",
@@ -70,9 +77,24 @@ const ITEM_INFO: Dictionary = {
 		"name": "Золотое яблоко",
 		"kind": "consumable",
 		"heal": 65.0,
+		"food": 60.0,
 		"desc": "Восстанавливает +65 HP\nПрилив королевских сил",
 		"icon": "res://assets/textures/ui/items/golden_apple.png",
 		"rarity": 3,
+	},
+	BlockRegistry.COAL_ORE: {"name": "Угольная руда", "kind": "block", "desc": "Для фонарей", "rarity": 0},
+	BlockRegistry.IRON_ORE: {"name": "Железная руда", "kind": "block", "desc": "Для инструментов", "rarity": 1},
+	BlockRegistry.GOLD_ORE: {"name": "Золотая руда", "kind": "block", "desc": "Для золотых яблок", "rarity": 2},
+	ITEM_IRON_PICKAXE: {"name": "Железная кирка", "kind": "tool", "mine_mult": 1.7, "desc": "Скорость копки: ×1.7", "icon": "res://assets/textures/ui/items/crystal_pickaxe.png", "rarity": 1},
+	ITEM_IRON_SWORD: {"name": "Железный меч", "kind": "weapon", "damage": 11.0, "desc": "Урон: +11", "icon": "res://assets/textures/ui/items/stone_sword.png", "rarity": 1},
+	ITEM_APPLE: {
+		"name": "Яблоко",
+		"kind": "consumable",
+		"heal": 8.0,
+		"food": 25.0,
+		"desc": "Еда: +25, здоровье: +8",
+		"icon": "res://assets/textures/ui/items/golden_apple.png",
+		"rarity": 0,
 	},
 	ITEM_CRYSTAL_GEM: {
 		"name": "Кристальный самоцвет",
@@ -85,11 +107,18 @@ const ITEM_INFO: Dictionary = {
 
 # Рецепты крафта: inputs -> {id: count}, output -> {id, count}
 const RECIPES: Array = [
+	{"in": {BlockRegistry.COAL_ORE: 1, BlockRegistry.WOOD: 1}, "out_id": BlockRegistry.LANTERN, "out_cnt": 4, "label": "4× Фонарь из угля и дерева"},
+	{"in": {BlockRegistry.IRON_ORE: 3, BlockRegistry.PLANKS: 2}, "out_id": ITEM_IRON_PICKAXE, "out_cnt": 1, "label": "Железная кирка"},
+	{"in": {BlockRegistry.IRON_ORE: 2, BlockRegistry.PLANKS: 1}, "out_id": ITEM_IRON_SWORD, "out_cnt": 1, "label": "Железный меч"},
+	{"in": {BlockRegistry.GOLD_ORE: 4, ITEM_APPLE: 1}, "out_id": ITEM_GOLDEN_APPLE, "out_cnt": 1, "label": "Золотое яблоко"},
 	{"in": {BlockRegistry.WOOD: 1}, "out_id": BlockRegistry.PLANKS, "out_cnt": 4, "label": "4× Доски из 1× Дерева"},
 	{"in": {BlockRegistry.STONE: 2}, "out_id": BlockRegistry.BRICK, "out_cnt": 2, "label": "2× Кирпич из 2× Камня"},
 	{"in": {BlockRegistry.CRYSTAL: 1, BlockRegistry.WOOD: 1}, "out_id": BlockRegistry.LANTERN, "out_cnt": 2, "label": "2× Фонарь из Кристалла и Дерева"},
 	{"in": {ITEM_CRYSTAL_GEM: 2, BlockRegistry.PLANKS: 1}, "out_id": ITEM_CRYSTAL_SWORD, "out_cnt": 1, "label": "Кристальный меч"},
 	{"in": {ITEM_CRYSTAL_GEM: 2, BlockRegistry.WOOD: 1}, "out_id": ITEM_CRYSTAL_PICKAXE, "out_cnt": 1, "label": "Кристальная кирка"},
+	{"in": {BlockRegistry.PEBBLES: 3}, "out_id": BlockRegistry.STONE, "out_cnt": 1, "label": "1× Камень из 3× Камушков"},
+	{"in": {ITEM_STICK: 2, BlockRegistry.COAL_ORE: 1}, "out_id": BlockRegistry.LANTERN, "out_cnt": 4, "label": "4× Фонарь из палок и угля"},
+	{"in": {BlockRegistry.STONE: 2, ITEM_STICK: 2}, "out_id": ITEM_STONE_SWORD, "out_cnt": 1, "label": "Каменный меч из камня и палок"},
 	{"in": {BlockRegistry.STONE: 2, BlockRegistry.PLANKS: 1}, "out_id": ITEM_STONE_SWORD, "out_cnt": 1, "label": "Каменный меч"},
 	{"in": {ITEM_CRYSTAL_GEM: 1, BlockRegistry.LEAVES: 2}, "out_id": ITEM_HEALTH_POTION, "out_cnt": 1, "label": "Зелье здоровья"},
 ]

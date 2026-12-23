@@ -13,8 +13,8 @@ const CHASE_RANGE: float = 22.0
 const ATTACK_RANGE: float = 2.15
 const ATTACK_DAMAGE: float = 12.0
 const ATTACK_COOLDOWN: float = 1.15
-const RUN_SPEED: float = 3.6
-const WALK_SPEED: float = 1.65
+const RUN_SPEED: float = 3.8
+const WALK_SPEED: float = 1.4
 const JUMP_VELOCITY: float = 7.2
 
 var world_ref: World
@@ -25,6 +25,8 @@ var _visual_root: Node3D
 var _meshes: Array[MeshInstance3D] = []
 var _fire_particles: CPUParticles3D
 var _attack_cd: float = 0.0
+var _windup: float = 0.0
+var _stun: float = 0.0
 var _jump_cd: float = 0.0
 var _burn_tick: float = 0.0
 var _idle_sfx_timer: float = 4.5
@@ -185,7 +187,7 @@ func _ai_tick(delta: float) -> void:
 			if dist_3d <= ATTACK_RANGE and _attack_cd <= 0.0:
 				_attack_cd = ATTACK_COOLDOWN
 				_attack_anim_timer = 0.45
-				player_ref.apply_damage(ATTACK_DAMAGE, desired_dir)
+				_windup = 0.35
 		else:
 			_wander_tick(delta)
 			desired_dir = _target_dir
@@ -195,7 +197,16 @@ func _ai_tick(delta: float) -> void:
 		desired_dir = _target_dir
 		spd = WALK_SPEED
 
+	# Замах: от удара можно отскочить
+	if _windup > 0.0:
+		_windup -= delta
+		if _windup <= 0.0 and player_ref and global_position.distance_to(player_ref.global_position) <= ATTACK_RANGE:
+			player_ref.apply_damage(ATTACK_DAMAGE, desired_dir)
+	if _stun > 0.0:
+		_stun -= delta
 	var desired_vel: Vector3 = desired_dir * spd
+	if _stun > 0.0:
+		desired_vel = Vector3(velocity.x, 0.0, velocity.z)
 	velocity.x = move_toward(velocity.x, desired_vel.x, delta * 14.0)
 	velocity.z = move_toward(velocity.z, desired_vel.z, delta * 14.0)
 
@@ -271,9 +282,9 @@ func _update_visuals(_delta: float) -> void:
 	elif not is_on_floor():
 		_play_anim("fall", 1.0)
 	elif hspd > 2.2:
-		_play_anim("run", 1.15)
+		_play_anim("run", clampf(hspd / 3.2, 0.8, 1.4))
 	elif hspd > 0.25:
-		_play_anim("walk", 1.0)
+		_play_anim("walk", clampf(hspd / 1.4, 0.6, 1.5))
 	else:
 		_play_anim("walk", 0.15)
 
@@ -303,6 +314,8 @@ func _play_anim(anim_name: String, speed_scale: float) -> void:
 
 func take_hit(amount: float, knock_dir: Vector3) -> void:
 	_hit_flash = 1.0
+	_stun = 0.25
+	_windup = 0.0
 	velocity.x = knock_dir.x * 5.2
 	velocity.z = knock_dir.z * 5.2
 	velocity.y = maxf(velocity.y, 3.2)

@@ -4,7 +4,11 @@ extends CharacterBody3D
 ## Игрок от первого лица: плавное движение, автопрыжок на 1 блок,
 ## звуки шагов/приземления/ударов, здоровье, атака Goremor и DDA-рейкаст.
 
-const MOVE_SPEED: float = 6.2
+const MOVE_SPEED: float = 4.6
+
+signal died
+var speed_mult: float = 1.0
+var survival
 const ACCEL: float = 22.0
 const JUMP_VELOCITY: float = 7.4
 const MAX_REACH: float = 5.8
@@ -146,7 +150,8 @@ func apply_damage(amount: float, knock_dir: Vector3) -> void:
 	_regen_delay = 5.0
 	velocity.x += knock_dir.x * 5.0
 	velocity.z += knock_dir.z * 5.0
-	velocity.y = maxf(velocity.y, 2.8)
+	if knock_dir != Vector3.ZERO:
+		velocity.y = maxf(velocity.y, 2.8)
 	if hud_ref:
 		hud_ref.set_health(health, MAX_HEALTH)
 		hud_ref.flash_damage()
@@ -157,8 +162,10 @@ func apply_damage(amount: float, knock_dir: Vector3) -> void:
 		health = MAX_HEALTH
 		global_position = spawn_point
 		velocity = Vector3.ZERO
+		died.emit()
 		if hud_ref:
 			hud_ref.set_health(health, MAX_HEALTH)
+			hud_ref.show_toast("Вы погибли")
 
 
 func on_place_requested() -> void:
@@ -173,6 +180,10 @@ func on_place_requested() -> void:
 		return
 	var cur: int = world_ref.get_block(_place_block.x, _place_block.y, _place_block.z)
 	if cur == BlockRegistry.AIR or cur == BlockRegistry.WATER:
+		if inventory_ref and not inventory_ref.remove_item(selected_block, 1):
+			if hud_ref:
+				hud_ref.show_toast("Блоки закончились")
+			return
 		world_ref.place_block_animated(_place_block, selected_block)
 		if inventory_ref:
 			inventory_ref.blocks_placed += 1
@@ -231,9 +242,19 @@ func on_break_state_changed(is_breaking: bool, progress: float) -> void:
 		if BlockRegistry.is_solid(broken_id):
 			world_ref.break_block_with_particles(_target_block, broken_id)
 			if inventory_ref:
-				inventory_ref.add_item(broken_id, 1)
+				if broken_id == BlockRegistry.BUSH:
+					var sticks: int = 1 + (randi() % 2)
+					inventory_ref.add_item(Inventory.ITEM_STICK, sticks)
+					if hud_ref:
+						hud_ref.show_toast("Собрано палок: %d" % sticks)
+				else:
+					inventory_ref.add_item(broken_id, 1)
 				inventory_ref.blocks_broken += 1
 				inventory_ref.add_xp(2)
+				if broken_id == BlockRegistry.LEAVES and randf() < 0.18:
+					inventory_ref.add_item(Inventory.ITEM_APPLE, 1)
+					if hud_ref:
+						hud_ref.show_toast("Найдено яблоко")
 				if broken_id == BlockRegistry.CRYSTAL:
 					inventory_ref.add_item(Inventory.ITEM_CRYSTAL_GEM, 1)
 			if sound_ref:
@@ -248,7 +269,7 @@ func _physics_process(delta: float) -> void:
 	# Медленное восстановление здоровья в покое
 	if _regen_delay > 0.0:
 		_regen_delay -= delta
-	elif health < MAX_HEALTH:
+	elif health < MAX_HEALTH and survival != null and survival.hunger > 55.0:
 		health = minf(MAX_HEALTH, health + delta * 3.5)
 		if hud_ref:
 			hud_ref.set_health(health, MAX_HEALTH)
@@ -294,7 +315,7 @@ func _physics_process(delta: float) -> void:
 	if hud_ref:
 		hud_ref.set_underwater(head_in_water)
 
-	var cur_speed: float = MOVE_SPEED * (0.62 if in_water else 1.0)
+	var cur_speed: float = MOVE_SPEED * (0.62 if in_water else speed_mult)
 	var target_vel: Vector3 = move_dir * cur_speed
 	velocity.x = move_toward(velocity.x, target_vel.x, ACCEL * delta)
 	velocity.z = move_toward(velocity.z, target_vel.z, ACCEL * delta)
@@ -394,7 +415,7 @@ func _update_voxel_target() -> void:
 		_select_box.visible = true
 		if touch_controls:
 			var bid: int = world_ref.get_block(_target_block.x, _target_block.y, _target_block.z)
-			touch_controls.set_current_break_duration(BlockRegistry.get_break_time(bid))
+			touch_controls.set_current_break_duration(BlockRegistry.get_break_time(bid) / Inventory.get_item_mine_mult(inventory_ref.equipped_item_id))
 	else:
 		_has_target = false
 		_select_box.visible = false

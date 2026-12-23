@@ -14,7 +14,8 @@ static func save_world(
 	player_yaw: float,
 	player_pitch: float,
 	player_hp: float,
-	modified_blocks: Dictionary
+	modified_blocks: Dictionary,
+	extra: Dictionary = {}
 ) -> bool:
 	var f: FileAccess = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f == null:
@@ -35,6 +36,7 @@ static func save_world(
 		"hp": player_hp,
 		"blocks": blocks_arr,
 	}
+	payload.merge(extra)
 	f.store_string(JSON.stringify(payload))
 	f.close()
 	return true

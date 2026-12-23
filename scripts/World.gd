@@ -46,6 +46,7 @@ var _modified_blocks: Dictionary = {} # Vector3i -> int
 var _chunk_overrides: Dictionary = {} # Vector2i -> Array of [lx, y, lz, bid]
 var _autosave_timer: float = 30.0
 var _fireflies: CPUParticles3D
+var survival
 
 
 func _ready() -> void:
@@ -95,12 +96,30 @@ func _ready() -> void:
 			var heal: float = float(Inventory.ITEM_INFO.get(item_id, {}).get("heal", 35.0))
 			player.health = minf(Player.MAX_HEALTH, player.health + heal)
 			hud.set_health(player.health, Player.MAX_HEALTH)
+			survival.eat(float(Inventory.ITEM_INFO.get(item_id, {}).get("food", 0.0)))
 			hud.show_toast("+%d HP" % int(round(heal)))
 			sound_manager.play_save()
 	)
 	hud.ui_clicked.connect(sound_manager.play_ui_slot)
 
+	survival = preload("res://scripts/Survival.gd").new()
+	survival.world = self
+	var layer: CanvasLayer = CanvasLayer.new()
+	layer.layer = 9
+	add_child(layer)
+	layer.add_child(survival)
+	player.survival = survival
+	player.died.connect(survival.reset)
+
 	var saved: Dictionary = SaveManager.load_world()
+	if saved.has("slots"):
+		var arr: Array = saved["slots"]
+		for i in range(mini(arr.size(), Inventory.SLOT_COUNT)):
+			inventory.slots[i] = {} if arr[i].is_empty() else {"id": int(arr[i]["id"]), "count": int(arr[i]["count"])}
+		for key in ["equipped_item_id", "level", "xp", "xp_to_next", "blocks_broken", "blocks_placed", "mobs_killed"]:
+			inventory.set(key, int(saved.get(key, inventory.get(key))))
+		survival.hunger = float(saved.get("hunger", 100.0))
+		survival.goal = int(saved.get("goal", 0))
 	if not saved.is_empty():
 		world_seed = int(saved.get("seed", world_seed))
 		is_night = bool(saved.get("is_night", false))
@@ -268,12 +287,20 @@ func save_world_now(show_feedback: bool = false) -> void:
 		ang.x,
 		ang.y,
 		player.health,
-		_modified_blocks
+		_modified_blocks,
+		_extra_save()
 	)
 	if show_feedback and hud:
 		hud.show_toast("Сохранено" if ok else "Ошибка сохранения")
 	if show_feedback and ok and sound_manager:
 		sound_manager.play_save()
+
+
+func _extra_save() -> Dictionary:
+	var d: Dictionary = {"slots": inventory.slots, "hunger": survival.hunger, "goal": survival.goal}
+	for key in ["equipped_item_id", "level", "xp", "xp_to_next", "blocks_broken", "blocks_placed", "mobs_killed"]:
+		d[key] = inventory.get(key)
+	return d
 
 
 func _register_modified_block(pos: Vector3i, bid: int, update_existing: bool = true) -> void:

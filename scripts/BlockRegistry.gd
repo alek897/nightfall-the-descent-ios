@@ -16,6 +16,11 @@ const SAND: int = 8
 const PLANKS: int = 9
 const BRICK: int = 10
 const LANTERN: int = 11
+const COAL_ORE: int = 12
+const IRON_ORE: int = 13
+const GOLD_ORE: int = 14
+const PEBBLES: int = 15
+const BUSH: int = 16
 
 const HOTBAR_BLOCKS: Array[int] = [GRASS, DIRT, STONE, SAND, WOOD, PLANKS, BRICK, LEAVES, CRYSTAL, LANTERN]
 
@@ -31,6 +36,11 @@ const NAMES: Dictionary = {
 	PLANKS: "Доски",
 	BRICK: "Кирпич",
 	LANTERN: "Фонарь",
+	COAL_ORE: "Угольная руда",
+	IRON_ORE: "Железная руда",
+	GOLD_ORE: "Золотая руда",
+	PEBBLES: "Камушки",
+	BUSH: "Кустарник",
 }
 
 const BREAK_TIMES: Dictionary = {
@@ -44,6 +54,11 @@ const BREAK_TIMES: Dictionary = {
 	PLANKS: 0.52,
 	BRICK: 1.05,
 	LANTERN: 0.45,
+	COAL_ORE: 1.1,
+	IRON_ORE: 1.5,
+	GOLD_ORE: 1.8,
+	PEBBLES: 0.22,
+	BUSH: 0.28,
 }
 
 const SWATCH_COLORS: Dictionary = {
@@ -57,6 +72,11 @@ const SWATCH_COLORS: Dictionary = {
 	PLANKS: Color(0.56, 0.39, 0.24),
 	BRICK: Color(0.44, 0.42, 0.41),
 	LANTERN: Color(0.98, 0.76, 0.32),
+	COAL_ORE: Color(0.18, 0.18, 0.19),
+	IRON_ORE: Color(0.72, 0.52, 0.40),
+	GOLD_ORE: Color(0.95, 0.78, 0.25),
+	PEBBLES: Color(0.52, 0.51, 0.49),
+	BUSH: Color(0.36, 0.28, 0.16),
 }
 
 ## Реалистичный атлас 4×4 тайла по 64×64 px (256×256).
@@ -77,7 +97,8 @@ const TILE_PLANKS: int = 9
 const TILE_BRICK: int = 10
 const TILE_LANTERN: int = 11
 
-const TILE_COUNT: int = 12
+const TILE_PEBBLES: int = 15
+const TILE_COUNT: int = 16
 
 var atlas_texture: ImageTexture
 var atlas_normal: ImageTexture
@@ -153,18 +174,24 @@ static func is_solid(block_id: int) -> bool:
 
 
 static func is_opaque_for_ao(block_id: int) -> bool:
-	return block_id != AIR and block_id != WATER and block_id != LEAVES and block_id != LANTERN and block_id != CRYSTAL
+	return block_id != AIR and block_id != WATER and block_id != LEAVES and block_id != LANTERN and block_id != CRYSTAL and block_id != WOOD and block_id != PEBBLES and block_id != BUSH
 
 
 static func is_occluding_face(block_id: int, neighbor_id: int) -> bool:
-	if neighbor_id == AIR:
+	if neighbor_id == AIR or neighbor_id == PEBBLES or neighbor_id == BUSH:
+		return false
+	if block_id == PEBBLES or block_id == BUSH:
 		return false
 	if block_id == WATER:
 		return neighbor_id == WATER or is_solid(neighbor_id)
 	if neighbor_id == WATER:
 		return false
+	if neighbor_id == WOOD and block_id != WOOD:
+		return false
+	if block_id == WOOD:
+		return neighbor_id == WOOD
 	if block_id == LEAVES:
-		return neighbor_id == LEAVES or (is_solid(neighbor_id) and neighbor_id != CRYSTAL and neighbor_id != LANTERN)
+		return neighbor_id == LEAVES or (is_solid(neighbor_id) and neighbor_id != CRYSTAL and neighbor_id != LANTERN and neighbor_id != WOOD)
 	if block_id == CRYSTAL:
 		return neighbor_id == CRYSTAL
 	if block_id == LANTERN:
@@ -202,6 +229,16 @@ static func get_tile_index(block_id: int, face_dir: Vector3i) -> int:
 			return TILE_BRICK
 		LANTERN:
 			return TILE_LANTERN
+		COAL_ORE:
+			return 12
+		IRON_ORE:
+			return 13
+		GOLD_ORE:
+			return 14
+		PEBBLES:
+			return TILE_PEBBLES
+		BUSH:
+			return TILE_WOOD_SIDE
 		_:
 			return TILE_STONE
 
@@ -278,12 +315,13 @@ func _build_pbr_atlases() -> Dictionary:
 				var r: float = clampf(float(sample["r"]), 0.08, 0.98)
 
 				# Деликатный микрo-рельеф по краям блока для физического стыка
-				var edge: int = mini(mini(lx, ly), mini(TILE_SIZE - 1 - lx, TILE_SIZE - 1 - ly))
-				if edge == 0:
-					col = col.darkened(0.11)
-					h *= 0.72
-				elif edge == 1:
-					col = col.lightened(0.02)
+				if col.a > 0.5 and tile_idx != TILE_LEAVES:
+					var edge: int = mini(mini(lx, ly), mini(TILE_SIZE - 1 - lx, TILE_SIZE - 1 - ly))
+					if edge == 0:
+						col = col.darkened(0.11)
+						h *= 0.72
+					elif edge == 1:
+						col = col.lightened(0.02)
 
 				heights[ly * TILE_SIZE + lx] = h
 				img_albedo.set_pixel(ox + lx, oy + ly, col)
@@ -387,13 +425,28 @@ func _sample_pbr_pixel(tile_idx: int, x: int, y: int) -> Dictionary:
 			return {"col": w, "h": h_w, "r": 0.92}
 
 		TILE_LEAVES:
-			var clump: float = _fbm(float(x), float(y), 8.0, 409)
-			var lf: Color = Color(0.15, 0.28, 0.13).lerp(Color(0.32, 0.48, 0.22), clump)
-			if micro > 0.88:
-				lf = lf.lightened(0.12)
-			elif micro < 0.14:
-				lf = lf.darkened(0.22)
-			return {"col": lf, "h": 0.35 + clump * 0.65, "r": 0.72}
+			# Пиксельно-круглая листва (сетка 16×16 макропикселей с закруглёнными углами)
+			var px: int = x / 4
+			var py: int = y / 4
+			var dpx: float = float(px) - 7.5
+			var dpy: float = float(py) - 7.5
+			var pd: float = sqrt(dpx * dpx + dpy * dpy)
+			var p_jitter: float = _hash2(px, py, 431)
+			var alpha: float = 1.0
+			if pd > 8.65 + (p_jitter - 0.5) * 0.9:
+				alpha = 0.0
+			var clump: float = _fbm(float(px) * 4.0, float(py) * 4.0, 8.0, 409)
+			var p_micro: float = _hash2(px, py, 409)
+			var lf: Color = Color(0.16, 0.30, 0.13).lerp(Color(0.34, 0.52, 0.22), clump)
+			if p_micro > 0.84:
+				lf = lf.lightened(0.14)
+			elif p_micro < 0.16:
+				lf = lf.darkened(0.20)
+			# Лёгкая объёмная подсветка круглой кроны к центру
+			var rim: float = clampf(1.0 - pd / 9.2, 0.0, 1.0)
+			lf = lf.darkened((1.0 - rim) * 0.16)
+			lf.a = alpha
+			return {"col": lf, "h": 0.38 + clump * 0.55 + rim * 0.12, "r": 0.72}
 
 		TILE_CRYSTAL:
 			var diag: float = absf(sin((float(x) * 0.7 - float(y) * 0.5) * 0.16 + n1 * 1.8))
@@ -452,6 +505,23 @@ func _sample_pbr_pixel(tile_idx: int, x: int, y: int) -> Dictionary:
 			var glow: float = clampf(1.0 - sqrt(dcx * dcx + dcy * dcy), 0.0, 1.0)
 			var lc: Color = Color(0.92, 0.52, 0.14).lerp(Color(1.0, 0.94, 0.68), glow * 0.88 + n1 * 0.12)
 			return {"col": lc, "h": 0.25, "r": 0.22}
+
+		12, 13, 14:
+			var rock: Color = Color(0.42, 0.41, 0.40).lerp(Color(0.58, 0.56, 0.54), n1)
+			if _smooth_noise(float(x), float(y), 7.0, 900 + tile_idx) > 0.64:
+				var ores: Array[Color] = [Color(0.09, 0.09, 0.10), Color(0.80, 0.55, 0.40), Color(1.0, 0.82, 0.22)]
+				return {"col": ores[tile_idx - 12].lightened(micro * 0.15), "h": 0.85, "r": 0.35}
+			return {"col": rock, "h": 0.45, "r": 0.85}
+
+		TILE_PEBBLES:
+			# Текстура мелких квадратных камушков и щебня
+			var pf: float = _fbm(float(x), float(y), 12.0, 619)
+			var pc: Color = Color(0.44, 0.43, 0.41).lerp(Color(0.68, 0.66, 0.63), pf)
+			if micro > 0.90:
+				pc = pc.lightened(0.08)
+			elif micro < 0.10:
+				pc = pc.darkened(0.10)
+			return {"col": pc, "h": 0.50 + pf * 0.32, "r": 0.82}
 
 		_:
 			return {"col": Color(1.0, 0.0, 1.0), "h": 0.5, "r": 0.5}

@@ -331,8 +331,9 @@ func _trigger_button(btn_id: String) -> void:
 			AudioManager.play_car_door_start()
 			_show_toast("АВТОМОБИЛЬ", 2.0)
 		"melee":
-			AudioManager.play_ui_back(-2.0, 0.85)
-			_show_toast("УДАР", 0.8)
+			if player != null:
+				player.melee_attack()
+			_show_toast("УДАР", 0.7)
 		"medkit":
 			if player != null and player.use_medkit():
 				_show_toast("+30 ЗДОРОВЬЕ", 1.2)
@@ -344,8 +345,11 @@ func _trigger_button(btn_id: String) -> void:
 			else:
 				_show_toast("БРОНЯ ПОЛНАЯ", 1.0)
 		"phone", "top_phone":
-			AudioManager.play_notification()
-			_show_toast("ТЕЛЕФОН: НЕТ НОВЫХ СООБЩЕНИЙ", 2.0)
+			if player != null:
+				player.toggle_phone()
+				_show_toast("ЗВОНОК..." if player.is_on_phone else "ЗВОНОК ЗАВЕРШЁН", 1.8)
+			else:
+				AudioManager.play_notification()
 		"freelook":
 			if camera_rig != null:
 				camera_rig.is_free_look = not camera_rig.is_free_look

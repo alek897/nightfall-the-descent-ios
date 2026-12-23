@@ -55,21 +55,27 @@ var wanted_stars: int = 3
 var ammo_mag: int = 30
 var ammo_mag_size: int = 30
 var ammo_reserve: int = 120
+
 var is_crouching: bool = false
 var is_aiming: bool = false
 var is_in_cover: bool = false
 var is_reloading: bool = false
+var is_on_phone: bool = false
 
 var _anim_player: AnimationPlayer = null
 var _state_machine: AnimationNodeStateMachinePlayback = null
+var _current_state: StringName = &"Locomotion"
+var _action_lock_timer: float = 0.0
+var _melee_combo_idx: int = 0
+var _melee_combo_reset: float = 0.0
+var _anim_names: Dictionary = {}
+
 var _time_since_stick_release: float = 1.0
 var _last_move_dir: Vector3 = Vector3.BACK
 var _using_fallback_idle: bool = false
-var _idle_phase: float = 0.0
 var _footstep_timer: float = 0.0
 var _was_moving: bool = false
 var _reload_timer: float = 0.0
-var _target_model_scale_y: float = 1.0
 
 func _ready() -> void:
 	collision_layer = 2
@@ -108,62 +114,124 @@ func _setup_animation_tree() -> void:
 		return
 
 	var avail: PackedStringArray = _anim_player.get_animation_list()
-	var anim_idle: String = _pick_anim(avail, ["idle", "stand"], "")
-	var anim_walk: String = _pick_anim(avail, ["walk"], "")
-	var anim_jog: String = _pick_anim(avail, ["jog", "run"], anim_walk)
-	var anim_run: String = _pick_anim(avail, ["run", "sprint"], anim_jog)
 
-	if anim_walk == "" and avail.size() > 0:
-		anim_walk = avail[0]
-	if anim_idle == "":
-		anim_idle = anim_walk
+	# Точное сопоставление всех 19 анимаций нового персонажа
+	var a_idle: String = _pick_anim(avail, ["idle", "wait", "stand"], "")
+	var a_walk: String = _pick_anim(avail, ["walk"], "")
+	var a_run: String = _pick_anim(avail, ["run", "sprint", "jog"], a_walk)
+	var a_jump: String = _pick_anim(avail, ["jump"], "")
+	var a_fall: String = _pick_anim(avail, ["fall"], a_jump)
+	var a_fire: String = _pick_anim(avail, ["fire"], "")
+	var a_shoot: String = _pick_anim(avail, ["shoot"], a_fire)
+	var a_phone: String = _pick_anim(avail, ["make_a_call_02", "make_a_call", "call", "phone"], "")
+	var a_sit: String = _pick_anim(avail, ["sit", "crouch"], a_idle)
+	var a_box1: String = _pick_anim(avail, ["box_01"], "")
+	var a_box2: String = _pick_anim(avail, ["box_02"], a_box1)
+	var a_box3: String = _pick_anim(avail, ["box_03"], a_box1)
+	var a_hit1: String = _pick_anim(avail, ["hit_to_stomach"], "")
+	var a_hit2: String = _pick_anim(avail, ["hit_to_head"], a_hit1)
+	var a_defeat: String = _pick_anim(avail, ["defeat_03", "defeat"], "")
+
+	if a_walk == "" and avail.size() > 0:
+		a_walk = avail[0]
+	if a_idle == "":
+		a_idle = a_walk
 		_using_fallback_idle = true
-	if anim_jog == "":
-		anim_jog = anim_walk
-	if anim_run == "":
-		anim_run = anim_jog
+	if a_run == "":
+		a_run = a_walk
 
-	for a_name in [anim_idle, anim_walk, anim_jog, anim_run]:
-		if a_name != "" and _anim_player.has_animation(a_name):
-			var anim_res: Animation = _anim_player.get_animation(a_name)
-			if anim_res != null:
-				anim_res.loop_mode = Animation.LOOP_LINEAR
+	_anim_names = {
+		"idle": a_idle, "walk": a_walk, "run": a_run,
+		"jump": a_jump, "fall": a_fall, "fire": a_fire,
+		"shoot": a_shoot, "phone": a_phone, "sit": a_sit,
+		"box_01": a_box1, "box_02": a_box2, "box_03": a_box3,
+		"hit_1": a_hit1, "hit_2": a_hit2, "defeat": a_defeat
+	}
 
-	var blend_space: AnimationNodeBlendSpace1D = AnimationNodeBlendSpace1D.new()
+	# Зацикливаем только непрерывные анимации
+	for loop_name in [a_idle, a_walk, a_run, a_fall, a_shoot, a_sit, a_phone]:
+		if loop_name != "" and _anim_player.has_animation(loop_name):
+			var ar: Animation = _anim_player.get_animation(loop_name)
+			if ar != null:
+				ar.loop_mode = Animation.LOOP_LINEAR
+
+	# Одноразовые анимации без цикла
+	for once_name in [a_jump, a_fire, a_box1, a_box2, a_box3, a_hit1, a_hit2, a_defeat]:
+		if once_name != "" and _anim_player.has_animation(once_name):
+			var ao: Animation = _anim_player.get_animation(once_name)
+			if ao != null:
+				ao.loop_mode = Animation.LOOP_NONE
+
+	# 1. Дерево Locomotion (idle -> walk -> jog -> sprint)
+	var blend_space := AnimationNodeBlendSpace1D.new()
 	blend_space.min_space = 0.0
 	blend_space.max_space = sprint_speed
 	blend_space.snap = 0.1
 
-	var node_idle: AnimationNodeAnimation = AnimationNodeAnimation.new()
-	node_idle.animation = anim_idle
-	blend_space.add_blend_point(node_idle, 0.0)
+	var n_idle := AnimationNodeAnimation.new()
+	n_idle.animation = a_idle
+	blend_space.add_blend_point(n_idle, 0.0)
 
-	var node_walk: AnimationNodeAnimation = AnimationNodeAnimation.new()
-	node_walk.animation = anim_walk
-	blend_space.add_blend_point(node_walk, walk_speed)
+	var n_walk := AnimationNodeAnimation.new()
+	n_walk.animation = a_walk
+	blend_space.add_blend_point(n_walk, walk_speed)
 
-	var node_jog: AnimationNodeAnimation = AnimationNodeAnimation.new()
-	node_jog.animation = anim_jog
-	blend_space.add_blend_point(node_jog, jog_speed)
+	var n_jog := AnimationNodeAnimation.new()
+	n_jog.animation = a_run
+	blend_space.add_blend_point(n_jog, jog_speed)
 
-	var node_run: AnimationNodeAnimation = AnimationNodeAnimation.new()
-	node_run.animation = anim_run
-	blend_space.add_blend_point(node_run, sprint_speed)
+	var n_sprint := AnimationNodeAnimation.new()
+	n_sprint.animation = a_run
+	blend_space.add_blend_point(n_sprint, sprint_speed)
 
-	var time_scale: AnimationNodeTimeScale = AnimationNodeTimeScale.new()
-
-	var loco_tree: AnimationNodeBlendTree = AnimationNodeBlendTree.new()
+	var time_scale := AnimationNodeTimeScale.new()
+	var loco_tree := AnimationNodeBlendTree.new()
 	loco_tree.add_node(&"BlendSpace", blend_space)
 	loco_tree.add_node(&"TimeScale", time_scale)
 	loco_tree.connect_node(&"TimeScale", 0, &"BlendSpace")
 	loco_tree.connect_node(&"output", 0, &"TimeScale")
 
-	var sm: AnimationNodeStateMachine = AnimationNodeStateMachine.new()
-	sm.add_node(&"Locomotion", loco_tree, Vector2(220.0, 120.0))
+	var sm := AnimationNodeStateMachine.new()
+	sm.add_node(&"Locomotion", loco_tree, Vector2(180, 120))
 
-	var start_tr: AnimationNodeStateMachineTransition = AnimationNodeStateMachineTransition.new()
+	var start_tr := AnimationNodeStateMachineTransition.new()
 	start_tr.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO
 	sm.add_transition(&"Start", &"Locomotion", start_tr)
+
+	# 2. Добавляем остальные состояния и плавные переходы
+	var extra_states: Dictionary = {
+		&"Jump": a_jump,
+		&"Fall": a_fall,
+		&"Fire": a_fire,
+		&"Aim": a_shoot,
+		&"Phone": a_phone,
+		&"Crouch": a_sit,
+		&"Box1": a_box1,
+		&"Box2": a_box2,
+		&"Box3": a_box3,
+		&"Hit1": a_hit1,
+		&"Hit2": a_hit2,
+		&"Defeat": a_defeat,
+	}
+
+	var pos_y: float = 0.0
+	for st_name in extra_states.keys():
+		var anim_str: String = String(extra_states[st_name])
+		if anim_str == "" or not _anim_player.has_animation(anim_str):
+			continue
+		var an := AnimationNodeAnimation.new()
+		an.animation = anim_str
+		sm.add_node(st_name, an, Vector2(460, pos_y))
+		pos_y += 70.0
+
+		var tr_to := AnimationNodeStateMachineTransition.new()
+		tr_to.xfade_time = 0.14
+		sm.add_transition(&"Locomotion", st_name, tr_to)
+
+		if st_name != &"Defeat":
+			var tr_back := AnimationNodeStateMachineTransition.new()
+			tr_back.xfade_time = 0.18
+			sm.add_transition(st_name, &"Locomotion", tr_back)
 
 	anim_tree.tree_root = sm
 	anim_tree.anim_player = anim_tree.get_path_to(_anim_player)
@@ -171,6 +239,27 @@ func _setup_animation_tree() -> void:
 	_state_machine = anim_tree.get("parameters/playback") as AnimationNodeStateMachinePlayback
 	if _state_machine != null:
 		_state_machine.travel(&"Locomotion")
+		_current_state = &"Locomotion"
+
+func _travel_state(target: StringName, lock_sec: float = 0.0) -> void:
+	if _state_machine == null:
+		return
+	var sm := anim_tree.tree_root as AnimationNodeStateMachine
+	if sm == null or not sm.has_node(target):
+		return
+	if _current_state != target:
+		_state_machine.travel(target)
+		_current_state = target
+	if lock_sec > 0.0:
+		_action_lock_timer = lock_sec
+
+func _get_anim_duration(key: String, fallback: float = 0.8) -> float:
+	if _anim_player == null:
+		return fallback
+	var a_name: String = String(_anim_names.get(key, ""))
+	if a_name != "" and _anim_player.has_animation(a_name):
+		return maxf(0.2, _anim_player.get_animation(a_name).length)
+	return fallback
 
 func set_stick_input(v: Vector2) -> void:
 	stick_input = v
@@ -188,16 +277,36 @@ func cycle_gait_on_tap() -> void:
 
 func toggle_crouch() -> void:
 	is_crouching = not is_crouching
-	_target_model_scale_y = 0.72 if is_crouching else 1.0
+	is_on_phone = false
 	if camera_rig != null:
 		camera_rig.is_crouching = is_crouching
 	AudioManager.play_crouch()
+	if is_crouching:
+		_travel_state(&"Crouch", 0.0)
+	else:
+		_travel_state(&"Locomotion", 0.0)
 
 func toggle_aim() -> void:
 	is_aiming = not is_aiming
+	is_on_phone = false
+	if is_aiming and is_crouching:
+		is_crouching = false
+		if camera_rig != null:
+			camera_rig.is_crouching = false
 	if camera_rig != null:
 		camera_rig.is_aiming = is_aiming
 	AudioManager.play_ui_apply(-6.0, 1.18)
+	_travel_state(&"Aim" if is_aiming else &"Locomotion", 0.0)
+
+func toggle_phone() -> void:
+	is_on_phone = not is_on_phone
+	is_aiming = false
+	is_crouching = false
+	if camera_rig != null:
+		camera_rig.is_aiming = false
+		camera_rig.is_crouching = false
+	AudioManager.play_notification()
+	_travel_state(&"Phone" if is_on_phone else &"Locomotion", 0.0)
 
 func toggle_cover() -> void:
 	is_in_cover = not is_in_cover
@@ -208,23 +317,45 @@ func toggle_cover() -> void:
 
 func jump() -> void:
 	if is_on_floor():
-		if is_crouching:
-			is_crouching = false
-			_target_model_scale_y = 1.0
-			if camera_rig != null:
-				camera_rig.is_crouching = false
+		is_crouching = false
+		is_on_phone = false
+		if camera_rig != null:
+			camera_rig.is_crouching = false
 		velocity.y = jump_velocity
 		AudioManager.play_footstep(_detect_floor_surface(), 2)
+		_travel_state(&"Jump", minf(_get_anim_duration("jump", 0.9), 0.95))
+
+func melee_attack() -> void:
+	if _action_lock_timer > 0.12:
+		return
+	is_on_phone = false
+	is_aiming = false
+	is_crouching = false
+	if camera_rig != null:
+		camera_rig.is_aiming = false
+		camera_rig.is_crouching = false
+
+	var keys := ["box_01", "box_02", "box_03"]
+	var states := [&"Box1", &"Box2", &"Box3"]
+	var idx: int = _melee_combo_idx % 3
+	_melee_combo_idx = (idx + 1) % 3
+	_melee_combo_reset = 1.6
+
+	var dur: float = minf(_get_anim_duration(keys[idx], 0.75), 0.85)
+	_travel_state(states[idx], dur)
+	AudioManager.play_ui_back(-2.0, 0.82 + float(idx) * 0.08)
 
 func fire_weapon() -> bool:
 	if is_reloading or ammo_mag <= 0:
 		if not is_reloading and ammo_reserve > 0:
 			reload_weapon()
 		return false
+	is_on_phone = false
 	ammo_mag -= 1
 	if camera_rig != null:
 		camera_rig.add_recoil(1.0)
 	AudioManager.play_ui_back(-4.0, 0.72)
+	_travel_state(&"Fire", minf(_get_anim_duration("fire", 0.55), 0.65))
 	return true
 
 func reload_weapon() -> bool:
@@ -234,6 +365,17 @@ func reload_weapon() -> bool:
 	_reload_timer = 2.6
 	AudioManager.play_rifle_reload()
 	return true
+
+func take_damage(amount: float) -> void:
+	if armor > 0.0:
+		var absorbed := minf(armor, amount * 0.65)
+		armor -= absorbed
+		amount -= absorbed
+	hp = maxf(0.0, hp - amount)
+	if hp <= 0.0:
+		_travel_state(&"Defeat", 99.0)
+	else:
+		_travel_state(&"Hit1" if randf() < 0.5 else &"Hit2", 0.65)
 
 func use_medkit() -> bool:
 	if hp >= max_hp:
@@ -304,7 +446,21 @@ func _physics_process(delta: float) -> void:
 		global_position = spawn_position
 		velocity = Vector3.ZERO
 
-	# Таймер перезарядки
+	if _melee_combo_reset > 0.0:
+		_melee_combo_reset -= delta
+		if _melee_combo_reset <= 0.0:
+			_melee_combo_idx = 0
+
+	if _action_lock_timer > 0.0:
+		_action_lock_timer -= delta
+		if _action_lock_timer <= 0.0 and is_on_floor():
+			if is_aiming:
+				_travel_state(&"Aim", 0.0)
+			elif is_crouching:
+				_travel_state(&"Crouch", 0.0)
+			else:
+				_travel_state(&"Locomotion", 0.0)
+
 	if is_reloading:
 		_reload_timer -= delta
 		if _reload_timer <= 0.0:
@@ -314,7 +470,6 @@ func _physics_process(delta: float) -> void:
 			ammo_reserve -= take
 			is_reloading = false
 
-	# Стик + клавиатура для теста на ПК
 	var combined: Vector2 = stick_input
 	var kb: Vector2 = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 	if combined.length() < 0.01 and kb.length() > 0.01:
@@ -327,6 +482,15 @@ func _physics_process(delta: float) -> void:
 			gait_mode = GaitMode.JOG
 	else:
 		_time_since_stick_release = 0.0
+		# Если игрок начал идти — отменяем телефон / сидение
+		if is_on_phone:
+			is_on_phone = false
+			_travel_state(&"Locomotion", 0.0)
+		elif is_crouching and _current_state == &"Crouch":
+			is_crouching = false
+			if camera_rig != null:
+				camera_rig.is_crouching = false
+			_travel_state(&"Locomotion", 0.0)
 
 	var max_spd: float = jog_speed
 	if is_crouching:
@@ -371,19 +535,23 @@ func _physics_process(delta: float) -> void:
 
 	if not is_on_floor():
 		velocity.y -= gravity * delta
+		if velocity.y < -1.8 and _action_lock_timer <= 0.0:
+			_travel_state(&"Fall", 0.0)
 	elif velocity.y < 0.0:
 		velocity.y = -0.1
+		if _current_state == &"Fall":
+			_travel_state(&"Locomotion", 0.0)
 
 	move_and_slide()
 
 	var actual_h_speed: float = Vector2(velocity.x, velocity.z).length()
-	_update_animation_tree(delta, actual_h_speed)
+	_update_animation_tree(actual_h_speed)
 	_update_footsteps(delta, actual_h_speed)
 
 	if camera_rig != null:
 		camera_rig.step_camera(delta, combined, int(gait_mode), actual_h_speed, _last_move_dir)
 
-func _update_animation_tree(delta: float, h_speed: float) -> void:
+func _update_animation_tree(h_speed: float) -> void:
 	if anim_tree == null:
 		return
 	anim_tree.set("parameters/Locomotion/BlendSpace/blend_position", h_speed)
@@ -391,25 +559,23 @@ func _update_animation_tree(delta: float, h_speed: float) -> void:
 	var scale_val: float = 1.0
 	if h_speed < 0.08:
 		scale_val = 0.0 if _using_fallback_idle else 1.0
-		_idle_phase += delta
-		var breath: float = sin(_idle_phase * 2.1) * 0.008
-		model_pivot.scale.y = lerpf(model_pivot.scale.y, _target_model_scale_y + breath, 1.0 - exp(-12.0 * delta))
+	elif h_speed <= walk_speed:
+		scale_val = clampf(h_speed / maxf(walk_speed, 0.1), 0.55, 1.25)
+	elif h_speed <= jog_speed:
+		scale_val = clampf(h_speed / maxf(jog_speed, 0.1), 0.78, 1.22)
 	else:
-		model_pivot.scale.y = lerpf(model_pivot.scale.y, _target_model_scale_y, 1.0 - exp(-12.0 * delta))
-		if h_speed <= walk_speed:
-			scale_val = clampf(h_speed / maxf(walk_speed, 0.1), 0.35, 1.15)
-		elif h_speed <= jog_speed:
-			scale_val = clampf(h_speed / maxf(jog_speed, 0.1), 0.72, 1.18)
-		else:
-			scale_val = clampf(h_speed / maxf(sprint_speed, 0.1), 0.78, 1.25)
+		scale_val = clampf(h_speed / maxf(sprint_speed, 0.1), 0.90, 1.45)
 
 	anim_tree.set("parameters/Locomotion/TimeScale/scale", scale_val)
 
 func _pick_anim(avail: PackedStringArray, keywords: Array[String], fallback: String) -> String:
-	for a_name in avail:
-		var low: String = a_name.to_lower()
-		for kw in keywords:
-			if kw in low:
+	for kw in keywords:
+		var kw_low: String = kw.to_lower()
+		for a_name in avail:
+			if a_name.to_lower() == kw_low:
+				return a_name
+		for a_name in avail:
+			if kw_low in a_name.to_lower():
 				return a_name
 	return fallback
 

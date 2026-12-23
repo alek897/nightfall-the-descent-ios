@@ -52,7 +52,6 @@ func _add_furniture_trimesh_colliders(node: Node, parent_name: String) -> void:
 			"sofa" in combined_name
 			or "seat" in combined_name
 			or "coffeetable" in combined_name
-			or "fireplace" in combined_name
 		):
 			mi.create_trimesh_collision()
 			for ch in mi.get_children():

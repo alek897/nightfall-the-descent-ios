@@ -1,53 +1,52 @@
 class_name CameraRig
 extends Node3D
 
-## Настройки пресетов дистанции (1 = близко, 2 = как в GTA / второе видео, 3 = далеко)
+## Камера 3-го лица в стиле GTA 6 / второго видео (плавная, за плечом, автослежение)
 @export_group("Presets")
-@export var preset_distances: PackedFloat32Array = PackedFloat32Array([1.75, 2.25, 3.20])
-@export var preset_shoulders: PackedFloat32Array = PackedFloat32Array([0.46, 0.42, 0.28])
-@export var preset_heights: PackedFloat32Array = PackedFloat32Array([1.42, 1.48, 1.65])
-@export var preset_default_pitches_deg: PackedFloat32Array = PackedFloat32Array([-3.5, -5.5, -11.0])
+@export var preset_distances: PackedFloat32Array = PackedFloat32Array([1.85, 2.35, 3.25])
+@export var preset_shoulders: PackedFloat32Array = PackedFloat32Array([0.42, 0.38, 0.28])
+@export var preset_heights: PackedFloat32Array = PackedFloat32Array([1.42, 1.46, 1.62])
+@export var preset_default_pitches_deg: PackedFloat32Array = PackedFloat32Array([-4.0, -6.5, -11.0])
 @export_range(0, 2, 1) var default_preset_index: int = 1
 
 @export_group("Rotation & Limits")
-@export var min_pitch_deg: float = -52.0
-@export var max_pitch_deg: float = 38.0
+@export var min_pitch_deg: float = -45.0
+@export var max_pitch_deg: float = 34.0
 @export var sensitivity_x: float = 1.0
-@export var sensitivity_y: float = 1.0
+@export var sensitivity_y: float = 0.85
 @export var invert_y: bool = false
 
-@export_group("FOV & Sprint")
-@export var fov_idle_walk: float = 50.0
-@export var fov_jog: float = 53.0
-@export var fov_sprint: float = 58.0
+@export_group("FOV & Aim")
+@export var fov_idle_walk: float = 52.0
+@export var fov_jog: float = 55.0
+@export var fov_sprint: float = 60.0
 @export var fov_aim: float = 38.0
-@export var fov_transition_time: float = 0.28
-@export var sprint_extra_distance: float = 0.28
+@export var fov_transition_time: float = 0.25
+@export var sprint_extra_distance: float = 0.30
 @export var aim_distance: float = 1.42
 @export var aim_shoulder: float = 0.56
 @export var crouch_height_offset: float = -0.44
 
-@export_group("Follow & Auto-Return")
-@export var follow_k_horizontal: float = 18.0
-@export var follow_k_vertical: float = 12.0
-@export var auto_return_delay: float = 0.9
-@export var auto_return_max_stick_angle_deg: float = 130.0
-@export_range(1.0, 10.0, 0.1) var follow_speed: float = 8.0
-@export var auto_return_strength_walk: float = 0.55
-@export var auto_return_strength_jog: float = 0.95
-@export var auto_return_strength_sprint: float = 1.15
-@export var auto_return_pitch_k: float = 1.1
+@export_group("GTA6 Smooth Follow")
+@export var follow_k_horizontal: float = 16.0
+@export var follow_k_vertical: float = 11.0
+@export var auto_return_delay: float = 0.35
+@export var auto_return_max_stick_angle_deg: float = 155.0
+@export var follow_yaw_walk: float = 2.4
+@export var follow_yaw_jog: float = 4.0
+@export var follow_yaw_sprint: float = 5.2
+@export var auto_return_pitch_k: float = 2.4
 
 @export_group("Collision & Bobbing")
-@export var spring_arm_radius: float = 0.18
+@export var spring_arm_radius: float = 0.20
 @export var camera_near: float = 0.05
-@export var collision_pull_out_k: float = 5.5
+@export var collision_pull_out_k: float = 6.0
 @export var world_collision_mask: int = 1
 @export var enable_bobbing: bool = true
-@export var bob_amplitude_walk: float = 0.012
-@export var bob_amplitude_sprint: float = 0.028
+@export var bob_amplitude_walk: float = 0.010
+@export var bob_amplitude_sprint: float = 0.024
 @export var bob_freq_walk: float = 7.8
-@export var bob_freq_sprint: float = 11.8
+@export var bob_freq_sprint: float = 11.5
 
 @onready var yaw_node: Node3D = $Yaw
 @onready var pitch_node: Node3D = $Yaw/Pitch
@@ -57,7 +56,7 @@ extends Node3D
 
 var current_preset: int = 1
 var yaw_rad: float = 0.0
-var pitch_rad: float = deg_to_rad(-5.5)
+var pitch_rad: float = deg_to_rad(-6.5)
 var override_distance: float = -1.0
 var override_shoulder: float = -999.0
 var override_height: float = -1.0
@@ -69,12 +68,13 @@ var is_free_look: bool = false
 
 var _target_player: CharacterBody3D = null
 var _pending_look_delta_deg: Vector2 = Vector2.ZERO
+var _smooth_look_deg: Vector2 = Vector2.ZERO
 var _time_since_swipe: float = 10.0
-var _current_arm_length: float = 2.25
-var _current_shoulder_x: float = 0.42
+var _current_arm_length: float = 2.35
+var _current_shoulder_x: float = 0.38
 var _current_crouch_y: float = 0.0
 var _current_pivot_pos: Vector3 = Vector3.ZERO
-var _current_fov: float = 50.0
+var _current_fov: float = 52.0
 var _bob_phase: float = 0.0
 var _recoil_pitch: float = 0.0
 var _initialized: bool = false
@@ -90,7 +90,7 @@ func _ready() -> void:
 	camera.current = true
 	_current_fov = fov_idle_walk
 
-	var sphere: SphereShape3D = SphereShape3D.new()
+	var sphere := SphereShape3D.new()
 	sphere.radius = spring_arm_radius
 	spring_arm.shape = sphere
 	spring_arm.collision_mask = world_collision_mask
@@ -110,10 +110,10 @@ func setup(player_body: CharacterBody3D) -> void:
 		_initialized = true
 
 func add_recoil(amount_deg: float = 0.85) -> void:
-	_recoil_pitch = clampf(_recoil_pitch + deg_to_rad(amount_deg), 0.0, deg_to_rad(5.0))
+	_recoil_pitch = clampf(_recoil_pitch + deg_to_rad(amount_deg), 0.0, deg_to_rad(4.5))
 
 func queue_look_delta_deg(delta_deg: Vector2) -> void:
-	var sm_sens: float = clampf(SettingsManager.look_sensitivity / 60.0, 0.3, 2.2)
+	var sm_sens: float = clampf(SettingsManager.look_sensitivity / 60.0, 0.35, 2.2)
 	var dy: float = -delta_deg.y if invert_y else delta_deg.y
 	_pending_look_delta_deg += Vector2(delta_deg.x * sensitivity_x * sm_sens, dy * sensitivity_y * sm_sens)
 
@@ -160,56 +160,56 @@ func step_camera(
 	if not _initialized:
 		setup(_target_player)
 
-	# 1. Накопленный свайп камеры
-	if _pending_look_delta_deg.length_squared() > 0.000001:
-		yaw_rad -= deg_to_rad(_pending_look_delta_deg.x)
-		pitch_rad = clampf(
-			pitch_rad - deg_to_rad(_pending_look_delta_deg.y),
-			deg_to_rad(min_pitch_deg),
-			deg_to_rad(max_pitch_deg)
-		)
+	# 1. Плавный свайп камеры с лёгкой инерцией (как на iPhone в GTA)
+	if _pending_look_delta_deg.length_squared() > 0.00001:
+		_smooth_look_deg = _smooth_look_deg.lerp(_pending_look_delta_deg, 1.0 - exp(-28.0 * delta))
 		_pending_look_delta_deg = Vector2.ZERO
 		_time_since_swipe = 0.0
 	else:
+		_smooth_look_deg = _smooth_look_deg.lerp(Vector2.ZERO, 1.0 - exp(-16.0 * delta))
 		_time_since_swipe += delta
 
-	# Плавное затухание отдачи
+	if _smooth_look_deg.length_squared() > 0.00001:
+		yaw_rad -= deg_to_rad(_smooth_look_deg.x)
+		pitch_rad = clampf(
+			pitch_rad - deg_to_rad(_smooth_look_deg.y),
+			deg_to_rad(min_pitch_deg),
+			deg_to_rad(max_pitch_deg)
+		)
+
 	_recoil_pitch = lerpf(_recoil_pitch, 0.0, 1.0 - exp(-16.0 * delta))
 
-	# Плавное приседание камеры
 	var target_crouch_y: float = crouch_height_offset if is_crouching else 0.0
 	_current_crouch_y = lerpf(_current_crouch_y, target_crouch_y, 1.0 - exp(-12.0 * delta))
 
-	# 2. Плавное и отзывчивое следование за персонажем
+	# 2. Мягкое следование точки опоры за персонажем
 	var desired_pivot: Vector3 = _target_player.global_position + Vector3(0.0, _get_target_height() + _current_crouch_y, 0.0)
-	var wx: float = 1.0 - exp(-follow_k_horizontal * delta)
-	var wy: float = 1.0 - exp(-follow_k_vertical * delta)
-	_current_pivot_pos.x = lerpf(_current_pivot_pos.x, desired_pivot.x, wx)
-	_current_pivot_pos.z = lerpf(_current_pivot_pos.z, desired_pivot.z, wx)
-	_current_pivot_pos.y = lerpf(_current_pivot_pos.y, desired_pivot.y, wy)
+	_current_pivot_pos.x = lerpf(_current_pivot_pos.x, desired_pivot.x, 1.0 - exp(-follow_k_horizontal * delta))
+	_current_pivot_pos.z = lerpf(_current_pivot_pos.z, desired_pivot.z, 1.0 - exp(-follow_k_horizontal * delta))
+	_current_pivot_pos.y = lerpf(_current_pivot_pos.y, desired_pivot.y, 1.0 - exp(-follow_k_vertical * delta))
 	global_position = _current_pivot_pos
 
-	# 3. Автовозврат за спину (отключён в режиме ОСМОТРЕТЬСЯ и прицела)
-	var is_moving: bool = horizontal_speed > 0.25 and stick_input.length() > 0.14
+	# 3. Активное GTA6-автослежение камеры за спиной персонажа при движении
+	var is_moving: bool = horizontal_speed > 0.20 and stick_input.length() > 0.12
 	if not is_free_look and not is_aiming and is_moving and _time_since_swipe >= auto_return_delay:
 		var stick_norm: Vector2 = stick_input.normalized()
 		var dot_fwd: float = clampf(stick_norm.dot(Vector2(0.0, -1.0)), -1.0, 1.0)
 		var stick_angle_deg: float = rad_to_deg(acos(dot_fwd))
 		if stick_angle_deg <= auto_return_max_stick_angle_deg and move_dir_world.length_squared() > 0.01:
-			var strength: float = auto_return_strength_walk
+			var k_yaw: float = follow_yaw_walk
 			if gait_mode == 1:
-				strength = auto_return_strength_jog
+				k_yaw = follow_yaw_jog
 			elif gait_mode == 2:
-				strength = auto_return_strength_sprint
+				k_yaw = follow_yaw_sprint
 
+			# Чем сильнее отклонение вбок, тем естественнее камера заходит за спину
 			var target_yaw: float = atan2(-move_dir_world.x, -move_dir_world.z)
-			var k_yaw: float = follow_speed * 0.22 * strength
 			yaw_rad = lerp_angle(yaw_rad, target_yaw, 1.0 - exp(-k_yaw * delta))
 
 			var def_pitch_rad: float = deg_to_rad(preset_default_pitches_deg[current_preset])
 			pitch_rad = lerpf(pitch_rad, def_pitch_rad, 1.0 - exp(-auto_return_pitch_k * delta))
 
-	# 4. FOV переход
+	# 4. Плавный FOV переход
 	var target_fov: float = fov_idle_walk
 	if is_aiming:
 		target_fov = fov_aim
@@ -243,7 +243,7 @@ func step_camera(
 	else:
 		_current_arm_length = lerpf(_current_arm_length, hit_len, 1.0 - exp(-collision_pull_out_k * delta))
 
-	# 6. Покачивание камеры при движении
+	# 6. Мягкое покачивание камеры при шаге/беге
 	var bob_y: float = 0.0
 	if enable_bobbing and not is_aiming and horizontal_speed > 0.25 and _target_player.is_on_floor():
 		var is_sprint: bool = (gait_mode == 2)
@@ -262,7 +262,7 @@ func _check_shoulder_raycast(desired_x: float) -> float:
 	var origin: Vector3 = pitch_node.global_position
 	var right_dir: Vector3 = pitch_node.global_basis.x
 	var target: Vector3 = origin + right_dir * (desired_x + signf(desired_x) * spring_arm_radius)
-	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(origin, target, world_collision_mask)
+	var query := PhysicsRayQueryParameters3D.create(origin, target, world_collision_mask)
 	if _target_player != null:
 		query.exclude = [_target_player.get_rid()]
 	var hit: Dictionary = space_state.intersect_ray(query)

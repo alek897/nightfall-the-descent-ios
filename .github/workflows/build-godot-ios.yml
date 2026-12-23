@@ -26,7 +26,6 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Godot 4.3 macOS universal
           curl -sSL -o godot.zip \
             "https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE}/Godot_v${GODOT_RELEASE}_macos.universal.zip"
           unzip -q godot.zip
@@ -34,7 +33,6 @@ jobs:
           sudo ln -sf /Applications/Godot.app/Contents/MacOS/Godot /usr/local/bin/godot
           rm -f godot.zip
 
-          # Export Templates (ios.zip + version.txt)
           TARGET_DIR="$HOME/Library/Application Support/Godot/export_templates/${GODOT_TEMPLATE_DIR}"
           mkdir -p "$TARGET_DIR"
 
@@ -56,13 +54,6 @@ jobs:
       - name: Export iOS Xcode project
         run: |
           set -euo pipefail
-          echo "=== TEMPLATES ==="
-          ls -lh "$HOME/Library/Application Support/Godot/export_templates/${GODOT_TEMPLATE_DIR}/" | grep -E "ios|version" || true
-          echo "=== EXPORT PRESETS ==="
-          cat export_presets.cfg
-          echo "=== ICON CHECK ==="
-          ls -lh assets/textures/app_icon.png || true
-          echo "=== EXPORT ==="
           godot --headless --verbose --path . --export-release "$EXPORT_PRESET" "$EXPORT_PATH"
 
       - name: Build unsigned IPA with xcodebuild

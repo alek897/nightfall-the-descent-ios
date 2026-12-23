@@ -167,49 +167,78 @@ var _cloud_root: Node3D
 var _cloud_mat: StandardMaterial3D
 
 func _setup_atmosphere() -> void:
+	var is_forward_plus: bool = RenderingServer.get_current_rendering_method() == "forward_plus"
+
 	_sun = DirectionalLight3D.new()
-	_sun.rotation_degrees = Vector3(-34.0, -42.0, 0.0)
-	_sun.light_color = Color(1.0, 0.90, 0.74)
-	_sun.light_energy = 2.05
+	_sun.rotation_degrees = Vector3(-28.0, -42.0, 0.0)
+	_sun.light_color = Color("#f2d5a3")
+	_sun.light_energy = 1.85
 	_sun.shadow_enabled = true
+	_sun.shadow_bias = 0.02
 	_sun.shadow_blur = 1.35
-	_sun.shadow_opacity = 0.84
+	_sun.shadow_opacity = 0.88
+	_sun.light_angular_distance = 0.5
+	_sun.light_volumetric_fog_energy = 2.0
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	_sun.directional_shadow_blend_splits = false
-	_sun.directional_shadow_max_distance = 44.0
+	_sun.directional_shadow_max_distance = 52.0 if is_forward_plus else 40.0
 	add_child(_sun)
 
 	_env = Environment.new()
 	_sky_mat = ProceduralSkyMaterial.new()
-	_sky_mat.sun_angle_max = 16.0
-	_sky_mat.sun_curve = 0.06
-	_sky_mat.sky_curve = 0.12
-	_sky_mat.ground_curve = 0.04
+	_sky_mat.sun_angle_max = 18.0
+	_sky_mat.sun_curve = 0.05
+	_sky_mat.sky_curve = 0.14
+	_sky_mat.ground_curve = 0.05
 
 	var sky: Sky = Sky.new()
 	sky.sky_material = _sky_mat
 	_env.background_mode = Environment.BG_SKY
 	_env.sky = sky
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+
+	# ACES Tonemap + мрачная цветокоррекция (Minecraft × S.T.A.L.K.E.R. × Dark Souls)
 	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	_env.tonemap_exposure = 0.98
+	_env.tonemap_exposure = 1.05
+	_env.tonemap_white = 1.2
 
 	_env.adjustment_enabled = true
 	_env.adjustment_contrast = 1.12
-	_env.adjustment_saturation = 1.03
+	_env.adjustment_saturation = 0.90
 
+	# Кинематографичный Glow и ореол вокруг факелов/кристаллов
 	_env.glow_enabled = true
-	_env.glow_intensity = 0.36
-	_env.glow_strength = 0.48
-	_env.glow_bloom = 0.04
-	_env.glow_hdr_threshold = 1.18
+	_env.glow_intensity = 0.40
+	_env.glow_strength = 0.55
+	_env.glow_bloom = 0.10
+	_env.glow_hdr_threshold = 1.12
 
-	# Атмосферная золотистая дымка с рассеянием солнечного света
+	# Базовая атмосферная дымка (работает на Forward+ и Mobile)
 	_env.fog_enabled = true
-	_env.fog_density = 0.0068
-	_env.fog_sun_scatter = 0.42
-	_env.fog_aerial_perspective = 0.55
+	_env.fog_density = 0.011
+	_env.fog_sun_scatter = 0.48
+	_env.fog_aerial_perspective = 0.62
 	_env.fog_sky_affect = 0.0
+
+	# Эффекты только для Forward+ (на iOS Mobile безопасно отключаются)
+	if is_forward_plus:
+		_env.sdfgi_enabled = true
+		_env.sdfgi_use_occlusion = true
+		_env.sdfgi_bounce_feedback = 0.60
+
+		_env.ssao_enabled = true
+		_env.ssao_radius = 1.5
+		_env.ssao_intensity = 2.6
+
+		_env.ssil_enabled = true
+
+		_env.volumetric_fog_enabled = true
+		_env.volumetric_fog_density = 0.025
+		_env.volumetric_fog_albedo = Color("#2a2e35")
+		_env.volumetric_fog_emission = Color("#0c0e12")
+		_env.volumetric_fog_emission_energy = 0.08
+		_env.volumetric_fog_temporal_reprojection_enabled = true
+		_env.volumetric_fog_temporal_reprojection_amount = 0.95
 
 	_world_env = WorldEnvironment.new()
 	_world_env.environment = _env
@@ -354,15 +383,15 @@ func _apply_time_of_day() -> void:
 		if _fireflies:
 			_fireflies.emitting = true
 	else:
-		_sun.rotation_degrees = Vector3(-34.0, -42.0, 0.0)
-		_sun.light_color = Color(1.0, 0.90, 0.74)
-		_sun.light_energy = 2.05
-		_sky_mat.sky_top_color = Color(0.18, 0.38, 0.68)
-		_sky_mat.sky_horizon_color = Color(0.84, 0.78, 0.68)
-		_sky_mat.ground_horizon_color = Color(0.66, 0.64, 0.58)
-		_sky_mat.ground_bottom_color = Color(0.22, 0.25, 0.22)
-		_env.ambient_light_energy = 0.42
-		_env.fog_light_color = Color(0.82, 0.78, 0.70)
+		_sun.rotation_degrees = Vector3(-28.0, -42.0, 0.0)
+		_sun.light_color = Color("#f2d5a3")
+		_sun.light_energy = 1.85
+		_sky_mat.sky_top_color = Color(0.14, 0.22, 0.34)
+		_sky_mat.sky_horizon_color = Color(0.56, 0.52, 0.46)
+		_sky_mat.ground_horizon_color = Color(0.36, 0.36, 0.34)
+		_sky_mat.ground_bottom_color = Color(0.14, 0.16, 0.15)
+		_env.ambient_light_energy = 0.38
+		_env.fog_light_color = Color("#2a2e35").lerp(Color(0.64, 0.58, 0.48), 0.45)
 		if _cloud_mat:
 			_cloud_mat.albedo_color = Color(1.0, 0.99, 0.97, 0.88)
 		if _fireflies:

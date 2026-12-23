@@ -121,11 +121,11 @@ func _init() -> void:
 	solid_material.albedo_texture = atlas_texture
 	solid_material.normal_enabled = true
 	solid_material.normal_texture = atlas_normal
-	solid_material.normal_scale = 0.55
+	solid_material.normal_scale = 0.78
 	solid_material.roughness = 1.0
 	solid_material.roughness_texture = atlas_roughness
 	solid_material.vertex_color_use_as_albedo = true
-	solid_material.metallic = 0.04
+	solid_material.metallic = 0.08
 	solid_material.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
 	solid_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
 
@@ -401,7 +401,7 @@ func _sample_pbr_pixel(tile_idx: int, x: int, y: int) -> Dictionary:
 				h_s = 0.34
 			elif micro > 0.92:
 				s = s.lightened(0.06)
-			return {"col": s, "h": h_s, "r": r_s}
+			return {"col": s, "h": h_s, "r": clampf(r_s - 0.22, 0.40, 0.60)}
 
 		TILE_WOOD_TOP:
 			var dx: float = float(x) - 31.5
@@ -422,7 +422,7 @@ func _sample_pbr_pixel(tile_idx: int, x: int, y: int) -> Dictionary:
 			if bark < 0.28:
 				w = w.darkened(0.26)
 				h_w *= 0.4
-			return {"col": w, "h": h_w, "r": 0.92}
+			return {"col": w, "h": h_w, "r": 0.80}
 
 		TILE_LEAVES:
 			# Пиксельно-круглая листва (сетка 16×16 макропикселей с закруглёнными углами)
@@ -477,7 +477,7 @@ func _sample_pbr_pixel(tile_idx: int, x: int, y: int) -> Dictionary:
 				h_p = 0.08
 			elif (y % 16) == 1:
 				pl = pl.lightened(0.08)
-			return {"col": pl, "h": h_p, "r": 0.74}
+			return {"col": pl, "h": h_p, "r": 0.78}
 
 		TILE_BRICK:
 			# Тёсаный замковый камень с глубоким раствором
@@ -492,7 +492,7 @@ func _sample_pbr_pixel(tile_idx: int, x: int, y: int) -> Dictionary:
 				br = br.lightened(0.07)
 			elif micro < 0.12:
 				br = br.darkened(0.14)
-			return {"col": br, "h": 0.62 + n2 * 0.30, "r": 0.82}
+			return {"col": br, "h": 0.62 + n2 * 0.30, "r": 0.56}
 
 		TILE_LANTERN:
 			var border: int = mini(mini(x, y), mini(TILE_SIZE - 1 - x, TILE_SIZE - 1 - y))
@@ -521,7 +521,7 @@ func _sample_pbr_pixel(tile_idx: int, x: int, y: int) -> Dictionary:
 				pc = pc.lightened(0.08)
 			elif micro < 0.10:
 				pc = pc.darkened(0.10)
-			return {"col": pc, "h": 0.50 + pf * 0.32, "r": 0.82}
+			return {"col": pc, "h": 0.50 + pf * 0.32, "r": 0.52}
 
 		_:
 			return {"col": Color(1.0, 0.0, 1.0), "h": 0.5, "r": 0.5}

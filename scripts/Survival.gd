@@ -122,19 +122,10 @@ func _physics_process(delta: float) -> void:
 	_lamp.light_energy = 1.4 * _dark
 	_lamp.global_position = p.global_position + Vector3(0, 1.8, 0)
 	_rain.visible = _dark < 0.5
-	queue_redraw()
-
-func _draw() -> void:
-	var font: Font = ThemeDB.fallback_font
-	var x: float = size.x - 190.0
-	_bar(font, Vector2(x, 58), "Еда", hunger, Color(0.93, 0.62, 0.22))
-	if air < 100.0:
-		_bar(font, Vector2(x, 76), "Воздух", air, Color(0.35, 0.75, 1.0))
-	if goal < GOALS.size():
-		var have: int = mini(int(world.inventory.get(GOALS[goal][1])), int(GOALS[goal][2]))
-		draw_string(font, Vector2(64, 72), "%s: %d/%d" % [GOALS[goal][0], have, GOALS[goal][2]], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 0.96, 0.85))
-
-func _bar(font: Font, at: Vector2, title: String, value: float, color: Color) -> void:
-	draw_string(font, at + Vector2(0, 10), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
-	draw_rect(Rect2(at + Vector2(48, 1), Vector2(100, 10)), Color(0, 0, 0, 0.5))
-	draw_rect(Rect2(at + Vector2(48, 1), Vector2(value, 10)), color)
+	if world.hud != null:
+		var yaw: float = p.get_look_angles().x
+		var has_q: bool = goal < GOALS.size()
+		var q_txt: String = str(GOALS[goal][0]) if has_q else ""
+		var q_need: int = int(GOALS[goal][2]) if has_q else 0
+		var q_have: int = mini(int(world.inventory.get(GOALS[goal][1])), q_need) if has_q else 0
+		world.hud.update_survival_hud(hunger, air, yaw, _rain.emitting, p._head_in_water, q_txt, q_have, q_need, has_q)

@@ -167,7 +167,7 @@ var _cloud_root: Node3D
 var _cloud_mat: StandardMaterial3D
 
 func _setup_atmosphere() -> void:
-	var is_forward_plus: bool = RenderingServer.get_current_rendering_method() == "forward_plus"
+	var is_forward_plus: bool = (not OS.has_feature("mobile")) and str(ProjectSettings.get_setting_with_override("rendering/renderer/rendering_method")) == "forward_plus"
 
 	_sun = DirectionalLight3D.new()
 	_sun.rotation_degrees = Vector3(-28.0, -42.0, 0.0)

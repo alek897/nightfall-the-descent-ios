@@ -37,6 +37,8 @@ var _sens_btn: Button
 var _time_btn: Button
 var _save_btn: Button
 var _inv_btn: Button
+var _settings_btn: Button
+var _settings_menu: SettingsMenu
 var _inv_ui: InventoryUI
 var _inventory_ref: Inventory
 
@@ -213,6 +215,8 @@ func get_top_controls_rect() -> Rect2:
 	r = r.merge(_time_btn.get_global_rect())
 	r = r.merge(_save_btn.get_global_rect())
 	r = r.merge(_inv_btn.get_global_rect())
+	if _settings_btn:
+		r = r.merge(_settings_btn.get_global_rect())
 	return r.grow(8.0)
 
 
@@ -366,6 +370,10 @@ func _build_ui() -> void:
 	_inv_btn.pressed.connect(_on_inv_pressed)
 	top_bar.add_child(_inv_btn)
 
+	_settings_btn = _make_pill_button("НАСТР")
+	_settings_btn.pressed.connect(_on_settings_pressed)
+	top_bar.add_child(_settings_btn)
+
 	_inv_ui = InventoryUI.new()
 	_inv_ui.closed.connect(func(): emit_signal("inventory_toggled", false))
 	_inv_ui.ui_clicked.connect(func(): emit_signal("ui_clicked"))
@@ -376,6 +384,12 @@ func _build_ui() -> void:
 	)
 	_inv_ui.item_used.connect(func(item_id: int): emit_signal("item_used", item_id))
 	add_child(_inv_ui)
+
+	_settings_menu = SettingsMenu.new()
+	_settings_menu.ui_clicked.connect(func(): emit_signal("ui_clicked"))
+	_settings_menu.closed.connect(func(): emit_signal("inventory_toggled", false))
+	_settings_menu.applied.connect(_on_settings_applied)
+	add_child(_settings_menu)
 
 	# --- 4. ПРАВАЯ ПЕРГАМЕНТНАЯ ПАНЕЛЬ КВЕСТА (без мини-карты) ---
 	_quest_panel = Control.new()
@@ -720,7 +734,34 @@ func bind_inventory(inv: Inventory) -> void:
 
 
 func is_inventory_open() -> bool:
-	return _inv_ui != null and _inv_ui.visible
+	return (_inv_ui != null and _inv_ui.visible) or (_settings_menu != null and _settings_menu.visible)
+
+
+func _on_settings_pressed() -> void:
+	Input.vibrate_handheld(14)
+	emit_signal("ui_clicked")
+	if _settings_menu.visible:
+		_settings_menu.close_menu()
+	else:
+		_settings_menu.open_menu()
+		emit_signal("inventory_toggled", true)
+
+
+func _on_settings_applied(cfg: Dictionary) -> void:
+	var rd: int = int(cfg.get("render_distance", 2))
+	_rd_idx = maxi(0, RENDER_DIST_OPTIONS.find(rd))
+	_rd_btn.text = "ДАЛЬ: %d" % rd
+	emit_signal("render_distance_changed", rd)
+
+	var sens: float = float(cfg.get("sensitivity", 1.0))
+	_sens_idx = maxi(0, SENS_OPTIONS.find(sens))
+	_sens_btn.text = "ЧУВ: %.1f" % sens
+	emit_signal("sensitivity_changed", sens)
+
+	var want_night: bool = bool(cfg.get("is_night", false))
+	if want_night != _is_night_flag:
+		emit_signal("time_mode_toggled")
+	show_toast("Настройки применены")
 
 
 func _on_inv_pressed() -> void:

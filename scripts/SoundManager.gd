@@ -18,6 +18,7 @@ var _last_burn_sfx_time: float = 0.0
 
 
 func _ready() -> void:
+	GameSettings.ensure_loaded()
 	_load_stream("step_grass", "res://assets/audio/step_grass.wav")
 	_load_stream("step_wood", "res://assets/audio/step_wood.wav")
 	_load_stream("land", "res://assets/audio/land.wav")
@@ -50,7 +51,7 @@ func _ready() -> void:
 
 	_ambient_breeze = AudioStreamPlayer.new()
 	_ambient_breeze.name = "AmbientBreeze"
-	_ambient_breeze.volume_db = -14.0
+	_ambient_breeze.volume_db = -6.5
 	if _streams.has("ambient_breeze"):
 		_ambient_breeze.stream = _streams["ambient_breeze"]
 		add_child(_ambient_breeze)
@@ -98,7 +99,9 @@ func _load_stream(key: String, path: String, make_loop: bool = false) -> void:
 		_streams[key] = res
 
 
-func _play(key: String, vol_db: float = -4.0, pitch: float = 1.0) -> void:
+func _play(key: String, vol_db: float = 0.0, pitch: float = 1.0) -> void:
+	if not GameSettings.sfx_enabled:
+		return
 	if not _streams.has(key) or _pool.is_empty():
 		return
 	var p: AudioStreamPlayer = _pool[_pool_idx]
@@ -111,19 +114,19 @@ func _play(key: String, vol_db: float = -4.0, pitch: float = 1.0) -> void:
 
 func play_step(block_id: int) -> void:
 	if block_id == BlockRegistry.WOOD or block_id == BlockRegistry.PLANKS or block_id == BlockRegistry.BUSH:
-		_play("step_wood", -9.0, randf_range(0.92, 1.08))
+		_play("step_wood", -2.0, randf_range(0.92, 1.08))
 	elif block_id == BlockRegistry.STONE or block_id == BlockRegistry.BRICK or block_id == BlockRegistry.PEBBLES:
-		_play("step_stone", -8.5, randf_range(0.92, 1.10))
+		_play("step_stone", -1.5, randf_range(0.92, 1.10))
 	elif block_id == BlockRegistry.CRYSTAL or block_id == BlockRegistry.LANTERN:
-		_play("step_stone", -7.5, randf_range(1.24, 1.40))
+		_play("step_stone", -1.0, randf_range(1.24, 1.40))
 	elif block_id == BlockRegistry.SAND:
-		_play("step_sand", -9.0, randf_range(0.92, 1.10))
+		_play("step_sand", -2.0, randf_range(0.92, 1.10))
 	else:
-		_play("step_grass", -9.5, randf_range(0.90, 1.12))
+		_play("step_grass", -2.5, randf_range(0.90, 1.12))
 
 
 func play_land() -> void:
-	_play("land", -6.0, randf_range(0.92, 1.06))
+	_play("land", 0.0, randf_range(0.92, 1.06))
 
 
 func play_place(block_id: int) -> void:
@@ -134,7 +137,7 @@ func play_place(block_id: int) -> void:
 		pitch = randf_range(0.78, 0.90)
 	elif block_id == BlockRegistry.SAND:
 		pitch = randf_range(0.86, 0.98)
-	_play("block_place", -4.5, pitch)
+	_play("block_place", 0.5, pitch)
 
 
 func play_break(block_id: int) -> void:
@@ -143,19 +146,19 @@ func play_break(block_id: int) -> void:
 		BlockRegistry.GRASS:
 			pitch = randf_range(1.02, 1.16)
 		BlockRegistry.STONE, BlockRegistry.BRICK, BlockRegistry.PEBBLES:
-			_play("break_stone", -3.0, randf_range(0.90, 1.10))
+			_play("break_stone", 1.0, randf_range(0.90, 1.10))
 			return
 		BlockRegistry.WOOD, BlockRegistry.PLANKS, BlockRegistry.BUSH:
-			_play("break_wood", -3.0, randf_range(0.90, 1.10))
+			_play("break_wood", 1.0, randf_range(0.90, 1.10))
 			return
 		BlockRegistry.SAND:
 			pitch = randf_range(1.12, 1.26)
 		BlockRegistry.LEAVES:
 			pitch = randf_range(1.20, 1.36)
 		BlockRegistry.CRYSTAL, BlockRegistry.LANTERN:
-			_play("break_crystal", -3.5, randf_range(0.94, 1.08))
+			_play("break_crystal", 0.8, randf_range(0.94, 1.08))
 			return
-	_play("dirt_break", -3.0, pitch)
+	_play("dirt_break", 1.0, pitch)
 
 
 func play_dig_hit() -> void:
@@ -163,47 +166,47 @@ func play_dig_hit() -> void:
 	if now - _last_dig_hit_time < 0.20:
 		return
 	_last_dig_hit_time = now
-	_play("dig_hit", -10.0, randf_range(0.88, 1.14))
+	_play("dig_hit", -2.5, randf_range(0.88, 1.14))
 
 
 func play_mob_hit() -> void:
-	_play("dig_hit", -2.0, randf_range(0.65, 0.80))
+	_play("dig_hit", 1.5, randf_range(0.65, 0.80))
 
 
 func play_ui_slot() -> void:
-	_play("ui_slot", -7.0, randf_range(0.96, 1.06))
+	_play("ui_slot", -1.0, randf_range(0.96, 1.06))
 
 
 func play_save() -> void:
 	if _streams.has("ui_save"):
-		_play("ui_save", -5.0, randf_range(0.98, 1.04))
+		_play("ui_save", 0.0, randf_range(0.98, 1.04))
 	else:
-		_play("ui_slot", -5.5, 1.25)
+		_play("ui_slot", -0.5, 1.25)
 
 
 func play_water_splash() -> void:
-	_play("water_splash", -4.5, randf_range(0.90, 1.08))
+	_play("water_splash", 0.5, randf_range(0.90, 1.08))
 
 
 func play_swim_stroke() -> void:
-	_play("swim_stroke", -7.5, randf_range(0.90, 1.12))
+	_play("swim_stroke", -1.5, randf_range(0.90, 1.12))
 
 
 func play_player_hurt() -> void:
-	_play("player_hurt", -2.5, randf_range(0.92, 1.06))
+	_play("player_hurt", 1.5, randf_range(0.92, 1.06))
 
 
 func play_goremor_idle(dist_ratio: float = 0.5) -> void:
-	var vol: float = lerpf(-7.0, -22.0, clampf(dist_ratio, 0.0, 1.0))
+	var vol: float = lerpf(-0.5, -14.0, clampf(dist_ratio, 0.0, 1.0))
 	_play("goremor_idle", vol, randf_range(0.88, 1.08))
 
 
 func play_goremor_hurt() -> void:
-	_play("goremor_hurt", -2.5, randf_range(0.88, 1.12))
+	_play("goremor_hurt", 1.5, randf_range(0.88, 1.12))
 
 
 func play_goremor_death() -> void:
-	_play("goremor_death", -2.0, randf_range(0.92, 1.05))
+	_play("goremor_death", 2.0, randf_range(0.92, 1.05))
 
 
 func play_goremor_burn() -> void:
@@ -211,19 +214,24 @@ func play_goremor_burn() -> void:
 	if now - _last_burn_sfx_time < 0.95:
 		return
 	_last_burn_sfx_time = now
-	_play("goremor_burn", -8.0, randf_range(0.92, 1.08))
+	_play("goremor_burn", -1.5, randf_range(0.92, 1.08))
 
 
 func update_ambient(player_y: float, delta: float, head_underwater: bool = false) -> void:
+	if not GameSettings.ambient_enabled:
+		_ambient_breeze.volume_db = -60.0
+		_ambient_water.volume_db = -60.0
+		_ambient_underwater.volume_db = -60.0
+		return
 	var dist_to_water: float = maxf(0.0, player_y - float(Chunk.WATER_LEVEL + 1))
 	var water_factor: float = clampf(1.0 - dist_to_water / 8.0, 0.0, 1.0)
 	if head_underwater:
-		_ambient_underwater.volume_db = lerpf(_ambient_underwater.volume_db, -6.5, clampf(delta * 4.5, 0.0, 1.0))
+		_ambient_underwater.volume_db = lerpf(_ambient_underwater.volume_db, -2.0, clampf(delta * 4.5, 0.0, 1.0))
 		_ambient_water.volume_db = lerpf(_ambient_water.volume_db, -36.0, clampf(delta * 4.0, 0.0, 1.0))
 		_ambient_breeze.volume_db = lerpf(_ambient_breeze.volume_db, -38.0, clampf(delta * 4.0, 0.0, 1.0))
 	else:
 		_ambient_underwater.volume_db = lerpf(_ambient_underwater.volume_db, -48.0, clampf(delta * 4.0, 0.0, 1.0))
-		var target_water_db: float = lerpf(-38.0, -10.5, water_factor)
+		var target_water_db: float = lerpf(-32.0, -4.0, water_factor)
 		_ambient_water.volume_db = lerpf(_ambient_water.volume_db, target_water_db, clampf(delta * 3.0, 0.0, 1.0))
-		var target_breeze_db: float = lerpf(-13.0, -18.5, water_factor * 0.6)
+		var target_breeze_db: float = lerpf(-6.0, -11.5, water_factor * 0.6)
 		_ambient_breeze.volume_db = lerpf(_ambient_breeze.volume_db, target_breeze_db, clampf(delta * 2.0, 0.0, 1.0))

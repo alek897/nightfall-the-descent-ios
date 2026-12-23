@@ -12,6 +12,8 @@ var _tagline_lbl: Label
 var _splash_wrap: Control
 var _splash_lbl: Label
 var _play_btn: Button
+var _settings_btn: Button
+var _settings_menu: SettingsMenu
 var _fade_rect: ColorRect
 var _sound_player: AudioStreamPlayer
 var _music_player: AudioStreamPlayer
@@ -24,6 +26,7 @@ var _transitioning: bool = false
 
 
 func _ready() -> void:
+	GameSettings.ensure_loaded()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_ui()
 	_play_enter_anim()
@@ -33,11 +36,11 @@ func _build_ui() -> void:
 	_sound_player = AudioStreamPlayer.new()
 	if ResourceLoader.exists("res://assets/audio/ui_slot.wav"):
 		_sound_player.stream = load("res://assets/audio/ui_slot.wav")
-		_sound_player.volume_db = -5.0
+		_sound_player.volume_db = -0.5
 	add_child(_sound_player)
 
 	_music_player = AudioStreamPlayer.new()
-	_music_player.volume_db = -10.5
+	_music_player.volume_db = -2.0
 	if ResourceLoader.exists("res://assets/audio/menu_music_loop.wav"):
 		var mres: Resource = load("res://assets/audio/menu_music_loop.wav")
 		if mres is AudioStreamWAV:
@@ -193,6 +196,30 @@ func _build_ui() -> void:
 	_play_btn.pressed.connect(_on_play_pressed)
 	add_child(_play_btn)
 
+	_settings_btn = Button.new()
+	_settings_btn.text = "НАСТРОЙКИ"
+	_settings_btn.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_settings_btn.offset_left = -112
+	_settings_btn.offset_right = 112
+	_settings_btn.offset_top = 160
+	_settings_btn.offset_bottom = 204
+	_settings_btn.focus_mode = Control.FOCUS_NONE
+	_settings_btn.add_theme_font_size_override("font_size", 18)
+	_settings_btn.add_theme_color_override("font_color", Color(0.96, 0.93, 0.85))
+	var sst: StyleBoxFlat = st_norm.duplicate()
+	sst.bg_color = Color(0.20, 0.19, 0.18, 0.94)
+	sst.border_color = Color(0.62, 0.56, 0.44, 1.0)
+	sst.set_border_width_all(3)
+	_settings_btn.add_theme_stylebox_override("normal", sst)
+	_settings_btn.add_theme_stylebox_override("hover", st_hover)
+	_settings_btn.add_theme_stylebox_override("pressed", st_press)
+	_settings_btn.pressed.connect(func():
+		if _sound_player.stream:
+			_sound_player.play()
+		_settings_menu.open_menu()
+	)
+	add_child(_settings_btn)
+
 	# 7. Нижние бейджи (версия + профиль игрока)
 	var ver_lbl: Label = Label.new()
 	ver_lbl.text = "v0.2.0 - ALPHA  •  KINGSTAR STUDIOS"
@@ -233,6 +260,17 @@ func _build_ui() -> void:
 	_fade_rect.color = Color(0.02, 0.03, 0.06, 1.0)
 	_fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_fade_rect)
+
+	_settings_menu = SettingsMenu.new()
+	_settings_menu.ui_clicked.connect(func():
+		if _sound_player.stream and GameSettings.sfx_enabled:
+			_sound_player.play()
+	)
+	_settings_menu.applied.connect(func(_d: Dictionary):
+		if _music_player:
+			_music_player.volume_db = -2.0 if GameSettings.ambient_enabled else -60.0
+	)
+	add_child(_settings_menu)
 
 
 func _play_enter_anim() -> void:

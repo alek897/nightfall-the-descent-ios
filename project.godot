@@ -11,6 +11,10 @@ config/features=PackedStringArray("4.3", "Forward Plus")
 config/icon="res://assets/textures/app_icon.png"
 run/max_fps=60
 
+[autoload]
+
+GameState="*res://scripts/GameState.gd"
+
 [display]
 
 window/size/viewport_width=960

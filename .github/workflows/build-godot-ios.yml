@@ -22,24 +22,12 @@ jobs:
           set -euo pipefail
           godot --headless --import || true
 
-      - name: Diagnose repo & icon before export
-        run: |
-          echo "=== ROOT ==="
-          ls -la
-          echo "=== ASSETS ==="
-          ls -la assets/textures || true
-          file assets/textures/app_icon.png || true
-          echo "=== EXPORT TEMPLATES ==="
-          ls -la "$HOME/Library/Application Support/Godot/export_templates" || true
-          ls -la "$HOME/Library/Application Support/Godot/export_templates/4.3.stable" || true
-          echo "=== PRESET ==="
-          head -n 45 export_presets.cfg || true
-
       - name: Export iOS Xcode project
         run: |
           set -euo pipefail
           mkdir -p build/ios
-          godot --headless --verbose --export-release "iOS" build/ios/Kristaliya.xcodeproj
+          ls -la "$HOME/Library/Application Support/Godot/export_templates/" || true
+          godot --headless --export-release "iOS" build/ios/Kristaliya.xcodeproj
           test -d build/ios/Kristaliya.xcodeproj
 
       - name: Lock Info.plist to Landscape Only
@@ -56,7 +44,7 @@ jobs:
           /usr/libexec/PlistBuddy -c "Delete :UIRequiresFullScreen" "$PLIST" 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Add :UIRequiresFullScreen bool true" "$PLIST"
           /usr/libexec/PlistBuddy -c "Delete :CFBundleDisplayName" "$PLIST" 2>/dev/null || true
-          /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Кристалия" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Россия X" "$PLIST"
 
       - name: Remove Godot Launch Screen Logo
         run: |
@@ -86,7 +74,7 @@ jobs:
               txt2 = re.sub(r"<imageView\b[^>]*/>", "", txt2)
               txt2 = re.sub(
                   r"<color\s+key=\"backgroundColor\"[^>]*/>",
-                  '<color key="backgroundColor" red="0.07" green="0.09" blue="0.13" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>',
+                  '<color key="backgroundColor" red="0.07" green="0.09" blue="0.13" alpha="1" colorSpace="custom" customColorSpace="genericRGBLinear"/>',
                   txt2,
               )
               with open(sb, "w", encoding="utf-8") as f:
@@ -199,3 +187,4 @@ jobs:
           path: ${{ runner.temp }}/ipa/*.ipa
           if-no-files-found: error
           retention-days: 7
+

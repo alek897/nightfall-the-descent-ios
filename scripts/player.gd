@@ -42,6 +42,15 @@ var _time_since_stick_release: float = 1.0
 var _last_move_dir: Vector3 = Vector3.BACK
 var _using_fallback_idle: bool = false
 var _idle_phase: float = 0.0
+var _footstep_timer: float = 0.0
+var _was_moving: bool = false
+
+@export_group("Audio & Footsteps")
+@export var step_interval_walk: float = 0.56
+@export var step_interval_jog: float = 0.39
+@export var step_interval_sprint: float = 0.28
+# Зона ковра в гостиной (центр комнаты у столика и камина)
+@export var carpet_rect: Rect2 = Rect2(-1.45, -3.45, 2.90, 3.15)
 
 func _ready() -> void:
 	collision_layer = 2
@@ -152,6 +161,43 @@ func _setup_animation_tree() -> void:
 func set_stick_input(v: Vector2) -> void:
 	stick_input = v
 
+func _detect_floor_surface() -> String:
+	if carpet_rect.has_point(Vector2(global_position.x, global_position.z)):
+		return "carpet"
+	return "wood"
+
+func _update_footsteps(delta: float, h_speed: float) -> void:
+	if not is_on_floor() or h_speed < 0.22:
+		_was_moving = false
+		_footstep_timer = 0.08
+		return
+
+	var interval: float = step_interval_walk
+	if gait_mode == GaitMode.JOG:
+		interval = step_interval_jog
+	elif gait_mode == GaitMode.SPRINT:
+		interval = step_interval_sprint
+
+	if not _was_moving:
+		_was_moving = true
+		AudioManager.play_footstep(_detect_floor_surface(), int(gait_mode))
+		_footstep_timer = interval
+		return
+
+	_footstep_timer -= delta
+	if _footstep_timer <= 0.0:
+		AudioManager.play_footstep(_detect_floor_surface(), int(gait_mode))
+		_footstep_timer = interval
+
+func play_crouch_sfx() -> void:
+	AudioManager.play_crouch()
+
+func play_reload_sfx() -> void:
+	AudioManager.play_rifle_reload()
+
+func play_car_enter_sfx() -> void:
+	AudioManager.play_car_door_start()
+
 ## Тапы по кнопке бега: ХОДЬБА -> БЕГ (3.5) -> СПРИНТ (6.0) -> БЕГ (3.5)
 func cycle_gait_on_tap() -> void:
 	match gait_mode:
@@ -237,6 +283,7 @@ func _physics_process(delta: float) -> void:
 
 	var actual_h_speed: float = Vector2(velocity.x, velocity.z).length()
 	_update_animation_tree(delta, actual_h_speed)
+	_update_footsteps(delta, actual_h_speed)
 
 	# Логика камеры выполняется строго ПОСЛЕ движения игрока
 	if camera_rig != null:

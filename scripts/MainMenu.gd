@@ -431,6 +431,7 @@ func _build_toast() -> void:
 	_toast_panel.add_child(_toast_label)
 
 func _show_toast(msg: String) -> void:
+	AudioManager.play_notification()
 	_toast_label.text = msg
 	if _toast_tween and _toast_tween.is_valid():
 		_toast_tween.kill()
@@ -449,6 +450,7 @@ func _build_fade_in() -> void:
 	tw.tween_property(_fade_overlay, "modulate:a", 0.0, 0.22)
 
 func _on_play_pressed() -> void:
+	AudioManager.play_ui_apply()
 	var tw := create_tween()
 	tw.tween_property(_fade_overlay, "modulate:a", 1.0, 0.18)
 	tw.tween_callback(func():
@@ -456,6 +458,7 @@ func _on_play_pressed() -> void:
 	)
 
 func _on_settings_pressed() -> void:
+	AudioManager.play_ui_apply(-2.0, 1.06)
 	var tw := create_tween()
 	tw.tween_property(_fade_overlay, "modulate:a", 1.0, 0.16)
 	tw.tween_callback(func():
@@ -463,6 +466,7 @@ func _on_settings_pressed() -> void:
 	)
 
 func _on_exit_pressed() -> void:
+	AudioManager.play_ui_back()
 	if OS.has_feature("ios"):
 		_show_toast("На iOS сверните приложение жестом «Домой»")
 	else:

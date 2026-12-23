@@ -254,9 +254,13 @@ func _trigger_button(btn_id: String) -> void:
 			if player != null:
 				player.cycle_gait_on_tap()
 		"camera":
+			AudioManager.play_ui_apply(-5.0, 1.15)
 			if camera_rig != null:
 				camera_rig.cycle_preset()
 				_sync_dev_panel_from_values()
+		"crouch":
+			if player != null:
+				player.play_crouch_sfx()
 
 func _is_button_pressed(btn_id: String) -> bool:
 	for k in _active_btn_touches.keys():
@@ -415,6 +419,7 @@ func _build_dev_ui() -> void:
 	var menu_btn: Button = Button.new()
 	menu_btn.text = "В главное меню"
 	menu_btn.pressed.connect(func() -> void:
+		AudioManager.play_ui_back()
 		get_tree().change_scene_to_file(MAIN_MENU_SCENE)
 	)
 	col.add_child(menu_btn)
@@ -429,6 +434,7 @@ func _reposition_dev_button() -> void:
 		_dev_toggle_btn.position = Vector2(_safe_rect.position.x + 16.0, _safe_rect.position.y + 16.0)
 
 func _toggle_dev_panel() -> void:
+	AudioManager.play_ui_back(-5.0, 1.12)
 	_dev_open = not _dev_open
 	_dev_panel.visible = _dev_open
 	if _dev_open:
@@ -514,6 +520,7 @@ func _save_camera_cfg() -> void:
 	cfg.set_value("player", "jog_speed", player.jog_speed)
 	cfg.set_value("player", "sprint_speed", player.sprint_speed)
 	cfg.save(CAMERA_CFG_PATH)
+	AudioManager.play_ui_apply()
 	_dev_status_lbl.text = "Сохранено в user://camera.cfg"
 
 func _load_camera_cfg() -> void:

@@ -11,6 +11,7 @@ func _ready() -> void:
 	_build_room_model()
 	_build_room_colliders()
 	_build_lighting()
+	_build_audio()
 
 	if player != null:
 		player.spawn_position = SPAWN_POS
@@ -115,3 +116,7 @@ func _build_lighting() -> void:
 	neon_light.light_energy = 1.15
 	neon_light.omni_range = 6.5
 	add_child(neon_light)
+
+func _build_audio() -> void:
+	# Позиция 3D-звука совпадает с источником света камина
+	AudioManager.create_fireplace_3d(self, Vector3(0.12, 0.55, -4.15))

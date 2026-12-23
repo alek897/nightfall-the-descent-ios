@@ -153,7 +153,10 @@ func _build_tabs() -> void:
 	hbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	tab_bar.add_child(hbox)
 
-	_tab_video_btn = _make_tab_button("ВИДЕО", func(): _select_tab(Tab.VIDEO))
+	_tab_video_btn = _make_tab_button("ВИДЕО", func():
+		AudioManager.play_ui_apply(-5.0, 1.12)
+		_select_tab(Tab.VIDEO)
+	)
 	hbox.add_child(_tab_video_btn)
 
 	var sep := ColorRect.new()
@@ -162,7 +165,10 @@ func _build_tabs() -> void:
 	sep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hbox.add_child(sep)
 
-	_tab_controls_btn = _make_tab_button("УПРАВЛЕНИЕ", func(): _select_tab(Tab.CONTROLS))
+	_tab_controls_btn = _make_tab_button("УПРАВЛЕНИЕ", func():
+		AudioManager.play_ui_apply(-5.0, 1.12)
+		_select_tab(Tab.CONTROLS)
+	)
 	hbox.add_child(_tab_controls_btn)
 
 func _make_tab_button(text: String, on_press: Callable) -> Button:
@@ -608,6 +614,7 @@ func _build_toast() -> void:
 	_toast_panel.add_child(_toast_label)
 
 func _show_toast(msg: String) -> void:
+	AudioManager.play_notification(-2.5)
 	_toast_label.text = msg
 	if _toast_tween and _toast_tween.is_valid():
 		_toast_tween.kill()
@@ -626,6 +633,7 @@ func _build_fade_in() -> void:
 	tw.tween_property(_fade_overlay, "modulate:a", 0.0, 0.22)
 
 func _on_reset_pressed() -> void:
+	AudioManager.play_ui_back()
 	_draft_quality = SettingsManager.DEFAULT_VIDEO_QUALITY
 	_draft_fps_index = SettingsManager.DEFAULT_FPS_INDEX
 	_draft_draw_distance = SettingsManager.DEFAULT_DRAW_DISTANCE
@@ -638,6 +646,7 @@ func _on_reset_pressed() -> void:
 	_show_toast("Настройки сброшены по умолчанию")
 
 func _on_apply_pressed() -> void:
+	AudioManager.play_ui_apply()
 	SettingsManager.video_quality = _draft_quality
 	SettingsManager.fps_index = _draft_fps_index
 	SettingsManager.draw_distance = _draft_draw_distance
@@ -651,6 +660,7 @@ func _on_apply_pressed() -> void:
 	_show_toast("Настройки сохранены и применены")
 
 func _on_back_pressed() -> void:
+	AudioManager.play_ui_back()
 	var tw := create_tween()
 	tw.tween_property(_fade_overlay, "modulate:a", 1.0, 0.16)
 	tw.tween_callback(func():

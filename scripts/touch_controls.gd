@@ -5,6 +5,42 @@ const CAMERA_CFG_PATH: String = "user://camera.cfg"
 const MAIN_MENU_SCENE: String = "res://scenes/MainMenu.tscn"
 const SETTINGS_SCENE: String = "res://scenes/Settings.tscn"
 
+# 8 слотов кругового меню оружия 1в1 как на фото (по часовой стрелке от верха)
+const WHEEL_SLOTS: Array[Dictionary] = [
+	{
+		"id": "ak74", "slot_label": "АВТОМАТ", "title": "AK-74M", "subtitle": "АВТОМАТ",
+		"unlocked": true, "dmg": 4.2, "rof": 4.6, "acc": 3.0
+	},
+	{
+		"id": "", "slot_label": "ВИНТОВКА", "title": "ПУСТОЙ СЛОТ", "subtitle": "ВИНТОВКА",
+		"unlocked": false, "dmg": 0.0, "rof": 0.0, "acc": 0.0
+	},
+	{
+		"id": "", "slot_label": "МЕТАТЕЛЬНОЕ", "title": "ПУСТОЙ СЛОТ", "subtitle": "МЕТАТЕЛЬНОЕ",
+		"unlocked": false, "dmg": 0.0, "rof": 0.0, "acc": 0.0
+	},
+	{
+		"id": "", "slot_label": "ДРОБОВИК", "title": "ПУСТОЙ СЛОТ", "subtitle": "ДРОБОВИК",
+		"unlocked": false, "dmg": 0.0, "rof": 0.0, "acc": 0.0
+	},
+	{
+		"id": "fist", "slot_label": "КУЛАК", "title": "КУЛАК", "subtitle": "БЛИЖНИЙ БОЙ",
+		"unlocked": true, "dmg": 1.5, "rof": 3.0, "acc": 5.0
+	},
+	{
+		"id": "", "slot_label": "БИТА / ЛОМ", "title": "ПУСТОЙ СЛОТ", "subtitle": "БИТА / ЛОМ",
+		"unlocked": false, "dmg": 0.0, "rof": 0.0, "acc": 0.0
+	},
+	{
+		"id": "", "slot_label": "ПИСТОЛЕТ", "title": "ПУСТОЙ СЛОТ", "subtitle": "ПИСТОЛЕТ",
+		"unlocked": false, "dmg": 0.0, "rof": 0.0, "acc": 0.0
+	},
+	{
+		"id": "", "slot_label": "ПП", "title": "ПУСТОЙ СЛОТ", "subtitle": "ПИСТОЛЕТ-ПУЛЕМЁТ",
+		"unlocked": false, "dmg": 0.0, "rof": 0.0, "acc": 0.0
+	},
+]
+
 @export_group("Joystick")
 @export var stick_zone_ratio_x: float = 0.36
 @export var stick_deadzone: float = 0.12
@@ -44,6 +80,16 @@ var _toast_timer: float = 0.0
 var _pause_open: bool = false
 var _pause_overlay: ColorRect
 
+# Круговое меню выбора оружия (GTA 6 стиль 1в1)
+var _wheel_open: bool = false
+var _wheel_selected_idx: int = 0
+var _wheel_center: Vector2 = Vector2.ZERO
+var _wheel_r_inner: float = 100.0
+var _wheel_r_outer: float = 230.0
+var _wheel_card_rect: Rect2 = Rect2()
+var _wheel_select_btn_rect: Rect2 = Rect2()
+var _wheel_drag_touch_id: int = -1
+
 # Вспышка выстрела / обратной связи
 var _fire_flash: float = 0.0
 
@@ -65,11 +111,18 @@ func _ready() -> void:
 	_build_pause_menu()
 	get_viewport().size_changed.connect(_on_viewport_resized)
 
+func _exit_tree() -> void:
+	Engine.time_scale = 1.0
+
 func _process(delta: float) -> void:
+	# Компенсируем замедление времени для плавности интерфейса
+	var raw_dt: float = delta / maxf(Engine.time_scale, 0.05)
 	if _toast_timer > 0.0:
-		_toast_timer -= delta
+		_toast_timer -= raw_dt
 	if _fire_flash > 0.0:
-		_fire_flash = maxf(0.0, _fire_flash - delta * 6.0)
+		_fire_flash = maxf(0.0, _fire_flash - raw_dt * 6.0)
+	if player != null and player.is_fire_held and player.equipped_weapon == "ak74" and not player.is_reloading and player.ammo_mag > 0:
+		_fire_flash = maxf(_fire_flash, 0.55)
 	if _draw_layer != null:
 		_draw_layer.queue_redraw()
 
@@ -79,15 +132,19 @@ func _on_viewport_resized() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
 		_reset_all_touches()
+		if _wheel_open:
+			_toggle_weapon_wheel(false)
 
 func _reset_all_touches() -> void:
 	_stick_touch_id = -1
 	_stick_vec = Vector2.ZERO
 	_stick_pos = _stick_center
 	_look_touch_id = -1
+	_wheel_drag_touch_id = -1
 	_active_btn_touches.clear()
 	if player != null:
 		player.set_stick_input(Vector2.ZERO)
+		player.is_fire_held = false
 
 func _show_toast(msg: String, duration: float = 1.8) -> void:
 	_toast_text = msg
@@ -116,6 +173,23 @@ func _recompute_layout() -> void:
 	var ty: float = _safe_rect.position.y
 	var by: float = _safe_rect.end.y
 	var cx: float = _safe_rect.position.x + _safe_rect.size.x * 0.5
+	var cy: float = _safe_rect.position.y + _safe_rect.size.y * 0.5
+
+	# Геометрия кругового меню оружия 1в1 как на фото
+	_wheel_center = Vector2(cx - h * 0.04, cy + h * 0.03)
+	_wheel_r_outer = h * 0.395
+	_wheel_r_inner = h * 0.168
+	var card_w: float = h * 0.355
+	var card_h: float = h * 0.455
+	var card_x: float = minf(rx - card_w - h * 0.035, _wheel_center.x + _wheel_r_outer + h * 0.075)
+	var card_y: float = cy - card_h * 0.46
+	_wheel_card_rect = Rect2(card_x, card_y, card_w, card_h)
+	_wheel_select_btn_rect = Rect2(
+		card_x + card_w * 0.08,
+		card_y + card_h - h * 0.095,
+		card_w * 0.84,
+		h * 0.072
+	)
 
 	# Левый джойстик (1в1 как на фото)
 	_stick_radius = h * 0.132
@@ -133,6 +207,11 @@ func _recompute_layout() -> void:
 	_buttons.append({
 		"id": "pause", "shape": "rect",
 		"rect": Rect2(rx - h * 0.118, ty + h * 0.032, h * 0.068, h * 0.068)
+	})
+	# Карточка оружия справа сверху — открывает круговое меню выбора оружия
+	_buttons.append({
+		"id": "weapon_card", "shape": "rect",
+		"rect": Rect2(rx - h * 0.335, ty + h * 0.125, h * 0.285, h * 0.115)
 	})
 
 	# Нижние левые кнопки рядом со стиком
@@ -197,6 +276,78 @@ func _recompute_layout() -> void:
 		"center": Vector2(rx - h * 0.655, by - h * 0.098), "radius": h * 0.052
 	})
 
+# ==================== КРУГОВОЕ МЕНЮ ВЫБОРА ОРУЖИЯ ====================
+func _toggle_weapon_wheel(open: bool) -> void:
+	if _wheel_open == open:
+		return
+	_wheel_open = open
+	_reset_all_touches()
+	if open:
+		Engine.time_scale = 0.25
+		_wheel_selected_idx = 0
+		if player != null and player.equipped_weapon == "fist":
+			_wheel_selected_idx = 4
+		AudioManager.play_ui_apply(-3.0, 1.12)
+		Input.vibrate_handheld(haptic_ms)
+	else:
+		Engine.time_scale = 1.0
+		AudioManager.play_ui_back(-4.0, 1.04)
+
+func _wheel_hit_sector(pos: Vector2) -> int:
+	var v: Vector2 = pos - _wheel_center
+	var dist: float = v.length()
+	if dist < _wheel_r_inner * 0.85 or dist > _wheel_r_outer * 1.12:
+		return -1
+	# Угол от верха (-PI/2) по часовой стрелке [0..TAU)
+	var ang: float = atan2(v.y, v.x) + PI * 0.5 + (TAU / 16.0)
+	ang = fposmod(ang, TAU)
+	return clampi(int(floor(ang / (TAU / 8.0))), 0, 7)
+
+func _handle_wheel_touch_down(idx: int, pos: Vector2) -> void:
+	# Кнопка ВЫБРАТЬ на карточке справа
+	if _wheel_select_btn_rect.grow(8.0).has_point(pos):
+		_confirm_wheel_selection()
+		return
+
+	# Сектор на круговом меню
+	var sec: int = _wheel_hit_sector(pos)
+	if sec != -1:
+		if _wheel_selected_idx != sec:
+			_wheel_selected_idx = sec
+			Input.vibrate_handheld(8)
+			AudioManager.play_ui_apply(-9.0, 1.25 if bool(WHEEL_SLOTS[sec]["unlocked"]) else 0.78)
+		_wheel_drag_touch_id = idx
+		return
+
+	# Нажатие внутри карточки характеристик справа — ничего не закрываем
+	if _wheel_card_rect.has_point(pos):
+		return
+
+	# Нажатие по центру «АРСЕНАЛ» или вне колеса — закрываем меню
+	_toggle_weapon_wheel(false)
+
+func _handle_wheel_touch_drag(idx: int, pos: Vector2) -> void:
+	if idx != _wheel_drag_touch_id:
+		return
+	var sec: int = _wheel_hit_sector(pos)
+	if sec != -1 and sec != _wheel_selected_idx:
+		_wheel_selected_idx = sec
+		Input.vibrate_handheld(6)
+		AudioManager.play_ui_apply(-10.0, 1.22 if bool(WHEEL_SLOTS[sec]["unlocked"]) else 0.80)
+
+func _confirm_wheel_selection() -> void:
+	var slot: Dictionary = WHEEL_SLOTS[_wheel_selected_idx]
+	if not bool(slot["unlocked"]):
+		AudioManager.play_ui_back(-4.0, 0.82)
+		_show_toast("СЛОТ ПУСТ", 1.2)
+		return
+	var wid: String = String(slot["id"])
+	if player != null:
+		player.equip_weapon(wid)
+	Input.vibrate_handheld(haptic_ms)
+	_show_toast("ВЫБРАНО: " + String(slot["title"]), 1.4)
+	_toggle_weapon_wheel(false)
+
 # ==================== МУЛЬТИТАЧ ВВОД ====================
 func _input(event: InputEvent) -> void:
 	if _pause_open:
@@ -205,12 +356,22 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
 		if st.pressed and not st.canceled:
-			_handle_touch_down(st.index, st.position)
+			if _wheel_open:
+				_handle_wheel_touch_down(st.index, st.position)
+			else:
+				_handle_touch_down(st.index, st.position)
 		else:
-			_handle_touch_up(st.index)
+			if _wheel_open:
+				if st.index == _wheel_drag_touch_id:
+					_wheel_drag_touch_id = -1
+			else:
+				_handle_touch_up(st.index)
 	elif event is InputEventScreenDrag:
 		var sd := event as InputEventScreenDrag
-		_handle_touch_drag(sd.index, sd.position)
+		if _wheel_open:
+			_handle_wheel_touch_drag(sd.index, sd.position)
+		else:
+			_handle_touch_drag(sd.index, sd.position)
 
 func _handle_touch_down(idx: int, pos: Vector2) -> void:
 	var hit_btn: String = _hit_test_button(pos)
@@ -248,7 +409,10 @@ func _handle_touch_drag(idx: int, pos: Vector2) -> void:
 
 func _handle_touch_up(idx: int) -> void:
 	if _active_btn_touches.has(idx):
+		var bid: String = String(_active_btn_touches[idx])
 		_active_btn_touches.erase(idx)
+		if bid == "fire" and player != null and not _is_pressed("fire"):
+			player.is_fire_held = false
 	elif idx == _stick_touch_id:
 		_stick_touch_id = -1
 		_stick_vec = Vector2.ZERO
@@ -295,6 +459,8 @@ func _is_pressed(btn_id: String) -> bool:
 
 func _trigger_button(btn_id: String) -> void:
 	match btn_id:
+		"weapon_card":
+			_toggle_weapon_wheel(true)
 		"sprint":
 			if player != null:
 				player.cycle_gait_on_tap()
@@ -319,11 +485,15 @@ func _trigger_button(btn_id: String) -> void:
 			if player != null:
 				player.toggle_aim()
 		"fire":
-			if player != null and player.fire_weapon():
-				_fire_flash = 1.0
+			if player != null:
+				player.is_fire_held = true
+				if player.fire_weapon():
+					_fire_flash = 1.0
 		"reload":
 			if player != null:
-				if player.reload_weapon():
+				if player.equipped_weapon != "ak74":
+					_show_toast("В РУКАХ КУЛАК", 1.0)
+				elif player.reload_weapon():
 					_show_toast("ПЕРЕЗАРЯДКА...", 2.2)
 				else:
 					_show_toast("МАГАЗИН ПОЛОН", 1.0)
@@ -363,6 +533,12 @@ func _on_draw_hud() -> void:
 	var font: Font = ThemeDB.fallback_font
 	var h: float = _safe_rect.size.y
 	if h < 10.0:
+		return
+
+	if _wheel_open:
+		_draw_weapon_wheel(font, h)
+		if _toast_timer > 0.0 and _toast_text != "":
+			_draw_toast(font, h)
 		return
 
 	_draw_minimap_and_stats(font, h)
@@ -483,26 +659,250 @@ func _draw_top_right_hud(font: Font, h: float) -> void:
 	_draw_layer.draw_rect(Rect2(pc.x - 6, pc.y - 9, 4, 18), Color(0.96, 0.98, 1.0, 0.96))
 	_draw_layer.draw_rect(Rect2(pc.x + 2, pc.y - 9, 4, 18), Color(0.96, 0.98, 1.0, 0.96))
 
-	# Карточка оружия (AK + патроны)
-	var w_rc := Rect2(rx - h * 0.335, ty + h * 0.125, h * 0.285, h * 0.115)
-	_draw_round_rect(w_rc, 9.0, Color(0.11, 0.12, 0.18, 0.72), Color(1, 1, 1, 0.20), 1.2)
-	_draw_ak_silhouette(w_rc.position + Vector2(18, 22), w_rc.size.x - 36.0)
-	var mag: int = player.ammo_mag if player != null else 30
-	var resv: int = player.ammo_reserve if player != null else 120
-	var ammo_txt: String = "%d / %d" % [mag, resv]
-	if player != null and player.is_reloading:
-		ammo_txt = "ПЕРЕЗАР."
-	_draw_layer.draw_string(font, Vector2(w_rc.position.x + 14, w_rc.end.y - 10), ammo_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.97, 0.98, 1.0, 0.96))
-	# Иконки патронов справа
-	for i in 4:
-		var bx: float = w_rc.end.x - 16.0 - float(i) * 6.5
-		_draw_layer.draw_rect(Rect2(bx, w_rc.end.y - 21, 3.0, 11.0), Color(0.95, 0.97, 1.0, 0.75))
+	# Карточка оружия (кликабельна — открывает круговое меню оружия)
+	var w_rc: Rect2 = _buttons[2]["rect"]
+	var w_pressed: bool = _is_pressed("weapon_card")
+	var w_border := Color(1.0, 0.56, 0.68, 0.85) if w_pressed else Color(1, 1, 1, 0.26)
+	var w_fill := Color(0.18, 0.14, 0.24, 0.84) if w_pressed else Color(0.11, 0.12, 0.18, 0.72)
+	_draw_round_rect(w_rc, 9.0, w_fill, w_border, 1.4)
+
+	var eq: String = player.equipped_weapon if player != null else "ak74"
+	if eq == "ak74":
+		_draw_ak_silhouette(w_rc.position + Vector2(18, 22), w_rc.size.x - 36.0, Color(0.95, 0.97, 1.0, 0.92))
+		var mag: int = player.ammo_mag if player != null else 30
+		var resv: int = player.ammo_reserve if player != null else 120
+		var ammo_txt: String = "%d / %d" % [mag, resv]
+		if player != null and player.is_reloading:
+			ammo_txt = "ПЕРЕЗАР."
+		_draw_layer.draw_string(font, Vector2(w_rc.position.x + 14, w_rc.end.y - 10), ammo_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.97, 0.98, 1.0, 0.96))
+		# Иконки патронов справа
+		for i in 4:
+			var bx: float = w_rc.end.x - 16.0 - float(i) * 6.5
+			_draw_layer.draw_rect(Rect2(bx, w_rc.end.y - 21, 3.0, 11.0), Color(0.95, 0.97, 1.0, 0.75))
+	else:
+		_draw_fist_icon(Vector2(w_rc.get_center().x, w_rc.position.y + w_rc.size.y * 0.40), w_rc.size.y * 0.28, Color(0.95, 0.90, 1.0, 0.95))
+		_draw_layer.draw_string(font, Vector2(w_rc.position.x + 14, w_rc.end.y - 10), "КУЛАК", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.97, 0.98, 1.0, 0.96))
+		_draw_layer.draw_string(font, Vector2(w_rc.end.x - 28, w_rc.end.y - 10), "∞", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.95, 0.97, 1.0, 0.85))
 
 	# Плашка денег
 	var m_rc := Rect2(rx - h * 0.285, ty + h * 0.258, h * 0.235, h * 0.056)
 	_draw_round_rect(m_rc, 8.0, Color(0.11, 0.12, 0.18, 0.72), Color(1, 1, 1, 0.20), 1.2)
 	var money_val: int = player.money if player != null else 2450800
 	_draw_centered_text(font, m_rc.get_center() + Vector2(0, 5.5), "₽ " + _format_money(money_val), 17, Color(0.97, 0.99, 1.0, 0.98))
+
+# ==================== ОТРИСОВКА КРУГОВОГО МЕНЮ ОРУЖИЯ 1в1 ====================
+func _draw_weapon_wheel(font: Font, h: float) -> void:
+	# Затемнение фона (GTA 6 slow-mo overlay)
+	_draw_layer.draw_rect(Rect2(Vector2.ZERO, _vp_size), Color(0.05, 0.04, 0.10, 0.52))
+
+	# Верхний заголовок «ВЫБОР ОРУЖИЯ» с линиями
+	var title_y: float = _safe_rect.position.y + h * 0.075
+	var title_cx: float = _safe_rect.position.x + _safe_rect.size.x * 0.5
+	var title_fs: int = int(clampf(h * 0.040, 18.0, 32.0))
+	_draw_centered_text(font, Vector2(title_cx, title_y), "ВЫБОР ОРУЖИЯ", title_fs, Color(0.98, 0.92, 1.0, 0.96))
+	var tw: float = font.get_string_size("ВЫБОР ОРУЖИЯ", HORIZONTAL_ALIGNMENT_CENTER, -1, title_fs).x
+	var line_y: float = title_y - float(title_fs) * 0.34
+	var line_len: float = h * 0.165
+	var lx_start: float = title_cx - tw * 0.5 - h * 0.025
+	var rx_start: float = title_cx + tw * 0.5 + h * 0.025
+	_draw_layer.draw_line(Vector2(lx_start - line_len, line_y), Vector2(lx_start - 6, line_y), Color(0.84, 0.52, 0.98, 0.55), 1.8, true)
+	_draw_layer.draw_arc(Vector2(lx_start, line_y), 4.0, 0.0, TAU, 16, Color(0.92, 0.65, 1.0, 0.85), 1.5, true)
+	_draw_layer.draw_line(Vector2(rx_start + 6, line_y), Vector2(rx_start + line_len, line_y), Color(0.84, 0.52, 0.98, 0.55), 1.8, true)
+	_draw_layer.draw_arc(Vector2(rx_start, line_y), 4.0, 0.0, TAU, 16, Color(0.92, 0.65, 1.0, 0.85), 1.5, true)
+
+	# 8 радиальных секторов
+	var step_ang: float = TAU / 8.0
+	var gap_ang: float = 0.026
+	for i in 8:
+		var slot: Dictionary = WHEEL_SLOTS[i]
+		var unlocked: bool = bool(slot["unlocked"])
+		var selected: bool = (i == _wheel_selected_idx)
+		var a0: float = -PI * 0.5 + float(i) * step_ang - step_ang * 0.5 + gap_ang
+		var a1: float = -PI * 0.5 + float(i) * step_ang + step_ang * 0.5 - gap_ang
+		var mid_ang: float = (a0 + a1) * 0.5
+		var r_in: float = _wheel_r_inner + (2.0 if selected else 0.0)
+		var r_out: float = _wheel_r_outer + (10.0 if selected else 0.0)
+
+		var fill_col: Color
+		var border_col: Color
+		var border_w: float
+		if selected:
+			fill_col = Color(0.55, 0.16, 0.28, 0.72) if unlocked else Color(0.24, 0.20, 0.30, 0.72)
+			border_col = Color(1.0, 0.56, 0.58, 0.98) if unlocked else Color(0.82, 0.70, 0.92, 0.75)
+			border_w = 3.0
+			# Внешнее свечение выбранного сектора
+			_draw_annular_sector(_wheel_center, r_in - 3.0, r_out + 5.0, a0, a1, Color(1.0, 0.42, 0.54, 0.18), Color(1.0, 0.46, 0.58, 0.35), 4.0)
+		elif unlocked:
+			fill_col = Color(0.14, 0.14, 0.22, 0.68)
+			border_col = Color(0.76, 0.74, 0.90, 0.46)
+			border_w = 1.6
+		else:
+			fill_col = Color(0.10, 0.10, 0.16, 0.50)
+			border_col = Color(0.62, 0.62, 0.74, 0.22)
+			border_w = 1.2
+
+		_draw_annular_sector(_wheel_center, r_in, r_out, a0, a1, fill_col, border_col, border_w)
+
+		# Иконка и подпись сектора
+		var r_mid: float = (r_in + r_out) * 0.5
+		var ic_pos: Vector2 = _wheel_center + Vector2.from_angle(mid_ang) * (r_mid - h * 0.012)
+		var lbl_pos: Vector2 = _wheel_center + Vector2.from_angle(mid_ang) * (r_mid + h * 0.048)
+		if i == 0:
+			ic_pos = _wheel_center + Vector2(0, -r_mid - h * 0.015)
+			lbl_pos = _wheel_center + Vector2(0, -r_mid + h * 0.045)
+		elif i == 4:
+			ic_pos = _wheel_center + Vector2(0, r_mid - h * 0.025)
+			lbl_pos = _wheel_center + Vector2(0, r_mid + h * 0.040)
+
+		var icon_col: Color
+		var txt_col: Color
+		if selected and unlocked:
+			icon_col = Color(1.0, 0.80, 0.78, 1.0)
+			txt_col = Color(1.0, 0.96, 0.98, 0.98)
+		elif unlocked:
+			icon_col = Color(0.86, 0.74, 1.0, 0.92)
+			txt_col = Color(0.95, 0.94, 0.99, 0.92)
+		else:
+			icon_col = Color(0.65, 0.64, 0.74, 0.28)
+			txt_col = Color(0.75, 0.74, 0.82, 0.36)
+
+		_draw_wheel_slot_icon(i, ic_pos, h * 0.045, icon_col)
+		var slbl: String = String(slot["slot_label"])
+		var sfs: int = int(clampf(h * 0.017, 10.0, 14.0))
+		_draw_centered_text(font, lbl_pos, slbl, sfs, txt_col)
+		if not unlocked:
+			_draw_centered_text(font, lbl_pos + Vector2(0, float(sfs) + 1.0), "ПУСТО", maxi(8, sfs - 3), Color(0.85, 0.82, 0.90, 0.28))
+
+	# Центральный диск «АРСЕНАЛ» со щитом и светящимся кольцом
+	var r_hub: float = _wheel_r_inner * 0.84
+	_draw_layer.draw_circle(_wheel_center, r_hub + 8.0, Color(0.96, 0.42, 0.62, 0.14))
+	_draw_layer.draw_circle(_wheel_center, r_hub, Color(0.11, 0.09, 0.16, 0.78))
+	_draw_layer.draw_arc(_wheel_center, r_hub, 0.0, TAU, 64, Color(1.0, 0.54, 0.60, 0.95), 3.0, true)
+	_draw_layer.draw_arc(_wheel_center, r_hub - 6.0, 0.0, TAU, 56, Color(0.74, 0.48, 0.98, 0.42), 1.5, true)
+	# 4 риски прицела на кольце
+	for k in 4:
+		var tick_ang: float = float(k) * PI * 0.5
+		var td := Vector2.from_angle(tick_ang)
+		_draw_layer.draw_line(_wheel_center + td * (r_hub - 12.0), _wheel_center + td * (r_hub + 12.0), Color(1.0, 0.62, 0.66, 0.92), 2.5, true)
+	_draw_shield_icon(_wheel_center + Vector2(0, 2.0), r_hub * 0.52, Color(0.32, 0.24, 0.44, 0.45))
+	var hub_fs: int = int(clampf(h * 0.032, 15.0, 26.0))
+	_draw_centered_text(font, _wheel_center + Vector2(0, float(hub_fs) * 0.34), "АРСЕНАЛ", hub_fs, Color(0.98, 0.96, 1.0, 0.96))
+
+	# Правая карточка характеристик оружия 1в1 как на фото
+	_draw_wheel_info_card(font, h)
+
+func _draw_wheel_info_card(font: Font, h: float) -> void:
+	var rc := _wheel_card_rect
+	_draw_round_rect(rc, 14.0, Color(0.11, 0.11, 0.17, 0.78), Color(1.0, 1.0, 1.0, 0.22), 1.4)
+
+	var slot: Dictionary = WHEEL_SLOTS[_wheel_selected_idx]
+	var unlocked: bool = bool(slot["unlocked"])
+	var wid: String = String(slot["id"])
+	var px: float = rc.position.x + rc.size.x * 0.09
+	var py: float = rc.position.y + h * 0.062
+
+	# Заголовок и подзаголовок
+	_draw_layer.draw_string(font, Vector2(px, py), String(slot["title"]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(clampf(h * 0.033, 16.0, 26.0)), Color(0.98, 0.98, 1.0, 0.98 if unlocked else 0.52))
+	_draw_layer.draw_string(font, Vector2(px, py + h * 0.032), String(slot["subtitle"]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(clampf(h * 0.019, 11.0, 15.0)), Color(0.84, 0.80, 0.92, 0.75))
+
+	# ПАТРОНЫ
+	var ammo_y: float = py + h * 0.078
+	_draw_layer.draw_string(font, Vector2(px, ammo_y), "ПАТРОНЫ", HORIZONTAL_ALIGNMENT_LEFT, -1, int(clampf(h * 0.020, 11.0, 15.0)), Color(0.92, 0.92, 0.98, 0.82))
+	var ammo_str: String = "—"
+	if wid == "ak74":
+		var mag: int = player.ammo_mag if player != null else 30
+		var resv: int = player.ammo_reserve if player != null else 120
+		ammo_str = "%d / %d" % [mag, resv]
+	elif wid == "fist":
+		ammo_str = "∞"
+	var ammo_fs: int = int(clampf(h * 0.022, 12.0, 17.0))
+	var ammo_w: float = font.get_string_size(ammo_str, HORIZONTAL_ALIGNMENT_LEFT, -1, ammo_fs).x
+	_draw_layer.draw_string(font, Vector2(rc.end.x - rc.size.x * 0.09 - ammo_w, ammo_y), ammo_str, HORIZONTAL_ALIGNMENT_LEFT, -1, ammo_fs, Color(0.98, 0.98, 1.0, 0.96))
+
+	# Разделительная линия
+	_draw_layer.draw_line(Vector2(px, ammo_y + h * 0.018), Vector2(rc.end.x - rc.size.x * 0.09, ammo_y + h * 0.018), Color(1, 1, 1, 0.14), 1.2)
+
+	# 3 сегментные шкалы характеристик: УРОН, СКОРОСТРЕЛЬНОСТЬ, ТОЧНОСТЬ
+	var bar_total_w: float = rc.size.x * 0.82
+	_draw_stat_bars(font, Vector2(px, ammo_y + h * 0.055), bar_total_w, h, "УРОН", float(slot["dmg"]))
+	_draw_stat_bars(font, Vector2(px, ammo_y + h * 0.118), bar_total_w, h, "СКОРОСТРЕЛЬНОСТЬ", float(slot["rof"]))
+	_draw_stat_bars(font, Vector2(px, ammo_y + h * 0.181), bar_total_w, h, "ТОЧНОСТЬ", float(slot["acc"]))
+
+	# Кнопка ВЫБРАТЬ (кораллово-розовый градиент как на фото)
+	var brc := _wheel_select_btn_rect
+	if unlocked:
+		_draw_round_rect(brc.grow(3.0), 12.0, Color(1.0, 0.44, 0.56, 0.25), Color(0, 0, 0, 0), 0.0)
+		_draw_round_rect(brc, 10.0, Color(0.98, 0.48, 0.54, 0.96), Color(1.0, 0.78, 0.80, 0.78), 1.5)
+		_draw_centered_text(font, brc.get_center() + Vector2(0, float(clampf(h * 0.022, 12.0, 17.0)) * 0.34), "ВЫБРАТЬ", int(clampf(h * 0.022, 12.0, 17.0)), Color(1, 1, 1, 0.98))
+	else:
+		_draw_round_rect(brc, 10.0, Color(0.22, 0.20, 0.28, 0.72), Color(1, 1, 1, 0.18), 1.2)
+		_draw_centered_text(font, brc.get_center() + Vector2(0, float(clampf(h * 0.022, 12.0, 17.0)) * 0.34), "ПУСТО", int(clampf(h * 0.020, 11.0, 15.0)), Color(0.82, 0.80, 0.88, 0.55))
+
+func _draw_stat_bars(font: Font, origin: Vector2, total_w: float, h: float, label: String, val: float) -> void:
+	_draw_layer.draw_string(font, origin, label, HORIZONTAL_ALIGNMENT_LEFT, -1, int(clampf(h * 0.017, 10.0, 13.0)), Color(0.92, 0.92, 0.98, 0.88))
+	var segs: int = 6
+	var gap: float = 5.0
+	var seg_w: float = (total_w - gap * float(segs - 1)) / float(segs)
+	var seg_h: float = clampf(h * 0.013, 6.0, 10.0)
+	var sy: float = origin.y + h * 0.014
+	for i in segs:
+		var sx: float = origin.x + float(i) * (seg_w + gap)
+		var fill_frac: float = clampf(val - float(i), 0.0, 1.0)
+		_draw_round_rect(Rect2(sx, sy, seg_w, seg_h), 3.0, Color(0.18, 0.18, 0.26, 0.75), Color(0, 0, 0, 0), 0.0)
+		if fill_frac > 0.01:
+			var t: float = float(i) / float(segs - 1)
+			var col := Color(0.58, 0.38, 0.94, 0.95).lerp(Color(1.0, 0.56, 0.44, 0.98), t)
+			_draw_round_rect(Rect2(sx, sy, seg_w * fill_frac, seg_h), 3.0, col, Color(0, 0, 0, 0), 0.0)
+
+func _draw_annular_sector(center: Vector2, r_in: float, r_out: float, a0: float, a1: float, fill_col: Color, border_col: Color, bw: float) -> void:
+	var steps: int = 18
+	var pts := PackedVector2Array()
+	for i in range(steps + 1):
+		var t: float = float(i) / float(steps)
+		var a: float = lerpf(a0, a1, t)
+		pts.append(center + Vector2.from_angle(a) * r_out)
+	for i in range(steps, -1, -1):
+		var t: float = float(i) / float(steps)
+		var a: float = lerpf(a0, a1, t)
+		pts.append(center + Vector2.from_angle(a) * r_in)
+	_draw_layer.draw_colored_polygon(pts, fill_col)
+	if bw > 0.0:
+		var loop_pts := pts.duplicate()
+		loop_pts.append(pts[0])
+		_draw_layer.draw_polyline(loop_pts, border_col, bw, true)
+
+func _draw_wheel_slot_icon(slot_idx: int, c: Vector2, s: float, col: Color) -> void:
+	match slot_idx:
+		0: # АВТОМАТ (AK-74M)
+			_draw_ak_silhouette(c + Vector2(-s * 1.45, -s * 0.35), s * 2.9, col)
+		1: # ВИНТОВКА (пустой слот)
+			_draw_layer.draw_line(c + Vector2(-s * 1.15, 0), c + Vector2(s * 1.15, 0), col, 3.0, true)
+			_draw_layer.draw_rect(Rect2(c.x - s * 0.35, c.y - s * 0.28, s * 0.55, s * 0.16), col)
+		2: # МЕТАТЕЛЬНОЕ (пустой слот)
+			_draw_layer.draw_circle(c + Vector2(s * 0.22, s * 0.15), s * 0.34, Color(0, 0, 0, 0))
+			_draw_layer.draw_arc(c + Vector2(s * 0.22, s * 0.15), s * 0.32, 0.0, TAU, 16, col, 2.2, true)
+			_draw_layer.draw_line(c + Vector2(-s * 0.38, s * 0.42), c + Vector2(-s * 0.12, -s * 0.36), col, 2.6, true)
+		3: # ДРОБОВИК (пустой слот)
+			_draw_layer.draw_line(c + Vector2(-s * 1.10, s * 0.12), c + Vector2(s * 1.10, -s * 0.06), col, 3.2, true)
+			_draw_layer.draw_rect(Rect2(c.x - s * 0.15, c.y + s * 0.02, s * 0.42, s * 0.14), col)
+		4: # КУЛАК
+			_draw_fist_icon(c, s * 0.72, col)
+		5: # БИТА / ЛОМ (пустой слот)
+			_draw_layer.draw_line(c + Vector2(-s * 0.55, s * 0.55), c + Vector2(s * 0.12, -s * 0.55), col, 3.8, true)
+			_draw_layer.draw_line(c + Vector2(s * 0.18, s * 0.52), c + Vector2(s * 0.58, -s * 0.45), col, 2.2, true)
+		6: # ПИСТОЛЕТ (пустой слот)
+			_draw_layer.draw_rect(Rect2(c.x - s * 0.55, c.y - s * 0.26, s * 1.10, s * 0.26), col)
+			_draw_layer.draw_line(c + Vector2(-s * 0.38, 0), c + Vector2(-s * 0.50, s * 0.50), col, 4.5, true)
+		7: # ПП (пустой слот)
+			_draw_layer.draw_rect(Rect2(c.x - s * 0.65, c.y - s * 0.24, s * 1.15, s * 0.30), col)
+			_draw_layer.draw_line(c + Vector2(-s * 0.20, 0), c + Vector2(-s * 0.20, s * 0.55), col, 4.0, true)
+
+func _draw_fist_icon(c: Vector2, s: float, col: Color) -> void:
+	_draw_round_rect(Rect2(c.x - s * 0.48, c.y - s * 0.18, s * 0.96, s * 0.80), 6.0, col, Color(0, 0, 0, 0), 0.0)
+	for k in 4:
+		var kx: float = c.x - s * 0.34 + float(k) * s * 0.225
+		_draw_layer.draw_circle(Vector2(kx, c.y - s * 0.26), s * 0.13, col)
+	_draw_layer.draw_line(c + Vector2(-s * 0.52, s * 0.18), c + Vector2(s * 0.02, -s * 0.02), Color(0.14, 0.12, 0.22, 0.55), 2.0, true)
 
 func _draw_joystick(h: float) -> void:
 	var c := _stick_center
@@ -525,8 +925,8 @@ func _draw_joystick(h: float) -> void:
 
 func _draw_all_buttons(font: Font, h: float) -> void:
 	for i in _buttons.size():
-		if i < 2:
-			continue # top_phone и pause уже отрисованы
+		if i < 3:
+			continue # top_phone, pause и weapon_card уже отрисованы
 		var btn: Dictionary = _buttons[i]
 		var bid: String = String(btn["id"])
 		var pressed: bool = _is_pressed(bid)
@@ -735,8 +1135,7 @@ func _draw_phone_icon(c: Vector2, s: float, col: Color) -> void:
 	_draw_round_rect(Rect2(c.x - s * 0.58, c.y - s * 0.95, s * 1.16, s * 1.90), 3.0, Color(0, 0, 0, 0), col, 2.0)
 	_draw_layer.draw_line(c + Vector2(-s * 0.22, s * 0.65), c + Vector2(s * 0.22, s * 0.65), col, 1.8, true)
 
-func _draw_ak_silhouette(origin: Vector2, w: float) -> void:
-	var col := Color(0.95, 0.97, 1.0, 0.92)
+func _draw_ak_silhouette(origin: Vector2, w: float, col: Color = Color(0.95, 0.97, 1.0, 0.92)) -> void:
 	_draw_layer.draw_rect(Rect2(origin.x, origin.y + 4, w * 0.18, 9), col) # приклад
 	_draw_layer.draw_rect(Rect2(origin.x + w * 0.18, origin.y + 3, w * 0.36, 8), col) # ствольная коробка
 	_draw_layer.draw_rect(Rect2(origin.x + w * 0.54, origin.y + 5, w * 0.42, 4), col) # ствол
@@ -800,6 +1199,7 @@ func _build_pause_menu() -> void:
 	btn_settings.text = "НАСТРОЙКИ"
 	btn_settings.custom_minimum_size = Vector2(0, 44)
 	btn_settings.pressed.connect(func():
+		Engine.time_scale = 1.0
 		AudioManager.play_ui_apply()
 		get_tree().change_scene_to_file(SETTINGS_SCENE)
 	)
@@ -809,6 +1209,7 @@ func _build_pause_menu() -> void:
 	btn_menu.text = "В ГЛАВНОЕ МЕНЮ"
 	btn_menu.custom_minimum_size = Vector2(0, 44)
 	btn_menu.pressed.connect(func():
+		Engine.time_scale = 1.0
 		AudioManager.play_ui_back()
 		get_tree().change_scene_to_file(MAIN_MENU_SCENE)
 	)
@@ -817,6 +1218,9 @@ func _build_pause_menu() -> void:
 func _toggle_pause(open: bool) -> void:
 	_pause_open = open
 	_pause_overlay.visible = open
+	if _wheel_open and open:
+		_wheel_open = false
+	Engine.time_scale = 1.0
 	_reset_all_touches()
 	if open:
 		AudioManager.play_ui_back(-2.0, 1.05)

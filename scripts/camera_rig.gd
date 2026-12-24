@@ -1,52 +1,54 @@
 class_name CameraRig
 extends Node3D
 
-## Камера 3-го лица в стиле GTA 6 / второго видео (плавная, за плечом, автослежение)
+## Камера 3-го лица 1в1 как на втором видео: всегда чётко за игроком, не дёргается и не убегает
 @export_group("Presets")
-@export var preset_distances: PackedFloat32Array = PackedFloat32Array([1.85, 2.35, 3.25])
-@export var preset_shoulders: PackedFloat32Array = PackedFloat32Array([0.42, 0.38, 0.28])
-@export var preset_heights: PackedFloat32Array = PackedFloat32Array([1.42, 1.46, 1.62])
-@export var preset_default_pitches_deg: PackedFloat32Array = PackedFloat32Array([-4.0, -6.5, -11.0])
+@export var preset_distances: PackedFloat32Array = PackedFloat32Array([1.90, 2.40, 3.25])
+@export var preset_shoulders: PackedFloat32Array = PackedFloat32Array([0.38, 0.35, 0.25])
+@export var preset_heights: PackedFloat32Array = PackedFloat32Array([1.44, 1.48, 1.62])
+@export var preset_default_pitches_deg: PackedFloat32Array = PackedFloat32Array([-5.0, -7.5, -12.0])
 @export_range(0, 2, 1) var default_preset_index: int = 1
 
 @export_group("Rotation & Limits")
 @export var min_pitch_deg: float = -45.0
-@export var max_pitch_deg: float = 34.0
+@export var max_pitch_deg: float = 32.0
 @export var sensitivity_x: float = 1.0
 @export var sensitivity_y: float = 0.85
 @export var invert_y: bool = false
 
 @export_group("FOV & Aim")
 @export var fov_idle_walk: float = 52.0
-@export var fov_jog: float = 55.0
-@export var fov_sprint: float = 60.0
+@export var fov_jog: float = 54.0
+@export var fov_sprint: float = 59.0
 @export var fov_aim: float = 38.0
 @export var fov_transition_time: float = 0.25
-@export var sprint_extra_distance: float = 0.30
+@export var sprint_extra_distance: float = 0.28
 @export var aim_distance: float = 1.42
 @export var aim_shoulder: float = 0.56
 @export var crouch_height_offset: float = -0.44
 
-@export_group("GTA6 Smooth Follow")
-@export var follow_k_horizontal: float = 16.0
-@export var follow_k_vertical: float = 11.0
-@export var auto_return_delay: float = 0.35
-@export var auto_return_max_stick_angle_deg: float = 155.0
-@export var follow_yaw_walk: float = 2.4
-@export var follow_yaw_jog: float = 4.0
-@export var follow_yaw_sprint: float = 5.2
-@export var auto_return_pitch_k: float = 2.4
+@export_group("Smooth Follow")
+@export var follow_k_horizontal: float = 24.0
+@export var follow_k_vertical: float = 16.0
+@export var auto_return_delay: float = 0.65
+# Доворачиваем только при движении вперёд/по диагонали (< 85°),
+# чтобы камера НИКОГДА не крутилась на 180° при шаге на камеру!
+@export var auto_return_max_stick_angle_deg: float = 85.0
+@export var follow_yaw_walk: float = 1.4
+@export var follow_yaw_jog: float = 2.4
+@export var follow_yaw_sprint: float = 3.2
+@export var auto_return_pitch_k: float = 1.8
 
 @export_group("Collision & Bobbing")
 @export var spring_arm_radius: float = 0.20
 @export var camera_near: float = 0.05
-@export var collision_pull_out_k: float = 6.0
+@export var collision_pull_out_k: float = 6.5
 @export var world_collision_mask: int = 1
 @export var enable_bobbing: bool = true
 @export var bob_amplitude_walk: float = 0.010
-@export var bob_amplitude_sprint: float = 0.024
-@export var bob_freq_walk: float = 7.8
-@export var bob_freq_sprint: float = 11.5
+@export var bob_amplitude_sprint: float = 0.022
+@export var bob_freq_walk: float = 7.6
+@export var bob_freq_sprint: float = 11.4
 
 @onready var yaw_node: Node3D = $Yaw
 @onready var pitch_node: Node3D = $Yaw/Pitch
@@ -56,7 +58,7 @@ extends Node3D
 
 var current_preset: int = 1
 var yaw_rad: float = 0.0
-var pitch_rad: float = deg_to_rad(-6.5)
+var pitch_rad: float = deg_to_rad(-7.5)
 var override_distance: float = -1.0
 var override_shoulder: float = -999.0
 var override_height: float = -1.0
@@ -70,8 +72,8 @@ var _target_player: CharacterBody3D = null
 var _pending_look_delta_deg: Vector2 = Vector2.ZERO
 var _smooth_look_deg: Vector2 = Vector2.ZERO
 var _time_since_swipe: float = 10.0
-var _current_arm_length: float = 2.35
-var _current_shoulder_x: float = 0.38
+var _current_arm_length: float = 2.40
+var _current_shoulder_x: float = 0.35
 var _current_crouch_y: float = 0.0
 var _current_pivot_pos: Vector3 = Vector3.ZERO
 var _current_fov: float = 52.0
@@ -104,7 +106,7 @@ func setup(player_body: CharacterBody3D) -> void:
 		spring_arm.add_excluded_object(_target_player.get_rid())
 		_current_pivot_pos = _target_player.global_position + Vector3(0.0, _get_target_height(), 0.0)
 		global_position = _current_pivot_pos
-		yaw_rad = _target_player.rotation.y + PI
+		yaw_rad = 0.0
 		pitch_rad = deg_to_rad(preset_default_pitches_deg[current_preset])
 		_apply_rig_transforms(0.0, false)
 		_initialized = true
@@ -160,13 +162,13 @@ func step_camera(
 	if not _initialized:
 		setup(_target_player)
 
-	# 1. Плавный свайп камеры с лёгкой инерцией (как на iPhone в GTA)
+	# 1. Плавный ручной свайп камеры
 	if _pending_look_delta_deg.length_squared() > 0.00001:
-		_smooth_look_deg = _smooth_look_deg.lerp(_pending_look_delta_deg, 1.0 - exp(-28.0 * delta))
+		_smooth_look_deg = _smooth_look_deg.lerp(_pending_look_delta_deg, 1.0 - exp(-26.0 * delta))
 		_pending_look_delta_deg = Vector2.ZERO
 		_time_since_swipe = 0.0
 	else:
-		_smooth_look_deg = _smooth_look_deg.lerp(Vector2.ZERO, 1.0 - exp(-16.0 * delta))
+		_smooth_look_deg = _smooth_look_deg.lerp(Vector2.ZERO, 1.0 - exp(-18.0 * delta))
 		_time_since_swipe += delta
 
 	if _smooth_look_deg.length_squared() > 0.00001:
@@ -182,15 +184,15 @@ func step_camera(
 	var target_crouch_y: float = crouch_height_offset if is_crouching else 0.0
 	_current_crouch_y = lerpf(_current_crouch_y, target_crouch_y, 1.0 - exp(-12.0 * delta))
 
-	# 2. Мягкое следование точки опоры за персонажем
+	# 2. Жёстко-плавная привязка точки опоры к игроку (персонаж НИКОГДА не убегает от камеры)
 	var desired_pivot: Vector3 = _target_player.global_position + Vector3(0.0, _get_target_height() + _current_crouch_y, 0.0)
 	_current_pivot_pos.x = lerpf(_current_pivot_pos.x, desired_pivot.x, 1.0 - exp(-follow_k_horizontal * delta))
 	_current_pivot_pos.z = lerpf(_current_pivot_pos.z, desired_pivot.z, 1.0 - exp(-follow_k_horizontal * delta))
 	_current_pivot_pos.y = lerpf(_current_pivot_pos.y, desired_pivot.y, 1.0 - exp(-follow_k_vertical * delta))
 	global_position = _current_pivot_pos
 
-	# 3. Активное GTA6-автослежение камеры за спиной персонажа при движении
-	var is_moving: bool = horizontal_speed > 0.20 and stick_input.length() > 0.12
+	# 3. Мягкое выравнивание за спиной ТОЛЬКО при движении вперёд/диагонально
+	var is_moving: bool = horizontal_speed > 0.25 and stick_input.length() > 0.16
 	if not is_free_look and not is_aiming and is_moving and _time_since_swipe >= auto_return_delay:
 		var stick_norm: Vector2 = stick_input.normalized()
 		var dot_fwd: float = clampf(stick_norm.dot(Vector2(0.0, -1.0)), -1.0, 1.0)
@@ -202,7 +204,6 @@ func step_camera(
 			elif gait_mode == 2:
 				k_yaw = follow_yaw_sprint
 
-			# Чем сильнее отклонение вбок, тем естественнее камера заходит за спину
 			var target_yaw: float = atan2(-move_dir_world.x, -move_dir_world.z)
 			yaw_rad = lerp_angle(yaw_rad, target_yaw, 1.0 - exp(-k_yaw * delta))
 
@@ -224,13 +225,13 @@ func step_camera(
 	camera.fov = _current_fov
 	camera.near = camera_near
 
-	# 5. Поворот, плечо и защита от стен
+	# 5. Применение углов и защита от стен
 	yaw_node.rotation = Vector3(0.0, yaw_rad, 0.0)
 	pitch_node.rotation = Vector3(pitch_rad + _recoil_pitch, 0.0, 0.0)
 
 	var desired_shoulder: float = aim_shoulder if is_aiming else _get_target_shoulder()
 	var safe_shoulder: float = _check_shoulder_raycast(desired_shoulder)
-	_current_shoulder_x = lerpf(_current_shoulder_x, safe_shoulder, 1.0 - exp(-15.0 * delta))
+	_current_shoulder_x = lerpf(_current_shoulder_x, safe_shoulder, 1.0 - exp(-16.0 * delta))
 	shoulder_node.position = Vector3(_current_shoulder_x, 0.0, 0.0)
 
 	var desired_dist: float = aim_distance if is_aiming else _get_target_distance(gait_mode == 2 and horizontal_speed > 0.2)
@@ -243,7 +244,7 @@ func step_camera(
 	else:
 		_current_arm_length = lerpf(_current_arm_length, hit_len, 1.0 - exp(-collision_pull_out_k * delta))
 
-	# 6. Мягкое покачивание камеры при шаге/беге
+	# 6. Мягкое покачивание при движении
 	var bob_y: float = 0.0
 	if enable_bobbing and not is_aiming and horizontal_speed > 0.25 and _target_player.is_on_floor():
 		var is_sprint: bool = (gait_mode == 2)

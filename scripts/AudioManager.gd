@@ -12,6 +12,7 @@ const PATH_STEP_WOOD_2: String = "res://assets/audio/step_wood_2.wav"
 const PATH_STEP_CARPET: String = "res://assets/audio/step_carpet.wav"
 const PATH_CROUCH: String = "res://assets/audio/crouch.wav"
 const PATH_RIFLE_RELOAD: String = "res://assets/audio/rifle_reload.wav"
+const PATH_AK74_SHOT: String = "res://assets/audio/ak74_shot.wav"
 const PATH_CAR_DOOR_START: String = "res://assets/audio/car_door_start.wav"
 
 const POOL_SIZE: int = 8
@@ -25,6 +26,7 @@ var _stream_step_wood_2: AudioStreamWAV = null
 var _stream_step_carpet: AudioStreamWAV = null
 var _stream_crouch: AudioStreamWAV = null
 var _stream_rifle_reload: AudioStreamWAV = null
+var _stream_ak74_shot: AudioStreamWAV = null
 var _stream_car_door_start: AudioStreamWAV = null
 
 var _sfx_players: Array[AudioStreamPlayer] = []
@@ -45,6 +47,7 @@ func _ready() -> void:
 	_stream_step_carpet = load(PATH_STEP_CARPET) as AudioStreamWAV
 	_stream_crouch = load(PATH_CROUCH) as AudioStreamWAV
 	_stream_rifle_reload = load(PATH_RIFLE_RELOAD) as AudioStreamWAV
+	_stream_ak74_shot = load(PATH_AK74_SHOT) as AudioStreamWAV
 	_stream_car_door_start = load(PATH_CAR_DOOR_START) as AudioStreamWAV
 
 	for i in POOL_SIZE:
@@ -107,6 +110,9 @@ func play_crouch() -> void:
 
 func play_rifle_reload() -> void:
 	_play_2d(_stream_rifle_reload, 0.5, 1.0)
+
+func play_ak74_shot() -> void:
+	_play_2d(_stream_ak74_shot, 1.0, _rng.randf_range(0.95, 1.06))
 
 func play_car_door_start() -> void:
 	_play_2d(_stream_car_door_start, 0.5, 1.0)

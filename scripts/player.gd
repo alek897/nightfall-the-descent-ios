@@ -2,6 +2,7 @@ class_name Player
 extends CharacterBody3D
 
 const MODEL_PATH: String = "res://characters/player.glb"
+const AK74_MODEL_PATH: String = "res://assets/models/ak74.glb"
 
 enum GaitMode {
 	WALK = 0,
@@ -36,6 +37,10 @@ enum GaitMode {
 @export var step_interval_sprint: float = 0.27
 @export var carpet_rect: Rect2 = Rect2(-1.45, -3.45, 2.90, 3.15)
 
+@export_group("AK-74 Weapon")
+@export var ak74_fire_rate: float = 0.105
+@export var ak74_reload_time: float = 2.6
+
 @onready var model_pivot: Node3D = $Model
 @onready var anim_tree: AnimationTree = $AnimationTree
 @onready var camera_rig: CameraRig = $CameraRig
@@ -45,13 +50,14 @@ var gait_mode: GaitMode = GaitMode.JOG
 var walk_locked: bool = false
 var stick_input: Vector2 = Vector2.ZERO
 
-# Игровые параметры для HUD
+# Игровые параметры для HUD и кругового меню оружия
 var hp: float = 100.0
 var max_hp: float = 100.0
 var armor: float = 78.0
 var max_armor: float = 100.0
 var money: int = 2450800
 var wanted_stars: int = 3
+var equipped_weapon: String = "ak74" # "ak74" или "fist"
 var ammo_mag: int = 30
 var ammo_mag_size: int = 30
 var ammo_reserve: int = 120
@@ -61,21 +67,30 @@ var is_aiming: bool = false
 var is_in_cover: bool = false
 var is_reloading: bool = false
 var is_on_phone: bool = false
+var is_fire_held: bool = false
 
 var _anim_player: AnimationPlayer = null
-var _state_machine: AnimationNodeStateMachinePlayback = null
-var _current_state: StringName = &"Locomotion"
+var _anim_names: Dictionary = {}
+var _current_anim: String = ""
 var _action_lock_timer: float = 0.0
 var _melee_combo_idx: int = 0
 var _melee_combo_reset: float = 0.0
-var _anim_names: Dictionary = {}
 
 var _time_since_stick_release: float = 1.0
 var _last_move_dir: Vector3 = Vector3.BACK
-var _using_fallback_idle: bool = false
 var _footstep_timer: float = 0.0
 var _was_moving: bool = false
 var _reload_timer: float = 0.0
+var _fire_cooldown: float = 0.0
+
+# 3D-модель АК-74, привязка к руке и вспышка выстрела
+var _model_scale: float = 1.0
+var _weapon_attach: BoneAttachment3D = null
+var _ak74_pivot: Node3D = null
+var _ak74_base_pos: Vector3 = Vector3(0.03, 0.04, 0.08)
+var _ak74_kick: float = 0.0
+var _muzzle_light: OmniLight3D = null
+var _muzzle_timer: float = 0.0
 
 func _ready() -> void:
 	collision_layer = 2
@@ -87,7 +102,8 @@ func _ready() -> void:
 
 	global_position = spawn_position
 	_load_player_model()
-	_setup_animation_tree()
+	_setup_animations()
+	_update_weapon_visibility()
 
 	if camera_rig != null:
 		camera_rig.setup(self)
@@ -103,157 +119,130 @@ func _load_player_model() -> void:
 
 	var aabb: AABB = _compute_mesh_aabb(inst)
 	if aabb.size.y > 0.01:
-		var scale_f: float = target_model_height / aabb.size.y
-		inst.scale = Vector3.ONE * scale_f
-		inst.position.y = -aabb.position.y * scale_f
+		_model_scale = target_model_height / aabb.size.y
+		inst.scale = Vector3.ONE * _model_scale
+		inst.position.y = -aabb.position.y * _model_scale
 
 	_anim_player = _find_animation_player(inst)
+	_attach_ak74_to_hand(inst)
 
-func _setup_animation_tree() -> void:
-	if _anim_player == null or anim_tree == null:
+func _attach_ak74_to_hand(char_root: Node3D) -> void:
+	var skel: Skeleton3D = _find_skeleton(char_root)
+	if skel == null:
+		return
+
+	var bone_name: String = "R_Hand"
+	if skel.find_bone(bone_name) == -1:
+		bone_name = "RightHand"
+		if skel.find_bone(bone_name) == -1:
+			return
+
+	_weapon_attach = BoneAttachment3D.new()
+	_weapon_attach.name = "RightHandWeapon"
+	_weapon_attach.bone_name = bone_name
+	skel.add_child(_weapon_attach)
+
+	_ak74_pivot = Node3D.new()
+	_ak74_pivot.name = "AK74Pivot"
+	# Компенсируем масштаб персонажа, чтобы автомат был реального размера ~0.94 м
+	var w_scale: float = (0.94 / maxf(_model_scale, 0.1))
+	_ak74_pivot.scale = Vector3.ONE * w_scale
+	_ak74_pivot.position = _ak74_base_pos
+	# Ориентация стволом вперёд для захвата двумя руками в анимации shoot/fire
+	_ak74_pivot.rotation_degrees = Vector3(-6.0, 90.0, 82.0)
+	_weapon_attach.add_child(_ak74_pivot)
+
+	var wp_packed: PackedScene = load(AK74_MODEL_PATH) as PackedScene
+	if wp_packed != null:
+		var ak_inst: Node3D = wp_packed.instantiate() as Node3D
+		ak_inst.name = "AK74Mesh"
+		# Новая облегчённая модель ak74.glb ориентирована стволом вдоль X и с основанием на Y=0
+		ak_inst.position = Vector3(0.0, -0.138, 0.0)
+		ak_inst.rotation_degrees = Vector3(0.0, -90.0, 0.0)
+		_ak74_pivot.add_child(ak_inst)
+
+	# Вспышка выстрела на дульном срезе
+	_muzzle_light = OmniLight3D.new()
+	_muzzle_light.name = "MuzzleFlash"
+	_muzzle_light.position = Vector3(0.0, 0.05, 0.54)
+	_muzzle_light.light_color = Color(1.0, 0.72, 0.30, 1.0)
+	_muzzle_light.light_energy = 4.5
+	_muzzle_light.omni_range = 5.0
+	_muzzle_light.visible = false
+	_ak74_pivot.add_child(_muzzle_light)
+
+func equip_weapon(weapon_id: String) -> void:
+	if weapon_id != "ak74" and weapon_id != "fist":
+		return
+	equipped_weapon = weapon_id
+	is_reloading = false
+	if equipped_weapon == "fist":
+		is_aiming = false
+		if camera_rig != null:
+			camera_rig.is_aiming = false
+	_update_weapon_visibility()
+	AudioManager.play_ui_apply(-2.0, 1.08 if weapon_id == "ak74" else 0.92)
+
+func _update_weapon_visibility() -> void:
+	if _ak74_pivot != null:
+		_ak74_pivot.visible = (equipped_weapon == "ak74")
+
+func _setup_animations() -> void:
+	if anim_tree != null:
+		anim_tree.active = false
+	if _anim_player == null:
 		return
 
 	var avail: PackedStringArray = _anim_player.get_animation_list()
-
-	# Точное сопоставление всех 19 анимаций нового персонажа
-	var a_idle: String = _pick_anim(avail, ["idle", "wait", "stand"], "")
-	var a_walk: String = _pick_anim(avail, ["walk"], "")
-	var a_run: String = _pick_anim(avail, ["run", "sprint", "jog"], a_walk)
-	var a_jump: String = _pick_anim(avail, ["jump"], "")
-	var a_fall: String = _pick_anim(avail, ["fall"], a_jump)
-	var a_fire: String = _pick_anim(avail, ["fire"], "")
-	var a_shoot: String = _pick_anim(avail, ["shoot"], a_fire)
-	var a_phone: String = _pick_anim(avail, ["make_a_call_02", "make_a_call", "call", "phone"], "")
-	var a_sit: String = _pick_anim(avail, ["sit", "crouch"], a_idle)
-	var a_box1: String = _pick_anim(avail, ["box_01"], "")
-	var a_box2: String = _pick_anim(avail, ["box_02"], a_box1)
-	var a_box3: String = _pick_anim(avail, ["box_03"], a_box1)
-	var a_hit1: String = _pick_anim(avail, ["hit_to_stomach"], "")
-	var a_hit2: String = _pick_anim(avail, ["hit_to_head"], a_hit1)
-	var a_defeat: String = _pick_anim(avail, ["defeat_03", "defeat"], "")
-
-	if a_walk == "" and avail.size() > 0:
-		a_walk = avail[0]
-	if a_idle == "":
-		a_idle = a_walk
-		_using_fallback_idle = true
-	if a_run == "":
-		a_run = a_walk
-
 	_anim_names = {
-		"idle": a_idle, "walk": a_walk, "run": a_run,
-		"jump": a_jump, "fall": a_fall, "fire": a_fire,
-		"shoot": a_shoot, "phone": a_phone, "sit": a_sit,
-		"box_01": a_box1, "box_02": a_box2, "box_03": a_box3,
-		"hit_1": a_hit1, "hit_2": a_hit2, "defeat": a_defeat
+		"idle": _pick_exact(avail, ["idle", "wait"], ""),
+		"walk": _pick_exact(avail, ["walk"], ""),
+		"run": _pick_exact(avail, ["run", "sprint", "jog"], ""),
+		"jump": _pick_exact(avail, ["jump"], ""),
+		"fall": _pick_exact(avail, ["fall"], ""),
+		"fire": _pick_exact(avail, ["fire"], ""),
+		"shoot": _pick_exact(avail, ["shoot"], ""),
+		"phone": _pick_exact(avail, ["make_a_call_02", "make_a_call", "call"], ""),
+		"sit": _pick_exact(avail, ["sit", "crouch"], ""),
+		"box_01": _pick_exact(avail, ["box_01"], ""),
+		"box_02": _pick_exact(avail, ["box_02"], ""),
+		"box_03": _pick_exact(avail, ["box_03"], ""),
+		"hit_1": _pick_exact(avail, ["hit_to_stomach"], ""),
+		"hit_2": _pick_exact(avail, ["hit_to_head"], ""),
+		"defeat": _pick_exact(avail, ["defeat_03", "defeat"], ""),
 	}
 
-	# Зацикливаем только непрерывные анимации
-	for loop_name in [a_idle, a_walk, a_run, a_fall, a_shoot, a_sit, a_phone]:
-		if loop_name != "" and _anim_player.has_animation(loop_name):
-			var ar: Animation = _anim_player.get_animation(loop_name)
-			if ar != null:
-				ar.loop_mode = Animation.LOOP_LINEAR
+	if _anim_names["walk"] == "" and avail.size() > 0:
+		_anim_names["walk"] = avail[0]
+	if _anim_names["idle"] == "":
+		_anim_names["idle"] = _anim_names["walk"]
+	if _anim_names["run"] == "":
+		_anim_names["run"] = _anim_names["walk"]
 
-	# Одноразовые анимации без цикла
-	for once_name in [a_jump, a_fire, a_box1, a_box2, a_box3, a_hit1, a_hit2, a_defeat]:
-		if once_name != "" and _anim_player.has_animation(once_name):
-			var ao: Animation = _anim_player.get_animation(once_name)
-			if ao != null:
-				ao.loop_mode = Animation.LOOP_NONE
+	for key in ["idle", "walk", "run", "fall", "shoot", "sit", "phone"]:
+		var a_name: String = String(_anim_names[key])
+		if a_name != "" and _anim_player.has_animation(a_name):
+			_anim_player.get_animation(a_name).loop_mode = Animation.LOOP_LINEAR
 
-	# 1. Дерево Locomotion (idle -> walk -> jog -> sprint)
-	var blend_space := AnimationNodeBlendSpace1D.new()
-	blend_space.min_space = 0.0
-	blend_space.max_space = sprint_speed
-	blend_space.snap = 0.1
+	for key in ["jump", "fire", "box_01", "box_02", "box_03", "hit_1", "hit_2", "defeat"]:
+		var a_name: String = String(_anim_names[key])
+		if a_name != "" and _anim_player.has_animation(a_name):
+			_anim_player.get_animation(a_name).loop_mode = Animation.LOOP_NONE
 
-	var n_idle := AnimationNodeAnimation.new()
-	n_idle.animation = a_idle
-	blend_space.add_blend_point(n_idle, 0.0)
+	_play_anim("idle", 0.0, 1.0)
 
-	var n_walk := AnimationNodeAnimation.new()
-	n_walk.animation = a_walk
-	blend_space.add_blend_point(n_walk, walk_speed)
-
-	var n_jog := AnimationNodeAnimation.new()
-	n_jog.animation = a_run
-	blend_space.add_blend_point(n_jog, jog_speed)
-
-	var n_sprint := AnimationNodeAnimation.new()
-	n_sprint.animation = a_run
-	blend_space.add_blend_point(n_sprint, sprint_speed)
-
-	var time_scale := AnimationNodeTimeScale.new()
-	var loco_tree := AnimationNodeBlendTree.new()
-	loco_tree.add_node(&"BlendSpace", blend_space)
-	loco_tree.add_node(&"TimeScale", time_scale)
-	loco_tree.connect_node(&"TimeScale", 0, &"BlendSpace")
-	loco_tree.connect_node(&"output", 0, &"TimeScale")
-
-	var sm := AnimationNodeStateMachine.new()
-	sm.add_node(&"Locomotion", loco_tree, Vector2(180, 120))
-
-	var start_tr := AnimationNodeStateMachineTransition.new()
-	start_tr.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO
-	sm.add_transition(&"Start", &"Locomotion", start_tr)
-
-	# 2. Добавляем остальные состояния и плавные переходы
-	var extra_states: Dictionary = {
-		&"Jump": a_jump,
-		&"Fall": a_fall,
-		&"Fire": a_fire,
-		&"Aim": a_shoot,
-		&"Phone": a_phone,
-		&"Crouch": a_sit,
-		&"Box1": a_box1,
-		&"Box2": a_box2,
-		&"Box3": a_box3,
-		&"Hit1": a_hit1,
-		&"Hit2": a_hit2,
-		&"Defeat": a_defeat,
-	}
-
-	var pos_y: float = 0.0
-	for st_name in extra_states.keys():
-		var anim_str: String = String(extra_states[st_name])
-		if anim_str == "" or not _anim_player.has_animation(anim_str):
-			continue
-		var an := AnimationNodeAnimation.new()
-		an.animation = anim_str
-		sm.add_node(st_name, an, Vector2(460, pos_y))
-		pos_y += 70.0
-
-		var tr_to := AnimationNodeStateMachineTransition.new()
-		tr_to.xfade_time = 0.14
-		sm.add_transition(&"Locomotion", st_name, tr_to)
-
-		if st_name != &"Defeat":
-			var tr_back := AnimationNodeStateMachineTransition.new()
-			tr_back.xfade_time = 0.18
-			sm.add_transition(st_name, &"Locomotion", tr_back)
-
-	anim_tree.tree_root = sm
-	anim_tree.anim_player = anim_tree.get_path_to(_anim_player)
-	anim_tree.active = true
-	_state_machine = anim_tree.get("parameters/playback") as AnimationNodeStateMachinePlayback
-	if _state_machine != null:
-		_state_machine.travel(&"Locomotion")
-		_current_state = &"Locomotion"
-
-func _travel_state(target: StringName, lock_sec: float = 0.0) -> void:
-	if _state_machine == null:
+func _play_anim(key: String, blend: float = 0.16, speed: float = 1.0, force: bool = false) -> void:
+	if _anim_player == null:
 		return
-	var sm := anim_tree.tree_root as AnimationNodeStateMachine
-	if sm == null or not sm.has_node(target):
+	var a_name: String = String(_anim_names.get(key, ""))
+	if a_name == "" or not _anim_player.has_animation(a_name):
 		return
-	if _current_state != target:
-		_state_machine.travel(target)
-		_current_state = target
-	if lock_sec > 0.0:
-		_action_lock_timer = lock_sec
+	_anim_player.speed_scale = speed
+	if force or _current_anim != a_name or not _anim_player.is_playing():
+		_anim_player.play(a_name, blend)
+		_current_anim = a_name
 
-func _get_anim_duration(key: String, fallback: float = 0.8) -> float:
+func _get_anim_duration(key: String, fallback: float = 0.7) -> float:
 	if _anim_player == null:
 		return fallback
 	var a_name: String = String(_anim_names.get(key, ""))
@@ -282,11 +271,11 @@ func toggle_crouch() -> void:
 		camera_rig.is_crouching = is_crouching
 	AudioManager.play_crouch()
 	if is_crouching:
-		_travel_state(&"Crouch", 0.0)
-	else:
-		_travel_state(&"Locomotion", 0.0)
+		_play_anim("sit", 0.2, 1.0)
 
 func toggle_aim() -> void:
+	if equipped_weapon == "fist":
+		return
 	is_aiming = not is_aiming
 	is_on_phone = false
 	if is_aiming and is_crouching:
@@ -296,7 +285,8 @@ func toggle_aim() -> void:
 	if camera_rig != null:
 		camera_rig.is_aiming = is_aiming
 	AudioManager.play_ui_apply(-6.0, 1.18)
-	_travel_state(&"Aim" if is_aiming else &"Locomotion", 0.0)
+	if is_aiming:
+		_play_anim("shoot", 0.16, 1.0)
 
 func toggle_phone() -> void:
 	is_on_phone = not is_on_phone
@@ -306,7 +296,8 @@ func toggle_phone() -> void:
 		camera_rig.is_aiming = false
 		camera_rig.is_crouching = false
 	AudioManager.play_notification()
-	_travel_state(&"Phone" if is_on_phone else &"Locomotion", 0.0)
+	if is_on_phone:
+		_play_anim("phone", 0.2, 1.0)
 
 func toggle_cover() -> void:
 	is_in_cover = not is_in_cover
@@ -323,7 +314,8 @@ func jump() -> void:
 			camera_rig.is_crouching = false
 		velocity.y = jump_velocity
 		AudioManager.play_footstep(_detect_floor_surface(), 2)
-		_travel_state(&"Jump", minf(_get_anim_duration("jump", 0.9), 0.95))
+		_action_lock_timer = minf(_get_anim_duration("jump", 0.85), 0.90)
+		_play_anim("jump", 0.12, 1.15, true)
 
 func melee_attack() -> void:
 	if _action_lock_timer > 0.12:
@@ -336,33 +328,44 @@ func melee_attack() -> void:
 		camera_rig.is_crouching = false
 
 	var keys := ["box_01", "box_02", "box_03"]
-	var states := [&"Box1", &"Box2", &"Box3"]
 	var idx: int = _melee_combo_idx % 3
 	_melee_combo_idx = (idx + 1) % 3
 	_melee_combo_reset = 1.6
 
-	var dur: float = minf(_get_anim_duration(keys[idx], 0.75), 0.85)
-	_travel_state(states[idx], dur)
+	_action_lock_timer = minf(_get_anim_duration(keys[idx], 0.72), 0.82)
+	_play_anim(keys[idx], 0.12, 1.2, true)
 	AudioManager.play_ui_back(-2.0, 0.82 + float(idx) * 0.08)
 
 func fire_weapon() -> bool:
-	if is_reloading or ammo_mag <= 0:
-		if not is_reloading and ammo_reserve > 0:
+	if equipped_weapon == "fist":
+		melee_attack()
+		return true
+	if _fire_cooldown > 0.0 or is_reloading:
+		return false
+	if ammo_mag <= 0:
+		if ammo_reserve > 0:
 			reload_weapon()
 		return false
+
 	is_on_phone = false
 	ammo_mag -= 1
+	_fire_cooldown = ak74_fire_rate
+	_ak74_kick = 0.065
+	_muzzle_timer = 0.045
+	if _muzzle_light != null:
+		_muzzle_light.visible = true
 	if camera_rig != null:
-		camera_rig.add_recoil(1.0)
-	AudioManager.play_ui_back(-4.0, 0.72)
-	_travel_state(&"Fire", minf(_get_anim_duration("fire", 0.55), 0.65))
+		camera_rig.add_recoil(1.15)
+	AudioManager.play_ak74_shot()
+	_play_anim("fire", 0.05, 1.6, true)
+	_action_lock_timer = 0.18
 	return true
 
 func reload_weapon() -> bool:
-	if is_reloading or ammo_mag >= ammo_mag_size or ammo_reserve <= 0:
+	if equipped_weapon != "ak74" or is_reloading or ammo_mag >= ammo_mag_size or ammo_reserve <= 0:
 		return false
 	is_reloading = true
-	_reload_timer = 2.6
+	_reload_timer = ak74_reload_time
 	AudioManager.play_rifle_reload()
 	return true
 
@@ -373,9 +376,11 @@ func take_damage(amount: float) -> void:
 		amount -= absorbed
 	hp = maxf(0.0, hp - amount)
 	if hp <= 0.0:
-		_travel_state(&"Defeat", 99.0)
+		_action_lock_timer = 99.0
+		_play_anim("defeat", 0.15, 1.0, true)
 	else:
-		_travel_state(&"Hit1" if randf() < 0.5 else &"Hit2", 0.65)
+		_action_lock_timer = 0.6
+		_play_anim("hit_1" if randf() < 0.5 else "hit_2", 0.1, 1.0, true)
 
 func use_medkit() -> bool:
 	if hp >= max_hp:
@@ -391,23 +396,11 @@ func use_armor() -> bool:
 	AudioManager.play_ui_apply(-2.0, 0.96)
 	return true
 
-func play_crouch_sfx() -> void:
-	AudioManager.play_crouch()
-
-func play_reload_sfx() -> void:
-	AudioManager.play_rifle_reload()
-
-func play_car_enter_sfx() -> void:
-	AudioManager.play_car_door_start()
-
 func get_gait_label() -> String:
 	match gait_mode:
-		GaitMode.WALK:
-			return "ШАГ"
-		GaitMode.JOG:
-			return "БЕГ"
-		GaitMode.SPRINT:
-			return "СПРИНТ"
+		GaitMode.WALK: return "ШАГ"
+		GaitMode.JOG: return "БЕГ"
+		GaitMode.SPRINT: return "СПРИНТ"
 	return "БЕГ"
 
 func _detect_floor_surface() -> String:
@@ -423,10 +416,8 @@ func _update_footsteps(delta: float, h_speed: float) -> void:
 
 	var interval: float = step_interval_walk
 	if not is_crouching:
-		if gait_mode == GaitMode.JOG:
-			interval = step_interval_jog
-		elif gait_mode == GaitMode.SPRINT:
-			interval = step_interval_sprint
+		if gait_mode == GaitMode.JOG: interval = step_interval_jog
+		elif gait_mode == GaitMode.SPRINT: interval = step_interval_sprint
 	else:
 		interval = 0.62
 
@@ -446,6 +437,22 @@ func _physics_process(delta: float) -> void:
 		global_position = spawn_position
 		velocity = Vector3.ZERO
 
+	# Автоматическая стрельба при удержании ОГОНЬ (как в GTA 6)
+	if _fire_cooldown > 0.0:
+		_fire_cooldown -= delta
+	if is_fire_held and equipped_weapon == "ak74" and not is_reloading:
+		fire_weapon()
+
+	# Отдача и вспышка АК-74
+	if _ak74_kick > 0.001:
+		_ak74_kick = lerpf(_ak74_kick, 0.0, 1.0 - exp(-22.0 * delta))
+		if _ak74_pivot != null:
+			_ak74_pivot.position = _ak74_base_pos + Vector3(0.0, _ak74_kick * 0.25, -_ak74_kick)
+	if _muzzle_timer > 0.0:
+		_muzzle_timer -= delta
+		if _muzzle_timer <= 0.0 and _muzzle_light != null:
+			_muzzle_light.visible = false
+
 	if _melee_combo_reset > 0.0:
 		_melee_combo_reset -= delta
 		if _melee_combo_reset <= 0.0:
@@ -453,13 +460,6 @@ func _physics_process(delta: float) -> void:
 
 	if _action_lock_timer > 0.0:
 		_action_lock_timer -= delta
-		if _action_lock_timer <= 0.0 and is_on_floor():
-			if is_aiming:
-				_travel_state(&"Aim", 0.0)
-			elif is_crouching:
-				_travel_state(&"Crouch", 0.0)
-			else:
-				_travel_state(&"Locomotion", 0.0)
 
 	if is_reloading:
 		_reload_timer -= delta
@@ -482,25 +482,18 @@ func _physics_process(delta: float) -> void:
 			gait_mode = GaitMode.JOG
 	else:
 		_time_since_stick_release = 0.0
-		# Если игрок начал идти — отменяем телефон / сидение
 		if is_on_phone:
 			is_on_phone = false
-			_travel_state(&"Locomotion", 0.0)
-		elif is_crouching and _current_state == &"Crouch":
+		elif is_crouching:
 			is_crouching = false
 			if camera_rig != null:
 				camera_rig.is_crouching = false
-			_travel_state(&"Locomotion", 0.0)
 
 	var max_spd: float = jog_speed
-	if is_crouching:
-		max_spd = crouch_speed
-	elif walk_locked or gait_mode == GaitMode.WALK:
-		max_spd = walk_speed
-	elif gait_mode == GaitMode.SPRINT:
-		max_spd = sprint_speed
-	elif stick_mag < 0.52:
-		max_spd = walk_speed
+	if is_crouching: max_spd = crouch_speed
+	elif walk_locked or gait_mode == GaitMode.WALK: max_spd = walk_speed
+	elif gait_mode == GaitMode.SPRINT: max_spd = sprint_speed
+	elif stick_mag < 0.52: max_spd = walk_speed
 
 	var desired_h_vel: Vector3 = Vector3.ZERO
 	if stick_mag > 0.01 and camera_rig != null:
@@ -520,10 +513,10 @@ func _physics_process(delta: float) -> void:
 
 			var turn_k: float = turn_k_sprint if gait_mode == GaitMode.SPRINT else turn_k_walk
 			var target_yaw: float = atan2(move_dir.x, move_dir.z)
-			if is_aiming:
+			if is_aiming or is_fire_held:
 				target_yaw = camera_rig.get_yaw_rad() + PI
 			model_pivot.rotation.y = lerp_angle(model_pivot.rotation.y, target_yaw, 1.0 - exp(-turn_k * delta))
-	elif is_aiming and camera_rig != null:
+	elif (is_aiming or is_fire_held) and camera_rig != null:
 		var aim_yaw: float = camera_rig.get_yaw_rad() + PI
 		model_pivot.rotation.y = lerp_angle(model_pivot.rotation.y, aim_yaw, 1.0 - exp(-16.0 * delta))
 
@@ -535,49 +528,62 @@ func _physics_process(delta: float) -> void:
 
 	if not is_on_floor():
 		velocity.y -= gravity * delta
-		if velocity.y < -1.8 and _action_lock_timer <= 0.0:
-			_travel_state(&"Fall", 0.0)
 	elif velocity.y < 0.0:
 		velocity.y = -0.1
-		if _current_state == &"Fall":
-			_travel_state(&"Locomotion", 0.0)
 
 	move_and_slide()
 
 	var actual_h_speed: float = Vector2(velocity.x, velocity.z).length()
-	_update_animation_tree(actual_h_speed)
+	_update_locomotion_anim(actual_h_speed)
 	_update_footsteps(delta, actual_h_speed)
 
 	if camera_rig != null:
 		camera_rig.step_camera(delta, combined, int(gait_mode), actual_h_speed, _last_move_dir)
 
-func _update_animation_tree(h_speed: float) -> void:
-	if anim_tree == null:
+func _update_locomotion_anim(h_speed: float) -> void:
+	if _action_lock_timer > 0.0:
 		return
-	anim_tree.set("parameters/Locomotion/BlendSpace/blend_position", h_speed)
+	if not is_on_floor() and velocity.y < -1.8:
+		_play_anim("fall", 0.16, 1.0)
+		return
+	if is_on_phone:
+		_play_anim("phone", 0.2, 1.0)
+		return
+	if is_crouching:
+		_play_anim("sit", 0.2, 1.0)
+		return
+	if is_aiming or (equipped_weapon == "ak74" and h_speed < 0.12):
+		_play_anim("shoot" if equipped_weapon == "ak74" else "idle", 0.18, 1.0)
+		return
 
-	var scale_val: float = 1.0
-	if h_speed < 0.08:
-		scale_val = 0.0 if _using_fallback_idle else 1.0
-	elif h_speed <= walk_speed:
-		scale_val = clampf(h_speed / maxf(walk_speed, 0.1), 0.55, 1.25)
-	elif h_speed <= jog_speed:
-		scale_val = clampf(h_speed / maxf(jog_speed, 0.1), 0.78, 1.22)
+	if h_speed < 0.12:
+		_play_anim("idle", 0.20, 1.0)
+	elif h_speed <= walk_speed + 0.35:
+		_play_anim("walk", 0.18, clampf(h_speed / maxf(walk_speed, 0.1), 0.70, 1.25))
+	elif h_speed <= jog_speed + 0.55:
+		_play_anim("run", 0.16, clampf(h_speed / maxf(jog_speed, 0.1), 0.85, 1.15))
 	else:
-		scale_val = clampf(h_speed / maxf(sprint_speed, 0.1), 0.90, 1.45)
+		_play_anim("run", 0.14, clampf(h_speed / maxf(jog_speed, 0.1), 1.15, 1.50))
 
-	anim_tree.set("parameters/Locomotion/TimeScale/scale", scale_val)
-
-func _pick_anim(avail: PackedStringArray, keywords: Array[String], fallback: String) -> String:
-	for kw in keywords:
-		var kw_low: String = kw.to_lower()
-		for a_name in avail:
-			if a_name.to_lower() == kw_low:
-				return a_name
-		for a_name in avail:
-			if kw_low in a_name.to_lower():
-				return a_name
+func _pick_exact(avail: PackedStringArray, names: Array[String], fallback: String) -> String:
+	for n in names:
+		var nl: String = n.to_lower()
+		for a in avail:
+			if a.to_lower() == nl:
+				return a
+		for a in avail:
+			if nl in a.to_lower():
+				return a
 	return fallback
+
+func _find_skeleton(node: Node) -> Skeleton3D:
+	if node is Skeleton3D:
+		return node as Skeleton3D
+	for ch in node.get_children():
+		var res := _find_skeleton(ch)
+		if res != null:
+			return res
+	return null
 
 func _compute_mesh_aabb(node: Node) -> AABB:
 	var found: bool = false

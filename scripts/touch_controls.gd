@@ -352,6 +352,10 @@ func _confirm_wheel_selection() -> void:
 func _input(event: InputEvent) -> void:
 	if _pause_open:
 		return
+	if player != null and player.is_dead:
+		if event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed:
+			player.respawn()
+		return
 
 	if event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
@@ -545,8 +549,10 @@ func _on_draw_hud() -> void:
 	_draw_top_right_hud(font, h)
 	_draw_joystick(h)
 	_draw_all_buttons(font, h)
-	if player != null and player.is_aiming:
+	if player != null and not player.is_dead and (player.is_aiming or player.equipped_weapon == "ak74"):
 		_draw_crosshair()
+	if player != null and player.is_dead:
+		_draw_wasted_overlay(font, h)
 	if _toast_timer > 0.0 and _toast_text != "":
 		_draw_toast(font, h)
 
@@ -1057,6 +1063,12 @@ func _draw_crosshair() -> void:
 	_draw_layer.draw_line(c + Vector2(5, 0), c + Vector2(12, 0), col, 1.8, true)
 	_draw_layer.draw_line(c + Vector2(0, -12), c + Vector2(0, -5), col, 1.8, true)
 	_draw_layer.draw_line(c + Vector2(0, 5), c + Vector2(0, 12), col, 1.8, true)
+
+func _draw_wasted_overlay(font: Font, h: float) -> void:
+	_draw_layer.draw_rect(Rect2(Vector2.ZERO, _vp_size), Color(0.18, 0.02, 0.04, 0.62))
+	var c := _vp_size * 0.5
+	_draw_centered_text(font, c + Vector2(0, -10), "ПОТРАЧЕНО", int(clampf(h * 0.09, 32.0, 64.0)), Color(1.0, 0.24, 0.28, 0.98))
+	_draw_centered_text(font, c + Vector2(0, h * 0.07), "НАЖМИТЕ ЧТОБЫ ВОЗРОДИТЬСЯ", int(clampf(h * 0.028, 14.0, 22.0)), Color(1.0, 1.0, 1.0, 0.88))
 
 func _draw_toast(font: Font, h: float) -> void:
 	var cx: float = _safe_rect.position.x + _safe_rect.size.x * 0.5

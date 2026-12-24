@@ -3,6 +3,7 @@ extends CharacterBody3D
 
 const MODEL_PATH: String = "res://characters/player.glb"
 const AK74_MODEL_PATH: String = "res://assets/models/ak74.glb"
+const CombatVFX = preload("res://scripts/CombatVFX.gd")
 
 enum GaitMode {
 	WALK = 0,
@@ -68,6 +69,7 @@ var is_in_cover: bool = false
 var is_reloading: bool = false
 var is_on_phone: bool = false
 var is_fire_held: bool = false
+var is_dead: bool = false
 
 var _anim_player: AnimationPlayer = null
 var _anim_names: Dictionary = {}
@@ -101,7 +103,7 @@ var _muzzle_timer: float = 0.0
 
 func _ready() -> void:
 	collision_layer = 2
-	collision_mask = 1
+	collision_mask = 1 | 4
 	floor_max_angle = deg_to_rad(max_slope_deg)
 	floor_snap_length = floor_snap_dist
 	floor_stop_on_slope = true
@@ -490,7 +492,8 @@ func melee_attack() -> void:
 		if cop != null and cop.has_method("take_damage"):
 			var d: float = global_position.distance_to(cop.global_position)
 			if d <= 2.15:
-				cop.take_damage(18.0, false)
+				cop.take_damage(20.0, false)
+				CombatVFX.spawn_blood_burst(get_parent(), cop.global_position + Vector3(0.0, 1.2, 0.0), (global_position - cop.global_position).normalized())
 
 func fire_weapon() -> bool:
 	if equipped_weapon == "fist":
@@ -513,18 +516,43 @@ func fire_weapon() -> bool:
 	if camera_rig != null:
 		camera_rig.add_recoil(1.15)
 	AudioManager.play_ak74_shot()
-	_action_lock_timer = 0.06
-	# Проверка попадания по полицейскому перед игроком
-	var fwd_hit: Vector3 = model_pivot.global_basis.z.normalized()
-	for cop in get_tree().get_nodes_in_group("police"):
-		if cop != null and cop.has_method("take_damage"):
-			var to_cop: Vector3 = cop.global_position - global_position
-			to_cop.y = 0.0
-			var dist_cop: float = to_cop.length()
-			if dist_cop < 10.0 and (dist_cop < 1.2 or to_cop.normalized().dot(fwd_hit) > 0.62):
-				cop.take_damage(24.0, false)
-			elif cop.has_method("trigger_aggro"):
-				cop.trigger_aggro(4)
+	_action_lock_timer = 0.05
+	# GTA 6 стрельба: рейкаст строго из центра перекрестия, трассер — из дула АК-74М
+	var vfx_root: Node = get_parent()
+	var muzzle_pos: Vector3 = _muzzle_light.global_position if _muzzle_light != null else (global_position + Vector3(0.0, 1.35, 0.0))
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	var hit_end: Vector3 = muzzle_pos + model_pivot.global_basis.z.normalized() * 35.0
+	var hit_cop: bool = false
+
+	if cam != null and space != null:
+		var center: Vector2 = get_viewport().get_visible_rect().size * 0.5
+		var ray_origin: Vector3 = cam.project_ray_origin(center)
+		var ray_dir: Vector3 = cam.project_ray_normal(center)
+		var query := PhysicsRayQueryParameters3D.create(ray_origin, ray_origin + ray_dir * 60.0, 1 | 4)
+		query.exclude = [get_rid()]
+		var res: Dictionary = space.intersect_ray(query)
+		if not res.is_empty():
+			hit_end = res["position"]
+			var hit_n: Vector3 = res["normal"]
+			var col: Object = res["collider"]
+			if col != null and col.is_in_group("police") and col.has_method("take_damage"):
+				hit_cop = true
+				var is_head: bool = (hit_end.y - (col as Node3D).global_position.y) >= 1.48
+				col.call("take_damage", 25.0, is_head)
+				CombatVFX.spawn_blood_burst(vfx_root, hit_end, hit_n)
+			else:
+				CombatVFX.spawn_bullet_hole(vfx_root, hit_end, hit_n)
+				CombatVFX.spawn_impact_sparks(vfx_root, hit_end, hit_n)
+		else:
+			hit_end = ray_origin + ray_dir * 35.0
+
+	CombatVFX.spawn_tracer(vfx_root, muzzle_pos, hit_end)
+
+	if not hit_cop:
+		for cop in get_tree().get_nodes_in_group("police"):
+			if cop != null and cop.has_method("trigger_aggro"):
+				cop.call("trigger_aggro", 4)
 	return true
 
 func reload_weapon() -> bool:
@@ -536,17 +564,25 @@ func reload_weapon() -> bool:
 	return true
 
 func take_damage(amount: float) -> void:
+	if is_dead:
+		return
 	if armor > 0.0:
 		var absorbed := minf(armor, amount * 0.65)
 		armor -= absorbed
 		amount -= absorbed
 	hp = maxf(0.0, hp - amount)
 	if hp <= 0.0:
+		is_dead = true
+		is_fire_held = false
+		is_aiming = false
+		if camera_rig != null:
+			camera_rig.is_aiming = false
 		_action_lock_timer = 99.0
 		_play_anim("defeat", 0.15, 1.0, true)
+		AudioManager.play_crouch()
 	else:
-		_action_lock_timer = 0.6
-		_play_anim("hit_1" if randf() < 0.5 else "hit_2", 0.1, 1.0, true)
+		_action_lock_timer = 0.35
+		_play_anim("hit_1" if randf() < 0.5 else "hit_2", 0.1, 1.2, true)
 
 func use_medkit() -> bool:
 	if hp >= max_hp:
@@ -598,7 +634,33 @@ func _update_footsteps(delta: float, h_speed: float) -> void:
 		AudioManager.play_footstep(_detect_floor_surface(), 0 if is_crouching else int(gait_mode))
 		_footstep_timer = interval
 
+func respawn() -> void:
+	is_dead = false
+	hp = max_hp
+	armor = max_armor * 0.78
+	wanted_stars = 0
+	ammo_mag = ammo_mag_size
+	ammo_reserve = 120
+	is_reloading = false
+	is_fire_held = false
+	_action_lock_timer = 0.0
+	global_position = spawn_position
+	velocity = Vector3.ZERO
+	_play_anim("idle", 0.1, 1.0, true)
+	for cop in get_tree().get_nodes_in_group("police"):
+		if cop != null and cop.has_method("reset_peaceful"):
+			cop.call("reset_peaceful")
+
 func _physics_process(delta: float) -> void:
+	if is_dead:
+		velocity.x = lerpf(velocity.x, 0.0, 1.0 - exp(-10.0 * delta))
+		velocity.z = lerpf(velocity.z, 0.0, 1.0 - exp(-10.0 * delta))
+		if not is_on_floor():
+			velocity.y -= gravity * delta
+		move_and_slide()
+		if camera_rig != null:
+			camera_rig.step_camera(delta, Vector2.ZERO, 0, 0.0, _last_move_dir)
+		return
 	if global_position.y < respawn_min_y:
 		global_position = spawn_position
 		velocity = Vector3.ZERO

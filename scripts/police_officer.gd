@@ -3,10 +3,11 @@ extends CharacterBody3D
 
 const MODEL_PATH: String = "res://assets/models/police_officer.glb"
 const AK74_MODEL_PATH: String = "res://assets/models/ak74.glb"
+const CombatVFX = preload("res://scripts/CombatVFX.gd")
 
 enum State { PATROL, CHASE_SHOOT, MELEE, HIT_STUN, DEFEATED }
 
-@export var max_hp: float = 120.0
+@export var max_hp: float = 100.0
 @export var patrol_speed: float = 1.15
 @export var chase_speed: float = 2.65
 @export var turn_speed: float = 7.5
@@ -16,7 +17,7 @@ enum State { PATROL, CHASE_SHOOT, MELEE, HIT_STUN, DEFEATED }
 @export var melee_cooldown: float = 1.15
 @export var gravity: float = 18.0
 
-var hp: float = 120.0
+var hp: float = 100.0
 var state: State = State.PATROL
 var is_aggro: bool = false
 var target_player: Player = null
@@ -61,7 +62,7 @@ var _hit_count: int = 0
 func _ready() -> void:
 	add_to_group("police")
 	collision_layer = 4
-	collision_mask = 1
+	collision_mask = 1 | 2
 	hp = max_hp
 
 	# Коллайдер-капсула полицейского
@@ -213,6 +214,7 @@ func take_damage(amount: float, from_head: bool = false) -> void:
 		if _skel != null:
 			_skel.clear_bones_global_pose_override()
 		collision_layer = 0
+		collision_mask = 1
 		_play_anim("fall", 0.14, 1.0, true)
 		AudioManager.play_crouch()
 		if target_player != null:
@@ -309,8 +311,9 @@ func _physics_process(delta: float) -> void:
 			_muzzle_light.visible = false
 
 	if state == State.DEFEATED:
-		velocity = Vector3.ZERO
-		rotation_degrees.x = lerpf(rotation_degrees.x, -78.0, 1.0 - exp(-6.0 * delta))
+		velocity.x = lerpf(velocity.x, 0.0, 1.0 - exp(-10.0 * delta))
+		velocity.z = lerpf(velocity.z, 0.0, 1.0 - exp(-10.0 * delta))
+		_apply_gravity_and_move(delta)
 		return
 
 	if _attack_timer > 0.0:
@@ -408,14 +411,41 @@ func _update_combat(delta: float) -> void:
 		_fire_ak74()
 		_attack_timer = shoot_cooldown + randf_range(-0.08, 0.16)
 
+func reset_peaceful() -> void:
+	if state == State.DEFEATED:
+		return
+	is_aggro = false
+	_weapon_visible = false
+	state = State.PATROL
+
 func _fire_ak74() -> void:
 	_ak74_kick = 0.055
 	if _muzzle_light != null:
 		_muzzle_light.visible = true
 		_muzzle_timer = 0.06
 	AudioManager.play_ak74_shot()
-	if target_player != null:
-		target_player.take_damage(7.0)
+	if target_player == null or target_player.is_dead:
+		return
+	var vfx_root: Node = get_parent()
+	var muzzle_pos: Vector3 = _muzzle_light.global_position if _muzzle_light != null else (global_position + Vector3(0.0, 1.35, 0.0))
+	var aim_target: Vector3 = target_player.global_position + Vector3(randf_range(-0.14, 0.14), randf_range(0.95, 1.35), randf_range(-0.14, 0.14))
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	var hit_end: Vector3 = aim_target
+	if space != null:
+		var q := PhysicsRayQueryParameters3D.create(muzzle_pos, aim_target + (aim_target - muzzle_pos).normalized() * 1.5, 1 | 2)
+		q.exclude = [get_rid()]
+		var res: Dictionary = space.intersect_ray(q)
+		if not res.is_empty():
+			hit_end = res["position"]
+			var col: Object = res["collider"]
+			var n: Vector3 = res["normal"]
+			if col == target_player:
+				target_player.take_damage(10.0)
+				CombatVFX.spawn_blood_burst(vfx_root, hit_end, n)
+			else:
+				CombatVFX.spawn_bullet_hole(vfx_root, hit_end, n)
+				CombatVFX.spawn_impact_sparks(vfx_root, hit_end, n)
+	CombatVFX.spawn_tracer(vfx_root, muzzle_pos, hit_end)
 
 func _face_direction(dir: Vector3, delta: float) -> void:
 	var target_yaw: float = atan2(dir.x, dir.z)

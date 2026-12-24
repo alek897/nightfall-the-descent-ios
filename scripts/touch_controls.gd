@@ -92,11 +92,25 @@ var _wheel_drag_touch_id: int = -1
 
 # Вспышка выстрела / обратной связи
 var _fire_flash: float = 0.0
+var _ak74_icon_tex: Texture2D = null
+var _door_active: bool = false
+var _door_pos: Vector3 = Vector3.ZERO
+var _door_label: String = ""
+var _door_scene: String = ""
+var _ctx_btn_rect: Rect2 = Rect2()
+var _ctx_mode: String = "" # "door" или "loot"
+var _ctx_cop: Node3D = null
 
 func setup(p: Player, rig: CameraRig) -> void:
 	player = p
 	camera_rig = rig
 	_load_camera_cfg()
+
+func set_door_zone(pos: Vector3, label: String, scene_path: String) -> void:
+	_door_active = true
+	_door_pos = pos
+	_door_label = label
+	_door_scene = scene_path
 
 func _ready() -> void:
 	layer = 10
@@ -107,6 +121,8 @@ func _ready() -> void:
 	_draw_layer.draw.connect(_on_draw_hud)
 	add_child(_draw_layer)
 
+	if ResourceLoader.exists("res://assets/textures/ak74_icon.png"):
+		_ak74_icon_tex = load("res://assets/textures/ak74_icon.png") as Texture2D
 	_recompute_layout()
 	_build_pause_menu()
 	get_viewport().size_changed.connect(_on_viewport_resized)
@@ -123,6 +139,17 @@ func _process(delta: float) -> void:
 		_fire_flash = maxf(0.0, _fire_flash - raw_dt * 6.0)
 	if player != null and player.is_fire_held and player.equipped_weapon == "ak74" and not player.is_reloading and player.ammo_mag > 0:
 		_fire_flash = maxf(_fire_flash, 0.55)
+	_ctx_mode = ""
+	_ctx_cop = null
+	if player != null and not player.is_dead and not _wheel_open and not _pause_open:
+		for cop in get_tree().get_nodes_in_group("police"):
+			if cop != null and cop.get("state") != null and int(cop.get("state")) == 4 and not bool(cop.get("is_looted")):
+				if player.global_position.distance_to(cop.global_position) <= 2.3:
+					_ctx_mode = "loot"
+					_ctx_cop = cop as Node3D
+					break
+		if _ctx_mode == "" and _door_active and player.global_position.distance_to(_door_pos) <= 1.8:
+			_ctx_mode = "door"
 	if _draw_layer != null:
 		_draw_layer.queue_redraw()
 
@@ -231,6 +258,8 @@ func _recompute_layout() -> void:
 		"id": "armor", "shape": "rect", "label": "",
 		"rect": Rect2(lx + h * 0.574, by - h * 0.128, h * 0.068, h * 0.064)
 	})
+
+	_ctx_btn_rect = Rect2(cx - h * 0.165, by - h * 0.205, h * 0.330, h * 0.072)
 
 	# Нижняя центральная кнопка: ОСМОТРЕТЬСЯ
 	_buttons.append({
@@ -378,6 +407,17 @@ func _input(event: InputEvent) -> void:
 			_handle_touch_drag(sd.index, sd.position)
 
 func _handle_touch_down(idx: int, pos: Vector2) -> void:
+	if _ctx_mode != "" and _ctx_btn_rect.grow(8.0).has_point(pos):
+		Input.vibrate_handheld(haptic_ms)
+		if _ctx_mode == "loot" and _ctx_cop != null and player != null:
+			var loot_msg: String = player.loot_cop(_ctx_cop)
+			if loot_msg != "":
+				_show_toast(loot_msg, 2.4)
+		elif _ctx_mode == "door" and _door_scene != "":
+			Engine.time_scale = 1.0
+			AudioManager.play_ui_apply(-2.0, 1.05)
+			get_tree().change_scene_to_file(_door_scene)
+		return
 	var hit_btn: String = _hit_test_button(pos)
 	if hit_btn != "":
 		_active_btn_touches[idx] = hit_btn
@@ -553,6 +593,11 @@ func _on_draw_hud() -> void:
 		_draw_crosshair()
 	if player != null and player.is_dead:
 		_draw_wasted_overlay(font, h)
+	if _ctx_mode != "":
+		var lbl: String = "ОБЫСКАТЬ" if _ctx_mode == "loot" else _door_label
+		var rim := Color(1.0, 0.72, 0.34, 0.96) if _ctx_mode == "loot" else Color(0.32, 0.90, 1.0, 0.96)
+		_draw_round_rect(_ctx_btn_rect, 11.0, Color(0.10, 0.11, 0.17, 0.88), rim, 2.0)
+		_draw_centered_text(font, _ctx_btn_rect.get_center() + Vector2(0, 5.0), lbl, 14, Color(1, 1, 1, 0.98))
 	if _toast_timer > 0.0 and _toast_text != "":
 		_draw_toast(font, h)
 
@@ -1157,11 +1202,15 @@ func _draw_phone_icon(c: Vector2, s: float, col: Color) -> void:
 	_draw_layer.draw_line(c + Vector2(-s * 0.22, s * 0.65), c + Vector2(s * 0.22, s * 0.65), col, 1.8, true)
 
 func _draw_ak_silhouette(origin: Vector2, w: float, col: Color = Color(0.95, 0.97, 1.0, 0.92)) -> void:
-	_draw_layer.draw_rect(Rect2(origin.x, origin.y + 4, w * 0.18, 9), col) # приклад
-	_draw_layer.draw_rect(Rect2(origin.x + w * 0.18, origin.y + 3, w * 0.36, 8), col) # ствольная коробка
-	_draw_layer.draw_rect(Rect2(origin.x + w * 0.54, origin.y + 5, w * 0.42, 4), col) # ствол
-	_draw_layer.draw_line(origin + Vector2(w * 0.35, 11), origin + Vector2(w * 0.40, 25), col, 5.0, true) # рожок
-	_draw_layer.draw_line(origin + Vector2(w * 0.24, 11), origin + Vector2(w * 0.21, 21), col, 4.0, true) # рукоять
+	if _ak74_icon_tex != null:
+		var icon_h: float = w * (46.0 / 176.0)
+		_draw_layer.draw_texture_rect(_ak74_icon_tex, Rect2(origin.x, origin.y - icon_h * 0.12, w, icon_h), false, col)
+		return
+	_draw_layer.draw_rect(Rect2(origin.x, origin.y + 4, w * 0.18, 9), col)
+	_draw_layer.draw_rect(Rect2(origin.x + w * 0.18, origin.y + 3, w * 0.36, 8), col)
+	_draw_layer.draw_rect(Rect2(origin.x + w * 0.54, origin.y + 5, w * 0.42, 4), col)
+	_draw_layer.draw_line(origin + Vector2(w * 0.35, 11), origin + Vector2(w * 0.40, 25), col, 5.0, true)
+	_draw_layer.draw_line(origin + Vector2(w * 0.24, 11), origin + Vector2(w * 0.21, 21), col, 4.0, true)
 
 func _format_money(val: int) -> String:
 	var s := str(val)

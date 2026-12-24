@@ -2,6 +2,7 @@ extends Node3D
 
 const ROOM_MODEL_PATH: String = "res://assets/models/living_room.glb"
 const SPAWN_POS: Vector3 = Vector3(0.12, 0.02, 2.25)
+const CITY_DOOR_POS: Vector3 = Vector3(2.05, 0.02, 2.75)
 
 @onready var player: Player = $Player
 @onready var touch_controls: TouchControls = $TouchControls
@@ -18,6 +19,8 @@ func _ready() -> void:
 		player.global_position = SPAWN_POS
 		if touch_controls != null:
 			touch_controls.setup(player, player.camera_rig)
+			touch_controls.set_door_zone(CITY_DOOR_POS, "ВЫЙТИ В ГОРОД", "res://scenes/City.tscn")
+		_build_door_marker()
 		_spawn_police_officer()
 
 func _spawn_police_officer() -> void:
@@ -149,3 +152,18 @@ func _build_lighting() -> void:
 
 func _build_audio() -> void:
 	AudioManager.create_fireplace_3d(self, Vector3(0.12, 0.55, -4.15))
+
+func _build_door_marker() -> void:
+	var ring := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.65
+	cyl.bottom_radius = 0.65
+	cyl.height = 0.03
+	ring.mesh = cyl
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(0.98, 0.48, 0.72, 0.42)
+	ring.material_override = mat
+	ring.position = CITY_DOOR_POS
+	add_child(ring)

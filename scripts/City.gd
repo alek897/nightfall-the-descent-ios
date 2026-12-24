@@ -1,0 +1,317 @@
+extends Node3D
+
+const CUSTOM_CITY_MODEL_PATH: String = "res://assets/models/city.glb"
+const CITY_SCALE: float = 0.01
+const CITY_OFFSET: Vector3 = Vector3(143.0, 0.0, 71.5)
+
+const SPAWN_POS: Vector3 = Vector3(0.0, 0.05, 5.5)
+const HOUSE_DOOR_POS: Vector3 = Vector3(0.0, 0.02, -4.5)
+
+@onready var player: Player = $Player
+@onready var touch_controls: TouchControls = $TouchControls
+
+var _reinforce_timer: float = 0.0
+var _city_spawn_points: Array[Vector3] = [
+	Vector3(-56.0, 0.05, 4.0),
+	Vector3(56.0, 0.05, 4.0),
+	Vector3(-42.0, 0.05, 16.0),
+	Vector3(42.0, 0.05, 16.0),
+]
+
+func _ready() -> void:
+	_build_gta6_environment()
+	_build_ground_and_road()
+	_build_city_geometry()
+	_build_gta6_lighting()
+	_build_neon_boulevard_lamps()
+	_build_house_door_marker()
+
+	if player != null:
+		player.spawn_position = SPAWN_POS
+		player.global_position = SPAWN_POS
+		player.rotation.y = 0.0
+		if touch_controls != null:
+			touch_controls.setup(player, player.camera_rig)
+			touch_controls.set_door_zone(HOUSE_DOOR_POS, "ВОЙТИ В ДОМ", "res://scenes/Game.tscn")
+
+	_spawn_initial_police()
+
+func _process(delta: float) -> void:
+	if player == null or player.is_dead:
+		return
+	if player.wanted_stars >= 2:
+		_reinforce_timer += delta
+		if _reinforce_timer >= 4.5:
+			_reinforce_timer = 0.0
+			_check_police_reinforcements()
+
+func _check_police_reinforcements() -> void:
+	var alive_cops: int = 0
+	for c in get_tree().get_nodes_in_group("police"):
+		if c != null and c.get("state") != null and int(c.get("state")) != 4:
+			alive_cops += 1
+	var target_cops: int = mini(2 + player.wanted_stars, 6)
+	if alive_cops < target_cops:
+		var sp: Vector3 = _city_spawn_points[randi() % _city_spawn_points.size()]
+		var cop := _spawn_cop(sp, [
+			sp,
+			Vector3(0.0, 0.02, 4.0),
+			Vector3(16.0, 0.02, 10.0),
+		])
+		if cop != null and cop.has_method("trigger_aggro"):
+			cop.call("trigger_aggro", player.wanted_stars)
+
+func _spawn_initial_police() -> void:
+	var routes: Array = [
+		[Vector3(-22.0, 0.02, 2.0), Vector3(22.0, 0.02, 2.0)],
+		[Vector3(34.0, 0.02, -2.5), Vector3(34.0, 0.02, 16.0)],
+		[Vector3(-34.0, 0.02, 16.0), Vector3(-34.0, 0.02, -2.5)],
+		[Vector3(-48.0, 0.02, 10.0), Vector3(48.0, 0.02, 10.0)],
+	]
+	for r in routes:
+		_spawn_cop(r[0], r)
+
+func _spawn_cop(pos: Vector3, route: Array) -> Node3D:
+	var cop_script := load("res://scripts/police_officer.gd") as GDScript
+	if cop_script == null:
+		return null
+	var cop: Node3D = cop_script.new() as Node3D
+	cop.position = pos
+	add_child(cop)
+	if cop.has_method("setup"):
+		cop.call("setup", player)
+	if cop.has_method("set_patrol_route"):
+		var pts: Array[Vector3] = []
+		for p in route:
+			pts.append(p)
+		cop.call("set_patrol_route", pts)
+	return cop
+
+func _build_gta6_environment() -> void:
+	var we := WorldEnvironment.new()
+	var env := Environment.new()
+
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.14, 0.11, 0.34, 1.0)
+	sky_mat.sky_horizon_color = Color(0.96, 0.42, 0.50, 1.0)
+	sky_mat.sky_curve = 0.14
+	sky_mat.ground_bottom_color = Color(0.10, 0.08, 0.18, 1.0)
+	sky_mat.ground_horizon_color = Color(0.62, 0.26, 0.46, 1.0)
+	sky_mat.sun_angle_max = 18.0
+	sky_mat.sun_curve = 0.10
+
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_sky_contribution = 0.55
+	env.ambient_light_color = Color(0.86, 0.52, 0.72, 1.0)
+	env.ambient_light_energy = 0.85
+
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.76, 0.34, 0.52, 1.0)
+	env.fog_light_energy = 0.65
+	env.fog_density = 0.0048
+	env.fog_sky_affect = 0.32
+
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 1.08
+	env.glow_enabled = true
+	env.glow_intensity = 0.45
+	env.glow_bloom = 0.18
+	env.glow_hdr_threshold = 1.05
+
+	we.environment = env
+	add_child(we)
+
+func _build_ground_and_road() -> void:
+	var floor_body := StaticBody3D.new()
+	floor_body.name = "CityFloor"
+	floor_body.collision_layer = 1
+	floor_body.collision_mask = 0
+	add_child(floor_body)
+
+	var cs := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(680.0, 1.0, 420.0)
+	cs.shape = box
+	cs.position = Vector3(0.0, -0.5, 0.0)
+	floor_body.add_child(cs)
+
+	var asphalt_mesh := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(680.0, 420.0)
+	asphalt_mesh.mesh = pm
+	var asphalt_mat := StandardMaterial3D.new()
+	asphalt_mat.albedo_color = Color(0.11, 0.10, 0.14, 1.0)
+	asphalt_mat.roughness = 0.42
+	asphalt_mat.metallic = 0.12
+	asphalt_mesh.material_override = asphalt_mat
+	asphalt_mesh.position = Vector3(0.0, -0.02, 0.0)
+	add_child(asphalt_mesh)
+
+	# Двойная жёлтая осевая и полосы главного бульвара
+	var yellow_mat := StandardMaterial3D.new()
+	yellow_mat.albedo_color = Color(0.98, 0.78, 0.24, 1.0)
+	yellow_mat.roughness = 0.65
+	for offset_z in [5.25, 5.75]:
+		var line := MeshInstance3D.new()
+		var lm := BoxMesh.new()
+		lm.size = Vector3(260.0, 0.02, 0.18)
+		line.mesh = lm
+		line.material_override = yellow_mat
+		line.position = Vector3(0.0, 0.005, offset_z)
+		add_child(line)
+
+	var white_mat := StandardMaterial3D.new()
+	white_mat.albedo_color = Color(0.90, 0.88, 0.94, 0.85)
+	for i in range(-14, 15):
+		for lane_z in [0.5, 10.5]:
+			var dash := MeshInstance3D.new()
+			var dm := BoxMesh.new()
+			dm.size = Vector3(3.8, 0.02, 0.16)
+			dash.mesh = dm
+			dash.material_override = white_mat
+			dash.position = Vector3(float(i) * 8.5, 0.005, lane_z)
+			add_child(dash)
+
+	# Тротуарная полоса перед зданиями (зона возврата домой)
+	var sidewalk := MeshInstance3D.new()
+	var sm := BoxMesh.new()
+	sm.size = Vector3(280.0, 0.10, 4.5)
+	sidewalk.mesh = sm
+	var sw_mat := StandardMaterial3D.new()
+	sw_mat.albedo_color = Color(0.28, 0.25, 0.32, 1.0)
+	sw_mat.roughness = 0.80
+	sidewalk.material_override = sw_mat
+	sidewalk.position = Vector3(0.0, 0.02, -5.2)
+	add_child(sidewalk)
+
+func _build_city_geometry() -> void:
+	if ResourceLoader.exists(CUSTOM_CITY_MODEL_PATH):
+		var packed: PackedScene = load(CUSTOM_CITY_MODEL_PATH) as PackedScene
+		if packed != null:
+			var city_node: Node3D = packed.instantiate() as Node3D
+			city_node.name = "CustomCity"
+			city_node.scale = Vector3(CITY_SCALE, CITY_SCALE, CITY_SCALE)
+			city_node.position = CITY_OFFSET
+			add_child(city_node)
+			_add_building_colliders(city_node)
+			return
+
+func _build_gta6_lighting() -> void:
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-16.0, -58.0, 0.0)
+	sun.light_color = Color(1.0, 0.62, 0.44, 1.0)
+	sun.light_energy = 1.65
+	sun.shadow_enabled = true
+	sun.shadow_bias = 0.05
+	sun.directional_shadow_max_distance = 120.0
+	add_child(sun)
+
+	var rim := DirectionalLight3D.new()
+	rim.rotation_degrees = Vector3(-28.0, 128.0, 0.0)
+	rim.light_color = Color(0.32, 0.72, 1.0, 1.0)
+	rim.light_energy = 0.42
+	add_child(rim)
+
+func _build_neon_boulevard_lamps() -> void:
+	var lamp_positions: Array[Vector3] = [
+		Vector3(-42.0, 0.0, -3.2),
+		Vector3(-18.0, 0.0, -3.2),
+		Vector3(18.0, 0.0, -3.2),
+		Vector3(42.0, 0.0, -3.2),
+		Vector3(-30.0, 0.0, 14.2),
+		Vector3(0.0, 0.0, 14.2),
+		Vector3(30.0, 0.0, 14.2),
+	]
+	var pole_mat := StandardMaterial3D.new()
+	pole_mat.albedo_color = Color(0.16, 0.15, 0.22, 1.0)
+	pole_mat.metallic = 0.6
+	pole_mat.roughness = 0.35
+
+	var pink_col := Color(1.0, 0.30, 0.72, 1.0)
+	var cyan_col := Color(0.18, 0.88, 1.0, 1.0)
+
+	for i in range(lamp_positions.size()):
+		var lp: Vector3 = lamp_positions[i]
+		var col: Color = pink_col if (i % 2 == 0) else cyan_col
+
+		var pole := MeshInstance3D.new()
+		var pm := BoxMesh.new()
+		pm.size = Vector3(0.18, 5.6, 0.18)
+		pole.mesh = pm
+		pole.material_override = pole_mat
+		pole.position = lp + Vector3(0.0, 2.8, 0.0)
+		add_child(pole)
+
+		var bulb := MeshInstance3D.new()
+		var bm := SphereMesh.new()
+		bm.radius = 0.26
+		bm.height = 0.52
+		bulb.mesh = bm
+		var bmat := StandardMaterial3D.new()
+		bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		bmat.albedo_color = col
+		bmat.emission_enabled = true
+		bmat.emission = col
+		bmat.emission_energy_multiplier = 2.8
+		bulb.material_override = bmat
+		bulb.position = lp + Vector3(0.0, 5.75, 0.0)
+		add_child(bulb)
+
+		var light := OmniLight3D.new()
+		light.position = lp + Vector3(0.0, 5.4, 0.0)
+		light.light_color = col
+		light.light_energy = 3.2
+		light.omni_range = 19.0
+		light.omni_attenuation = 1.2
+		add_child(light)
+
+func _build_house_door_marker() -> void:
+	var ring := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 1.1
+	cyl.bottom_radius = 1.1
+	cyl.height = 0.05
+	ring.mesh = cyl
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(0.22, 0.90, 1.0, 0.65)
+	ring.material_override = mat
+	ring.position = HOUSE_DOOR_POS
+	add_child(ring)
+
+	var beacon := MeshInstance3D.new()
+	var bc := CylinderMesh.new()
+	bc.top_radius = 0.14
+	bc.bottom_radius = 0.85
+	bc.height = 2.6
+	beacon.mesh = bc
+	var bmat := StandardMaterial3D.new()
+	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bmat.albedo_color = Color(0.22, 0.90, 1.0, 0.18)
+	beacon.material_override = bmat
+	beacon.position = HOUSE_DOOR_POS + Vector3(0.0, 1.3, 0.0)
+	add_child(beacon)
+
+func _add_building_colliders(node: Node) -> void:
+	var nname: String = node.name.to_lower()
+	if "stoplight" in nname:
+		return
+	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+		var mi := node as MeshInstance3D
+		var aabb: AABB = mi.mesh.get_aabb()
+		# Пропускаем слишком мелкие детали для высокого FPS на iPhone
+		if aabb.size.length() >= 80.0:
+			mi.create_trimesh_collision()
+			for ch in mi.get_children():
+				if ch is StaticBody3D:
+					(ch as StaticBody3D).collision_layer = 1
+					(ch as StaticBody3D).collision_mask = 0
+	for ch in node.get_children():
+		_add_building_colliders(ch)

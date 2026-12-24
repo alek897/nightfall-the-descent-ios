@@ -330,6 +330,7 @@ func _setup_animations() -> void:
 		"shoot": _pick_exact(avail, ["shoot"], ""),
 		"phone": _pick_exact(avail, ["make_a_call_02", "make_a_call", "call"], ""),
 		"sit": _pick_exact(avail, ["sit", "crouch"], ""),
+		"dig": _pick_exact(avail, ["dig"], ""),
 		"box_01": _pick_exact(avail, ["box_01"], ""),
 		"box_02": _pick_exact(avail, ["box_02"], ""),
 		"box_03": _pick_exact(avail, ["box_03"], ""),
@@ -350,7 +351,7 @@ func _setup_animations() -> void:
 		if a_name != "" and _anim_player.has_animation(a_name):
 			_anim_player.get_animation(a_name).loop_mode = Animation.LOOP_LINEAR
 
-	for key in ["jump", "shoot", "box_01", "box_02", "box_03", "hit_1", "hit_2", "defeat"]:
+	for key in ["jump", "shoot", "dig", "box_01", "box_02", "box_03", "hit_1", "hit_2", "defeat"]:
 		var a_name: String = String(_anim_names[key])
 		if a_name != "" and _anim_player.has_animation(a_name):
 			_anim_player.get_animation(a_name).loop_mode = Animation.LOOP_NONE
@@ -365,7 +366,7 @@ func _setup_animations() -> void:
 			hi = skel.find_bone("Hips")
 		if hi != -1:
 			hip_rest = skel.get_bone_rest(hi).origin
-	for key in ["idle", "walk", "run", "jump", "fall", "fire", "shoot", "phone", "box_01", "box_02", "box_03", "hit_1", "hit_2"]:
+	for key in ["idle", "walk", "run", "jump", "fall", "fire", "shoot", "dig", "phone", "box_01", "box_02", "box_03", "hit_1", "hit_2"]:
 		var a_name: String = String(_anim_names.get(key, ""))
 		if a_name != "" and _anim_player.has_animation(a_name):
 			_strip_root_motion(_anim_player.get_animation(a_name), hip_rest)
@@ -590,6 +591,26 @@ func use_medkit() -> bool:
 	hp = minf(max_hp, hp + 30.0)
 	AudioManager.play_ui_apply(-2.0, 1.08)
 	return true
+
+func loot_cop(cop: Node3D) -> String:
+	if is_dead or cop == null or not cop.has_method("loot_body"):
+		return ""
+	is_on_phone = false
+	is_aiming = false
+	is_fire_held = false
+	if camera_rig != null:
+		camera_rig.is_aiming = false
+	var to_c: Vector3 = cop.global_position - global_position
+	to_c.y = 0.0
+	if to_c.length_squared() > 0.01:
+		model_pivot.rotation.y = atan2(to_c.x, to_c.z)
+	# Плавно садимся и включаем анимацию dig у тела копа
+	_action_lock_timer = 1.65
+	_play_anim("dig", 0.18, 1.2, true)
+	AudioManager.play_crouch()
+	var msg: String = String(cop.call("loot_body", self))
+	AudioManager.play_ui_apply(-2.0, 1.12)
+	return msg
 
 func use_armor() -> bool:
 	if armor >= max_armor:

@@ -20,6 +20,7 @@ enum State { PATROL, CHASE_SHOOT, MELEE, HIT_STUN, DEFEATED }
 var hp: float = 100.0
 var state: State = State.PATROL
 var is_aggro: bool = false
+var is_looted: bool = false
 var target_player: Player = null
 
 # Точки патрулирования в гостиной (обходят журнальный столик и камин)
@@ -84,6 +85,28 @@ func _ready() -> void:
 
 func setup(p: Player) -> void:
 	target_player = p
+
+func set_patrol_route(points: Array[Vector3]) -> void:
+	if points.size() > 0:
+		_waypoints = points
+		_wp_idx = 0
+
+func loot_body(p: Player) -> String:
+	if state != State.DEFEATED or is_looted or p == null:
+		return ""
+	is_looted = true
+	var parts: Array[String] = []
+	var cash: int = randi_range(3500, 18500)
+	p.money += cash
+	parts.append("+%d ₽" % cash)
+	if randf() < 0.85:
+		var bullets: int = randi_range(15, 45)
+		p.ammo_reserve += bullets
+		parts.append("+%d ПАТР." % bullets)
+	if randf() < 0.40:
+		p.armor = minf(p.max_armor, p.armor + 25.0)
+		parts.append("+25 БРОНЯ")
+	return "ОБЫСК: " + ", ".join(parts)
 
 func _load_model() -> void:
 	var packed: PackedScene = load(MODEL_PATH) as PackedScene

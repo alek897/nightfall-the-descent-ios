@@ -171,18 +171,22 @@ func _setup_animations() -> void:
 		if an != "" and _anim_player.has_animation(an):
 			var anim: Animation = _anim_player.get_animation(an)
 			anim.loop_mode = Animation.LOOP_NONE
-			_strip_root_motion(anim, hip_rest)
+			_strip_root_motion(anim, hip_rest, key == "fall")
 
 	_play_anim("idle", 0.0, 1.0)
 
-func _strip_root_motion(anim: Animation, rest_pos: Vector3) -> void:
+func _strip_root_motion(anim: Animation, rest_pos: Vector3, keep_y: bool = false) -> void:
 	for t in anim.get_track_count():
 		if anim.track_get_type(t) != Animation.TYPE_POSITION_3D:
 			continue
 		var ps: String = String(anim.track_get_path(t))
 		if ps.ends_with(":Hip") or ps.ends_with(":Hips"):
 			for k in anim.track_get_key_count(t):
-				anim.track_set_key_value(t, k, rest_pos)
+				if keep_y:
+					var kv: Vector3 = anim.track_get_key_value(t, k)
+					anim.track_set_key_value(t, k, Vector3(rest_pos.x, kv.y, rest_pos.z))
+				else:
+					anim.track_set_key_value(t, k, rest_pos)
 
 func _attach_ak74() -> void:
 	if _skel == null:
@@ -434,6 +438,27 @@ func _update_corpse_physics(delta: float) -> void:
 	velocity.x = _corpse_vel.x
 	velocity.z = _corpse_vel.z
 	_apply_gravity_and_move(delta)
+
+	# Прижимаем тело строго к асфальту/полу по реальным костям скелета (не висит в воздухе!)
+	if _skel != null and _model_pivot != null:
+		var min_bone_y: float = INF
+		for bname in ["Head", "Spine01", "Spine02", "Hip", "Hips", "L_Thigh", "R_Thigh", "L_Calf", "R_Calf", "L_Foot", "R_Foot", "L_Hand", "R_Hand"]:
+			var bi: int = _skel.find_bone(bname)
+			if bi != -1:
+				var by: float = _skel.to_global(_skel.get_bone_global_pose(bi).origin).y
+				if by < min_bone_y:
+					min_bone_y = by
+		if min_bone_y < INF:
+			var ground_y: float = global_position.y
+			var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+			if space != null:
+				var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0.0, 0.8, 0.0), global_position + Vector3(0.0, -2.5, 0.0), 1)
+				var hit: Dictionary = space.intersect_ray(q)
+				if not hit.is_empty():
+					ground_y = (hit["position"] as Vector3).y
+			var desired_shift: float = (ground_y + 0.06) - min_bone_y
+			var target_pivot_y: float = clampf(_model_pivot.position.y + desired_shift, -1.25, 0.15)
+			_model_pivot.position.y = lerpf(_model_pivot.position.y, target_pivot_y, 1.0 - exp(-14.0 * delta))
 
 func _update_patrol(delta: float) -> void:
 	_weapon_visible = false

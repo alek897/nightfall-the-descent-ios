@@ -97,6 +97,9 @@ var _door_active: bool = false
 var _door_pos: Vector3 = Vector3.ZERO
 var _door_label: String = ""
 var _door_scene: String = ""
+var _minimap_is_city: bool = false
+var _minimap_city_checked: bool = false
+var _minimap_buildings: Array[Rect2] = []
 var _ctx_btn_rect: Rect2 = Rect2()
 var _ctx_mode: String = "" # "door" или "loot"
 var _ctx_cop: Node3D = null
@@ -611,26 +614,46 @@ func _draw_minimap_and_stats(font: Font, h: float) -> void:
 	_draw_layer.draw_circle(mc + Vector2(0, 3), r + 4.0, Color(0.0, 0.0, 0.0, 0.45))
 	_draw_layer.draw_circle(mc, r, Color(0.11, 0.14, 0.18, 0.90))
 
-	# План комнаты внутри миникарты с вращением по камере
+	_ensure_minimap_scene_cache()
 	var yaw: float = camera_rig.get_yaw_rad() if camera_rig != null else 0.0
 	var ppos: Vector3 = player.global_position if player != null else Vector3.ZERO
-	var scale_m: float = r / 5.2
+	var scale_m: float = (r / 44.0) if _minimap_is_city else (r / 5.2)
+	var target_wp: Vector3 = Vector3(0.12, 0.0, -4.15)
 
-	# Комната (мировые координаты: x in [-2.70, 2.93], z in [-4.83, 4.39])
-	_draw_map_rect_world(mc, r, ppos, yaw, scale_m, Rect2(-2.70, -4.83, 5.63, 9.22), Color(0.20, 0.25, 0.30, 0.95))
-	# Ковёр
-	_draw_map_rect_world(mc, r, ppos, yaw, scale_m, Rect2(-1.45, -3.45, 2.90, 3.15), Color(0.29, 0.26, 0.38, 0.90))
-	# Столик
-	_draw_map_rect_world(mc, r, ppos, yaw, scale_m, Rect2(-0.60, -3.09, 1.09, 2.08), Color(0.13, 0.15, 0.19, 1.0))
-	# Камин (фиолетово-оранжевая метка маршрута как на фото)
-	_draw_map_rect_world(mc, r, ppos, yaw, scale_m, Rect2(-0.55, -4.83, 1.37, 0.38), Color(0.76, 0.38, 0.98, 1.0))
+	if _minimap_is_city:
+		# Настоящий план города: бульвар, тротуар, жёлтая осевая и реальные здания из city.glb
+		_draw_map_rect_world(mc, r, ppos, yaw, scale_m, Rect2(-140.0, -7.5, 280.0, 4.6), Color(0.28, 0.25, 0.32, 0.95))
+		_draw_map_rect_world(mc, r, ppos, yaw, scale_m, Rect2(-140.0, -2.9, 280.0, 17.5), Color(0.18, 0.20, 0.25, 0.96))
+		var cl_a: Vector2 = _world_to_minimap(Vector3(-120.0, 0.0, 5.5), ppos, yaw, scale_m, mc, r * 0.94)
+		var cl_b: Vector2 = _world_to_minimap(Vector3(120.0, 0.0, 5.5), ppos, yaw, scale_m, mc, r * 0.94)
+		_draw_layer.draw_line(cl_a, cl_b, Color(0.96, 0.78, 0.26, 0.78), 1.8, true)
 
-	# Линия GPS к камину
-	var fire_pt: Vector2 = _world_to_minimap(Vector3(0.12, 0.0, -4.15), ppos, yaw, scale_m, mc, r * 0.88)
-	var mid_pt: Vector2 = _world_to_minimap(Vector3(ppos.x, 0.0, -2.0), ppos, yaw, scale_m, mc, r * 0.88)
-	_draw_layer.draw_line(mc, mid_pt, Color(0.70, 0.38, 0.96, 0.95), 4.0, true)
-	_draw_layer.draw_line(mid_pt, fire_pt, Color(0.70, 0.38, 0.96, 0.95), 4.0, true)
-	_draw_layer.draw_circle(fire_pt, 4.5, Color(1.0, 0.56, 0.30, 1.0))
+		for brect in _minimap_buildings:
+			var bc := Vector3(brect.get_center().x, 0.0, brect.get_center().y)
+			if bc.distance_to(ppos) <= 78.0:
+				_draw_map_rect_world(mc, r, ppos, yaw, scale_m, brect, Color(0.34, 0.31, 0.44, 0.92))
+
+		# Метка входа домой на миникарте города
+		target_wp = _door_pos if _door_active else Vector3(0.0, 0.0, -4.5)
+		var door_pt: Vector2 = _world_to_minimap(target_wp, ppos, yaw, scale_m, mc, r * 0.88)
+		_draw_layer.draw_line(mc, door_pt, Color(0.24, 0.88, 1.0, 0.80), 2.5, true)
+		_draw_layer.draw_circle(door_pt, 5.2, Color(0.22, 0.90, 1.0, 1.0))
+		_draw_layer.draw_arc(door_pt, 5.2, 0.0, TAU, 16, Color(1, 1, 1, 0.92), 1.3, true)
+	else:
+		# План комнаты Living Room (мировые координаты: x in [-2.70, 2.93], z in [-4.83, 4.39])
+		_draw_map_rect_world(mc, r, ppos, yaw, scale_m, Rect2(-2.70, -4.83, 5.63, 9.22), Color(0.20, 0.25, 0.30, 0.95))
+		_draw_map_rect_world(mc, r, ppos, yaw, scale_m, Rect2(-1.45, -3.45, 2.90, 3.15), Color(0.29, 0.26, 0.38, 0.90))
+		_draw_map_rect_world(mc, r, ppos, yaw, scale_m, Rect2(-0.60, -3.09, 1.09, 2.08), Color(0.13, 0.15, 0.19, 1.0))
+		_draw_map_rect_world(mc, r, ppos, yaw, scale_m, Rect2(-0.55, -4.83, 1.37, 0.38), Color(0.76, 0.38, 0.98, 1.0))
+
+		var fire_pt: Vector2 = _world_to_minimap(target_wp, ppos, yaw, scale_m, mc, r * 0.88)
+		var mid_pt: Vector2 = _world_to_minimap(Vector3(ppos.x, 0.0, -2.0), ppos, yaw, scale_m, mc, r * 0.88)
+		_draw_layer.draw_line(mc, mid_pt, Color(0.70, 0.38, 0.96, 0.95), 4.0, true)
+		_draw_layer.draw_line(mid_pt, fire_pt, Color(0.70, 0.38, 0.96, 0.95), 4.0, true)
+		_draw_layer.draw_circle(fire_pt, 4.5, Color(1.0, 0.56, 0.30, 1.0))
+		if _door_active:
+			var d_pt: Vector2 = _world_to_minimap(_door_pos, ppos, yaw, scale_m, mc, r * 0.88)
+			_draw_layer.draw_circle(d_pt, 4.5, Color(0.22, 0.90, 1.0, 1.0))
 
 	# Метка полицейского на миникарте (синяя при патруле, мигает красно-синим при погоне)
 	for cop in get_tree().get_nodes_in_group("police"):
@@ -661,7 +684,7 @@ func _draw_minimap_and_stats(font: Font, h: float) -> void:
 	_draw_centered_text(font, n_pos + Vector2(0, 4), "N", 11, Color(1, 1, 1, 0.95))
 
 	# Зелёная метка дистанции (15)
-	var dist_m: int = int(round(ppos.distance_to(Vector3(0.12, ppos.y, -4.15))))
+	var dist_m: int = int(round(ppos.distance_to(Vector3(target_wp.x, ppos.y, target_wp.z))))
 	var d_pos := mc + Vector2(r * 0.72, r * 0.70)
 	_draw_layer.draw_circle(d_pos, 11.0, Color(0.16, 0.68, 0.34, 0.95))
 	_draw_layer.draw_arc(d_pos, 11.0, 0.0, TAU, 20, Color(0.92, 1.0, 0.94, 0.85), 1.5, true)
@@ -1122,6 +1145,49 @@ func _draw_toast(font: Font, h: float) -> void:
 	var a: float = clampf(_toast_timer, 0.0, 1.0)
 	_draw_round_rect(rc, 9.0, Color(0.08, 0.09, 0.14, 0.85 * a), Color(0.26, 0.90, 0.96, 0.65 * a), 1.3)
 	_draw_centered_text(font, rc.get_center() + Vector2(0, 4.5), _toast_text, 13, Color(1, 1, 1, 0.96 * a))
+
+func _ensure_minimap_scene_cache() -> void:
+	if _minimap_city_checked:
+		return
+	var scene_root: Node = get_tree().current_scene
+	if scene_root == null:
+		return
+	var custom_city: Node = scene_root.find_child("CustomCity", true, false)
+	_minimap_city_checked = true
+	if custom_city != null:
+		_minimap_is_city = true
+		_minimap_buildings.clear()
+		_collect_city_building_rects(custom_city)
+	else:
+		_minimap_is_city = false
+
+func _collect_city_building_rects(node: Node) -> void:
+	var nname: String = node.name.to_lower()
+	if "stoplight" in nname:
+		return
+	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+		var mi := node as MeshInstance3D
+		var local_aabb: AABB = mi.mesh.get_aabb()
+		if local_aabb.size.y > 200.0 and local_aabb.size.x > 150.0 and local_aabb.size.z > 150.0:
+			var gt: Transform3D = mi.global_transform
+			var min_x: float = INF
+			var max_x: float = -INF
+			var min_z: float = INF
+			var max_z: float = -INF
+			for cx in [local_aabb.position.x, local_aabb.end.x]:
+				for cy in [local_aabb.position.y, local_aabb.end.y]:
+					for cz in [local_aabb.position.z, local_aabb.end.z]:
+						var wp: Vector3 = gt * Vector3(cx, cy, cz)
+						min_x = minf(min_x, wp.x)
+						max_x = maxf(max_x, wp.x)
+						min_z = minf(min_z, wp.z)
+						max_z = maxf(max_z, wp.z)
+			if max_x > min_x and max_z > min_z:
+				_minimap_buildings.append(Rect2(min_x, min_z, max_x - min_x, max_z - min_z))
+				if _minimap_buildings.size() >= 180:
+					return
+	for ch in node.get_children():
+		_collect_city_building_rects(ch)
 
 # ==================== ВСПОМОГАТЕЛЬНАЯ ВЕКТОРНАЯ ГРАФИКА ====================
 func _world_to_minimap(wp: Vector3, player_pos: Vector3, yaw: float, sc: float, mc: Vector2, max_r: float) -> Vector2:

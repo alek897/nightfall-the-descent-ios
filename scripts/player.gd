@@ -87,7 +87,10 @@ var _fire_cooldown: float = 0.0
 var _model_scale: float = 1.0
 var _weapon_attach: BoneAttachment3D = null
 var _ak74_pivot: Node3D = null
-var _ak74_base_pos: Vector3 = Vector3(0.02, -0.015, 0.03)
+var _skel: Skeleton3D = null
+var _r_hand_idx: int = -1
+var _l_hand_idx: int = -1
+var _ak74_base_pos: Vector3 = Vector3.ZERO
 var _ak74_kick: float = 0.0
 var _muzzle_light: OmniLight3D = null
 var _muzzle_timer: float = 0.0
@@ -127,50 +130,80 @@ func _load_player_model() -> void:
 	_attach_ak74_to_hand(inst)
 
 func _attach_ak74_to_hand(char_root: Node3D) -> void:
-	var skel: Skeleton3D = _find_skeleton(char_root)
-	if skel == null:
+	_skel = _find_skeleton(char_root)
+	if _skel == null:
 		return
 
-	var bone_name: String = "R_Hand"
-	if skel.find_bone(bone_name) == -1:
-		bone_name = "RightHand"
-		if skel.find_bone(bone_name) == -1:
-			return
-
-	_weapon_attach = BoneAttachment3D.new()
-	_weapon_attach.name = "RightHandWeapon"
-	_weapon_attach.bone_name = bone_name
-	skel.add_child(_weapon_attach)
+	_r_hand_idx = _skel.find_bone("R_Hand")
+	if _r_hand_idx == -1:
+		_r_hand_idx = _skel.find_bone("RightHand")
+	_l_hand_idx = _skel.find_bone("L_Hand")
+	if _l_hand_idx == -1:
+		_l_hand_idx = _skel.find_bone("LeftHand")
+	if _r_hand_idx == -1:
+		return
 
 	_ak74_pivot = Node3D.new()
 	_ak74_pivot.name = "AK74Pivot"
-	# Компенсируем масштаб персонажа, чтобы автомат был реального размера ~0.94 м
-	var w_scale: float = (0.94 / maxf(_model_scale, 0.1))
-	_ak74_pivot.scale = Vector3.ONE * w_scale
-	_ak74_pivot.position = _ak74_base_pos
-	# Ориентация стволом вперёд для захвата двумя руками в анимации shoot/fire
-	_ak74_pivot.rotation_degrees = Vector3(-6.0, 90.0, 82.0)
-	_weapon_attach.add_child(_ak74_pivot)
+	_ak74_pivot.top_level = true
+	_ak74_pivot.scale = Vector3.ONE * 0.94
+	add_child(_ak74_pivot)
 
 	var wp_packed: PackedScene = load(AK74_MODEL_PATH) as PackedScene
 	if wp_packed != null:
 		var ak_inst: Node3D = wp_packed.instantiate() as Node3D
 		ak_inst.name = "AK74Mesh"
-		# Новая облегчённая модель ak74.glb ориентирована стволом вдоль X и с основанием на Y=0.
-		# Опускаем ствол на ~28° к горизонту (Z=-28) и прижимаем пистолетную рукоять к ладони.
-		ak_inst.position = Vector3(0.0, -0.155, 0.04)
-		ak_inst.rotation_degrees = Vector3(0.0, -90.0, -28.0)
+		# В облегчённой ak74.glb: +X = дульный срез (ствол), +Y = верх (прицел), Y=0 = низ магазина.
+		# Поворот Y=-90 разворачивает ствол вдоль +Z; смещение Y=-0.195 ставит ось ствола на центр ладоней.
+		ak_inst.position = Vector3(0.0, -0.195, 0.0)
+		ak_inst.rotation_degrees = Vector3(0.0, -90.0, 0.0)
 		_ak74_pivot.add_child(ak_inst)
 
-	# Вспышка выстрела на дульном срезе
+	# Вспышка выстрела точно на дульном срезе
 	_muzzle_light = OmniLight3D.new()
 	_muzzle_light.name = "MuzzleFlash"
-	_muzzle_light.position = Vector3(0.0, 0.05, 0.54)
+	_muzzle_light.position = Vector3(0.0, 0.02, 0.49)
 	_muzzle_light.light_color = Color(1.0, 0.72, 0.30, 1.0)
 	_muzzle_light.light_energy = 4.5
 	_muzzle_light.omni_range = 5.0
 	_muzzle_light.visible = false
 	_ak74_pivot.add_child(_muzzle_light)
+
+func _process(_delta: float) -> void:
+	_update_ak74_two_hand_pose()
+
+func _update_ak74_two_hand_pose() -> void:
+	if _ak74_pivot == null or not _ak74_pivot.visible or _skel == null or _r_hand_idx == -1:
+		return
+	var p_r: Vector3 = _skel.to_global(_skel.get_bone_global_pose(_r_hand_idx).origin)
+	var char_fwd: Vector3 = model_pivot.global_basis.z.normalized()
+	var aim_dir: Vector3 = char_fwd
+
+	# Привязка к ОБЕИМ рукам: ствол проходит от правой ладони (пистолетная рукоять) к левой (цевьё)
+	if _l_hand_idx != -1:
+		var p_l: Vector3 = _skel.to_global(_skel.get_bone_global_pose(_l_hand_idx).origin)
+		var span: Vector3 = p_l - p_r
+		var span_len: float = span.length()
+		if span_len > 0.14:
+			var hand_dir: Vector3 = span / span_len
+			if hand_dir.dot(char_fwd) > 0.35:
+				aim_dir = hand_dir.lerp(char_fwd, 0.30).normalized()
+			else:
+				# Во время бега/прыжка держим ствол ровно вперёд вдоль корпуса
+				aim_dir = Vector3(char_fwd.x, -0.04, char_fwd.z).normalized()
+
+	var z_axis: Vector3 = aim_dir
+	var up_proj: Vector3 = Vector3.UP - z_axis * Vector3.UP.dot(z_axis)
+	var y_axis: Vector3 = up_proj.normalized() if up_proj.length_squared() > 0.001 else Vector3.UP
+	var x_axis: Vector3 = y_axis.cross(z_axis).normalized()
+	var basis := Basis(x_axis, y_axis, z_axis)
+	# Лёгкий подброс ствола при отдаче
+	if _ak74_kick > 0.0005:
+		basis = basis * Basis(Vector3.RIGHT, -_ak74_kick * 1.15)
+	_ak74_pivot.global_transform = Transform3D(
+		basis.scaled(Vector3.ONE * 0.94),
+		p_r + z_axis * (0.14 - _ak74_kick * 0.65) + y_axis * (-0.01 + _ak74_kick * 0.10)
+	)
 
 func equip_weapon(weapon_id: String) -> void:
 	if weapon_id != "ak74" and weapon_id != "fist":
@@ -474,8 +507,6 @@ func _physics_process(delta: float) -> void:
 	# Отдача и вспышка АК-74
 	if _ak74_kick > 0.001:
 		_ak74_kick = lerpf(_ak74_kick, 0.0, 1.0 - exp(-22.0 * delta))
-		if _ak74_pivot != null:
-			_ak74_pivot.position = _ak74_base_pos + Vector3(0.0, _ak74_kick * 0.25, -_ak74_kick)
 	if _muzzle_timer > 0.0:
 		_muzzle_timer -= delta
 		if _muzzle_timer <= 0.0 and _muzzle_light != null:

@@ -270,6 +270,7 @@ func take_damage(amount: float, from_head: bool = false) -> void:
 		AudioManager.play_crouch()
 		if target_player != null:
 			target_player.money += 15000
+			target_player.wanted_stars = mini(5, maxi(target_player.wanted_stars + 1, 3))
 		return
 	if _hit_count % 2 == 0:
 		state = State.HIT_STUN

@@ -545,8 +545,26 @@ func _trigger_button(btn_id: String) -> void:
 				else:
 					_show_toast("МАГАЗИН ПОЛОН", 1.0)
 		"car":
-			AudioManager.play_car_door_start()
-			_show_toast("АВТОМОБИЛЬ", 2.0)
+			var handled_car: bool = false
+			for v in get_tree().get_nodes_in_group("vehicles"):
+				if v == null or not (v is Node3D):
+					continue
+				if int(v.get("mode")) == 3 and v.has_method("exit_player_driver"):
+					v.call("exit_player_driver")
+					_show_toast("ВЫХОД ИЗ ГАЗ-233036", 1.8)
+					handled_car = true
+					break
+			if not handled_car and player != null:
+				for v in get_tree().get_nodes_in_group("vehicles"):
+					if v != null and v is Node3D and (v as Node3D).global_position.distance_to(player.global_position) <= 5.2:
+						if v.has_method("enter_player_driver"):
+							v.call("enter_player_driver", player)
+							_show_toast("ГАЗ-233036: УПРАВЛЕНИЕ ДЖОЙСТИКОМ", 2.5)
+							handled_car = true
+							break
+			if not handled_car:
+				AudioManager.play_car_door_start()
+				_show_toast("ПОДОЙДИТЕ К БРОНЕВИКУ", 1.8)
 		"melee":
 			if player != null:
 				player.melee_attack()
@@ -657,12 +675,24 @@ func _draw_minimap_and_stats(font: Font, h: float) -> void:
 
 	# Метка полицейского на миникарте (синяя при патруле, мигает красно-синим при погоне)
 	for cop in get_tree().get_nodes_in_group("police"):
-		if cop != null and cop is PoliceOfficer and (cop as PoliceOfficer).state != PoliceOfficer.State.DEFEATED:
-			var cop_pt: Vector2 = _world_to_minimap(cop.global_position, ppos, yaw, scale_m, mc, r * 0.88)
-			var aggro_flash: bool = (cop as PoliceOfficer).is_aggro and int(Time.get_ticks_msec() / 220) % 2 == 0
-			var blip_col := Color(1.0, 0.24, 0.28, 1.0) if aggro_flash else Color(0.22, 0.66, 1.0, 1.0)
-			_draw_layer.draw_circle(cop_pt, 5.2, blip_col)
-			_draw_layer.draw_arc(cop_pt, 5.2, 0.0, TAU, 16, Color(1, 1, 1, 0.9), 1.2, true)
+		if cop != null and cop is Node3D and (cop as Node3D).visible:
+			var st = cop.get("state")
+			var is_omon: bool = cop.is_in_group("omon")
+			var defeated: bool = (st != null and ((is_omon and int(st) == 5) or (not is_omon and int(st) == 4)))
+			if not defeated:
+				var cop_pt: Vector2 = _world_to_minimap((cop as Node3D).global_position, ppos, yaw, scale_m, mc, r * 0.88)
+				var aggro_flash: bool = bool(cop.get("is_aggro")) and int(Time.get_ticks_msec() / 220) % 2 == 0
+				var blip_col := Color(1.0, 0.22, 0.26, 1.0) if aggro_flash else (Color(0.95, 0.82, 0.22, 1.0) if is_omon else Color(0.22, 0.66, 1.0, 1.0))
+				_draw_layer.draw_circle(cop_pt, 5.6 if is_omon else 5.0, blip_col)
+				_draw_layer.draw_arc(cop_pt, 5.6 if is_omon else 5.0, 0.0, TAU, 16, Color(1, 1, 1, 0.92), 1.2, true)
+
+	# Метка броневика ОМОНа на миникарте
+	for v in get_tree().get_nodes_in_group("vehicles"):
+		if v != null and v is Node3D:
+			var v_pt: Vector2 = _world_to_minimap((v as Node3D).global_position, ppos, yaw, scale_m, mc, r * 0.88)
+			var v_flash: bool = int(Time.get_ticks_msec() / 160) % 2 == 0
+			_draw_layer.draw_rect(Rect2(v_pt.x - 5.5, v_pt.y - 5.5, 11.0, 11.0), Color(0.20, 0.55, 1.0, 1.0) if v_flash else Color(1.0, 0.22, 0.26, 1.0))
+			_draw_layer.draw_rect(Rect2(v_pt.x - 5.5, v_pt.y - 5.5, 11.0, 11.0), Color(1, 1, 1, 0.92), false, 1.4)
 
 	# Белая стрелка игрока в центре
 	var arrow := PackedVector2Array([
@@ -720,10 +750,13 @@ func _draw_minimap_and_stats(font: Font, h: float) -> void:
 	var st_h: float = h * 0.054
 	_draw_round_rect(Rect2(card_x, st_y, st_w, st_h), 8.0, Color(0.10, 0.11, 0.16, 0.72), Color(1.0, 0.68, 0.42, 0.55), 1.3)
 	var stars: int = player.wanted_stars if player != null else 3
+	var is_evading: bool = player != null and player.has_meta("wanted_evading") and bool(player.get_meta("wanted_evading"))
+	var blink_dim: bool = is_evading and (int(Time.get_ticks_msec() / 280) % 2 == 0)
+	var star_col := Color(0.70, 0.84, 1.0, 0.45) if blink_dim else Color(1.0, 0.68, 0.36, 1.0)
 	for i in 5:
 		var sx: float = card_x + 20.0 + float(i) * 26.0
 		var sy: float = st_y + st_h * 0.5
-		_draw_star_icon(Vector2(sx, sy), 9.0, i < stars, Color(1.0, 0.68, 0.36, 1.0))
+		_draw_star_icon(Vector2(sx, sy), 9.0, i < stars, star_col)
 	_draw_shield_icon(Vector2(card_x + st_w - 20.0, st_y + st_h * 0.5), 8.5, Color(1.0, 0.68, 0.44, 0.95))
 
 func _draw_top_right_hud(font: Font, h: float) -> void:

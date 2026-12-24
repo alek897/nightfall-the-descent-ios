@@ -12,6 +12,8 @@ const MAX_CORPSES: int = 10
 @onready var touch_controls: TouchControls = $TouchControls
 
 var _reinforce_timer: float = 0.0
+var _omon_dispatched: bool = false
+var _unseen_timer: float = 0.0
 
 # Дальние точки спавна подкреплений вдоль открытого бульвара (чтобы копы не появлялись перед глазами)
 var _city_spawn_points: Array[Vector3] = [
@@ -46,11 +48,91 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if player == null or player.is_dead:
 		return
+
+	if player.wanted_stars >= 5 and not _omon_dispatched:
+		_omon_dispatched = true
+		_dispatch_omon_squad()
+
 	if player.wanted_stars >= 1:
+		_update_wanted_evasion(delta)
 		_reinforce_timer += delta
 		if _reinforce_timer >= 10.0:
 			_reinforce_timer = 0.0
 			_check_police_reinforcements()
+	else:
+		_unseen_timer = 0.0
+		player.set_meta("wanted_evading", false)
+
+func _dispatch_omon_squad() -> void:
+	var gaz_script := load("res://scripts/gaz_vehicle.gd") as GDScript
+	var omon_script := load("res://scripts/omon_officer.gd") as GDScript
+	if gaz_script == null or omon_script == null:
+		return
+	# Спавним броневик ГАЗ-233036 далеко по бульвару и направляем к игроку
+	var side: float = -1.0 if player.global_position.x > 0.0 else 1.0
+	var spawn_x: float = clampf(player.global_position.x + side * 66.0, -105.0, 105.0)
+	var gaz_spawn := Vector3(spawn_x, 0.05, 5.5)
+	var stop_pos := Vector3(player.global_position.x + side * 16.5, 0.05, 5.5)
+
+	var gaz: Node3D = gaz_script.new() as Node3D
+	gaz.name = "GazOmonTruck"
+	gaz.position = gaz_spawn
+	add_child(gaz)
+
+	var squad: Array[Node3D] = []
+	for i in 5:
+		var trooper: Node3D = omon_script.new() as Node3D
+		trooper.position = gaz_spawn
+		add_child(trooper)
+		if trooper.has_method("setup"):
+			trooper.call("setup", player)
+		if trooper.has_method("set_in_vehicle"):
+			trooper.call("set_in_vehicle")
+		squad.append(trooper)
+
+	if gaz.has_method("start_omon_assault"):
+		gaz.call("start_omon_assault", stop_pos, player, squad)
+	if touch_controls != null and touch_controls.has_method("_show_toast"):
+		touch_controls.call("_show_toast", "5★ ВЫЕХАЛ БРОНЕВИК ОМОНА")
+
+func _update_wanted_evasion(delta: float) -> void:
+	var seen: bool = false
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	var p_eye: Vector3 = player.global_position + Vector3(0.0, 1.35, 0.0)
+	for c in get_tree().get_nodes_in_group("police"):
+		if c == null or not (c is Node3D):
+			continue
+		var st = c.get("state")
+		var is_dead_or_hidden: bool = (st != null and (int(st) == 4 or (c.is_in_group("omon") and (int(st) == 0 or int(st) == 5))))
+		if is_dead_or_hidden:
+			continue
+		var dist: float = (c as Node3D).global_position.distance_to(player.global_position)
+		if dist <= 38.0:
+			if space != null:
+				var q := PhysicsRayQueryParameters3D.create((c as Node3D).global_position + Vector3(0.0, 1.4, 0.0), p_eye, 1)
+				var hit: Dictionary = space.intersect_ray(q)
+				if hit.is_empty():
+					seen = true
+					break
+			else:
+				seen = true
+				break
+	if seen:
+		_unseen_timer = 0.0
+		player.set_meta("wanted_evading", false)
+	else:
+		_unseen_timer += delta
+		player.set_meta("wanted_evading", _unseen_timer >= 5.0)
+		if _unseen_timer >= 14.0:
+			_unseen_timer = 0.0
+			_omon_dispatched = false
+			player.wanted_stars = 0
+			player.set_meta("wanted_evading", false)
+			for c in get_tree().get_nodes_in_group("police"):
+				if c != null and c.has_method("reset_peaceful"):
+					c.call("reset_peaceful")
+			if touch_controls != null and touch_controls.has_method("_show_toast"):
+				touch_controls.call("_show_toast", "РОЗЫСК СНЯТ")
 
 func _check_police_reinforcements() -> void:
 	var alive_cops: int = 0

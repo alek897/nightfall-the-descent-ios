@@ -56,8 +56,8 @@ var max_hp: float = 100.0
 var armor: float = 78.0
 var max_armor: float = 100.0
 var money: int = 2450800
-var wanted_stars: int = 3
-var equipped_weapon: String = "ak74" # "ak74" или "fist"
+var wanted_stars: int = 0
+var equipped_weapon: String = "fist" # "ak74" или "fist"
 var ammo_mag: int = 30
 var ammo_mag_size: int = 30
 var ammo_reserve: int = 120
@@ -88,7 +88,11 @@ var _model_scale: float = 1.0
 var _weapon_attach: BoneAttachment3D = null
 var _ak74_pivot: Node3D = null
 var _skel: Skeleton3D = null
+var _r_upper_idx: int = -1
+var _r_fore_idx: int = -1
 var _r_hand_idx: int = -1
+var _l_upper_idx: int = -1
+var _l_fore_idx: int = -1
 var _l_hand_idx: int = -1
 var _ak74_base_pos: Vector3 = Vector3.ZERO
 var _ak74_kick: float = 0.0
@@ -134,27 +138,38 @@ func _attach_ak74_to_hand(char_root: Node3D) -> void:
 	if _skel == null:
 		return
 
+	_r_upper_idx = _skel.find_bone("R_Upperarm")
+	if _r_upper_idx == -1:
+		_r_upper_idx = _skel.find_bone("RightArm")
+	_r_fore_idx = _skel.find_bone("R_Forearm")
+	if _r_fore_idx == -1:
+		_r_fore_idx = _skel.find_bone("RightForeArm")
 	_r_hand_idx = _skel.find_bone("R_Hand")
 	if _r_hand_idx == -1:
 		_r_hand_idx = _skel.find_bone("RightHand")
+
+	_l_upper_idx = _skel.find_bone("L_Upperarm")
+	if _l_upper_idx == -1:
+		_l_upper_idx = _skel.find_bone("LeftArm")
+	_l_fore_idx = _skel.find_bone("L_Forearm")
+	if _l_fore_idx == -1:
+		_l_fore_idx = _skel.find_bone("LeftForeArm")
 	_l_hand_idx = _skel.find_bone("L_Hand")
 	if _l_hand_idx == -1:
 		_l_hand_idx = _skel.find_bone("LeftHand")
-	if _r_hand_idx == -1:
-		return
 
 	_ak74_pivot = Node3D.new()
 	_ak74_pivot.name = "AK74Pivot"
 	_ak74_pivot.top_level = true
-	_ak74_pivot.scale = Vector3.ONE * 0.94
+	_ak74_pivot.scale = Vector3.ONE * 0.92
 	add_child(_ak74_pivot)
 
 	var wp_packed: PackedScene = load(AK74_MODEL_PATH) as PackedScene
 	if wp_packed != null:
 		var ak_inst: Node3D = wp_packed.instantiate() as Node3D
 		ak_inst.name = "AK74Mesh"
-		# В облегчённой ak74.glb: +X = дульный срез (ствол), +Y = верх (прицел), Y=0 = низ магазина.
-		# Поворот Y=-90 разворачивает ствол вдоль +Z; смещение Y=-0.195 ставит ось ствола на центр ладоней.
+		# В облегчённой ak74.glb: +X = дульный срез, +Y = верх, Y=0 = низ магазина.
+		# Поворот Y=-90 разворачивает ствол вдоль +Z; смещение Y=-0.195 выводит ствол на ось рук.
 		ak_inst.position = Vector3(0.0, -0.195, 0.0)
 		ak_inst.rotation_degrees = Vector3(0.0, -90.0, 0.0)
 		_ak74_pivot.add_child(ak_inst)
@@ -162,7 +177,7 @@ func _attach_ak74_to_hand(char_root: Node3D) -> void:
 	# Вспышка выстрела точно на дульном срезе
 	_muzzle_light = OmniLight3D.new()
 	_muzzle_light.name = "MuzzleFlash"
-	_muzzle_light.position = Vector3(0.0, 0.02, 0.49)
+	_muzzle_light.position = Vector3(0.0, 0.022, 0.451)
 	_muzzle_light.light_color = Color(1.0, 0.72, 0.30, 1.0)
 	_muzzle_light.light_energy = 4.5
 	_muzzle_light.omni_range = 5.0
@@ -173,37 +188,110 @@ func _process(_delta: float) -> void:
 	_update_ak74_two_hand_pose()
 
 func _update_ak74_two_hand_pose() -> void:
-	if _ak74_pivot == null or not _ak74_pivot.visible or _skel == null or _r_hand_idx == -1:
+	if _skel == null:
 		return
-	var p_r: Vector3 = _skel.to_global(_skel.get_bone_global_pose(_r_hand_idx).origin)
-	var char_fwd: Vector3 = model_pivot.global_basis.z.normalized()
-	var aim_dir: Vector3 = char_fwd
+	# Всегда сбрасываем прошлый оверрайд, чтобы не накапливалась ошибка IK
+	_skel.clear_bones_global_pose_override()
 
-	# Привязка к ОБЕИМ рукам: ствол проходит от правой ладони (пистолетная рукоять) к левой (цевьё)
-	if _l_hand_idx != -1:
-		var p_l: Vector3 = _skel.to_global(_skel.get_bone_global_pose(_l_hand_idx).origin)
-		var span: Vector3 = p_l - p_r
-		var span_len: float = span.length()
-		if span_len > 0.14:
-			var hand_dir: Vector3 = span / span_len
-			if hand_dir.dot(char_fwd) > 0.35:
-				aim_dir = hand_dir.lerp(char_fwd, 0.30).normalized()
-			else:
-				# Во время бега/прыжка держим ствол ровно вперёд вдоль корпуса
-				aim_dir = Vector3(char_fwd.x, -0.04, char_fwd.z).normalized()
+	if _ak74_pivot == null or not _ak74_pivot.visible or equipped_weapon != "ak74":
+		return
+	if _r_upper_idx == -1 or _r_fore_idx == -1 or _r_hand_idx == -1:
+		return
 
+	# 1. Привязываем приклад AK-74M точно к правому плечу (как на обоих фото)
+	var p_r_shoulder: Vector3 = _skel.to_global(_skel.get_bone_global_pose(_r_upper_idx).origin)
+	var fwd: Vector3 = model_pivot.global_basis.z.normalized()
+	var char_right: Vector3 = fwd.cross(Vector3.UP).normalized()
+
+	# При прицеливании/стрельбе слегка учитываем наклон камеры по вертикали
+	var pitch_off: float = 0.0
+	if (is_aiming or is_fire_held) and camera_rig != null:
+		pitch_off = clampf(camera_rig.pitch_rad * 0.55, deg_to_rad(-22.0), deg_to_rad(22.0))
+	var aim_dir: Vector3 = (fwd + Vector3.UP * sin(pitch_off)).normalized()
 	var z_axis: Vector3 = aim_dir
 	var up_proj: Vector3 = Vector3.UP - z_axis * Vector3.UP.dot(z_axis)
 	var y_axis: Vector3 = up_proj.normalized() if up_proj.length_squared() > 0.001 else Vector3.UP
 	var x_axis: Vector3 = y_axis.cross(z_axis).normalized()
 	var basis := Basis(x_axis, y_axis, z_axis)
-	# Лёгкий подброс ствола при отдаче
 	if _ak74_kick > 0.0005:
-		basis = basis * Basis(Vector3.RIGHT, -_ak74_kick * 1.15)
-	_ak74_pivot.global_transform = Transform3D(
-		basis.scaled(Vector3.ONE * 0.94),
-		p_r + z_axis * (0.14 - _ak74_kick * 0.65) + y_axis * (-0.01 + _ak74_kick * 0.10)
+		basis = basis * Basis(Vector3.RIGHT, -_ak74_kick * 0.95)
+
+	# Точка упора приклада в правое плечо (ниже ключицы, без прохода через шею/голову)
+	var sc: float = 0.92
+	var butt_world: Vector3 = (
+		p_r_shoulder
+		+ Vector3.UP * (-0.068 + _ak74_kick * 0.08)
+		+ char_right * (-0.012)
+		+ fwd * (0.045 - _ak74_kick * 0.55)
 	)
+	# В локальных координатах AK74Pivot (до scale) тыльник приклада находится в (0, -0.037, -0.451)
+	var local_butt := Vector3(0.0, -0.037, -0.451) * sc
+	var pivot_origin: Vector3 = butt_world - (basis * local_butt)
+	var gun_xform := Transform3D(basis.scaled(Vector3.ONE * sc), pivot_origin)
+	_ak74_pivot.global_transform = gun_xform
+
+	# 2. Точные мировые координаты пистолетной рукояти и деревянного цевья из ak74.glb
+	var right_grip_world: Vector3 = gun_xform * Vector3(0.0, -0.060, -0.175)
+	var left_handguard_world: Vector3 = gun_xform * Vector3(0.0, -0.018, 0.145)
+
+	# 3. Двухкостная IK для ОБЕИХ рук: правая на рукоять, левая под цевьё (1в1 как на фото)
+	var r_pole_world: Vector3 = p_r_shoulder + Vector3.DOWN * 0.45 + char_right * 0.50 - fwd * 0.25
+	_solve_two_bone_ik(_r_upper_idx, _r_fore_idx, _r_hand_idx, right_grip_world, r_pole_world)
+
+	if _l_upper_idx != -1 and _l_fore_idx != -1 and _l_hand_idx != -1:
+		var p_l_shoulder: Vector3 = _skel.to_global(_skel.get_bone_global_pose(_l_upper_idx).origin)
+		var l_pole_world: Vector3 = p_l_shoulder + Vector3.DOWN * 0.50 - char_right * 0.30 - fwd * 0.18
+		_solve_two_bone_ik(_l_upper_idx, _l_fore_idx, _l_hand_idx, left_handguard_world, l_pole_world)
+
+func _solve_two_bone_ik(upper_idx: int, fore_idx: int, hand_idx: int, target_world: Vector3, pole_world: Vector3) -> void:
+	var t_up: Transform3D = _skel.get_bone_global_pose(upper_idx)
+	var t_fo: Transform3D = _skel.get_bone_global_pose(fore_idx)
+	var t_ha: Transform3D = _skel.get_bone_global_pose(hand_idx)
+
+	var p_up: Vector3 = t_up.origin
+	var p_fo: Vector3 = t_fo.origin
+	var p_ha: Vector3 = t_ha.origin
+	var target_s: Vector3 = _skel.to_local(target_world)
+	var pole_s: Vector3 = _skel.to_local(pole_world)
+
+	var len1: float = maxf(p_up.distance_to(p_fo), 0.01)
+	var len2: float = maxf(p_fo.distance_to(p_ha), 0.01)
+	var to_t: Vector3 = target_s - p_up
+	var dist: float = clampf(to_t.length(), 0.02, (len1 + len2) * 0.995)
+	var dir_t: Vector3 = to_t.normalized()
+
+	# Закон косинусов для угла в плече
+	var cos_a: float = clampf((len1 * len1 + dist * dist - len2 * len2) / (2.0 * len1 * dist), -1.0, 1.0)
+	var sin_a: float = sqrt(maxf(0.0, 1.0 - cos_a * cos_a))
+
+	# Направление сгиба локтя (к pole-точке)
+	var to_pole: Vector3 = pole_s - p_up
+	var bend_axis: Vector3 = to_pole - dir_t * to_pole.dot(dir_t)
+	if bend_axis.length_squared() < 0.0001:
+		bend_axis = Vector3.DOWN
+	else:
+		bend_axis = bend_axis.normalized()
+
+	var new_elbow: Vector3 = p_up + dir_t * (len1 * cos_a) + bend_axis * (len1 * sin_a)
+	var new_hand: Vector3 = p_up + dir_t * dist
+
+	# Поворот плеча
+	var old_up_dir: Vector3 = (p_fo - p_up).normalized()
+	var new_up_dir: Vector3 = (new_elbow - p_up).normalized()
+	var q_up := Quaternion(old_up_dir, new_up_dir)
+	var new_t_up := Transform3D(Basis(q_up) * t_up.basis, p_up)
+	_skel.set_bone_global_pose_override(upper_idx, new_t_up, 1.0, true)
+
+	# Поворот предплечья
+	var old_fo_dir: Vector3 = (p_ha - p_fo).normalized()
+	var new_fo_dir: Vector3 = (new_hand - new_elbow).normalized()
+	var q_fo := Quaternion(old_fo_dir, new_fo_dir)
+	var new_t_fo := Transform3D(Basis(q_fo) * t_fo.basis, new_elbow)
+	_skel.set_bone_global_pose_override(fore_idx, new_t_fo, 1.0, true)
+
+	# Фиксация позиции кисти точно на рукояти/цевье
+	var new_t_ha := Transform3D(Basis(q_fo) * t_ha.basis, new_hand)
+	_skel.set_bone_global_pose_override(hand_idx, new_t_ha, 1.0, true)
 
 func equip_weapon(weapon_id: String) -> void:
 	if weapon_id != "ak74" and weapon_id != "fist":
@@ -220,6 +308,8 @@ func equip_weapon(weapon_id: String) -> void:
 func _update_weapon_visibility() -> void:
 	if _ak74_pivot != null:
 		_ak74_pivot.visible = (equipped_weapon == "ak74")
+	if equipped_weapon != "ak74" and _skel != null:
+		_skel.clear_bones_global_pose_override()
 
 func _setup_animations() -> void:
 	if anim_tree != null:
@@ -347,7 +437,7 @@ func toggle_aim() -> void:
 		camera_rig.is_aiming = is_aiming
 	AudioManager.play_ui_apply(-6.0, 1.18)
 	if is_aiming:
-		_play_anim("shoot", 0.16, 1.0)
+		_play_anim("idle", 0.16, 1.0)
 
 func toggle_phone() -> void:
 	is_on_phone = not is_on_phone
@@ -396,6 +486,11 @@ func melee_attack() -> void:
 	_action_lock_timer = minf(_get_anim_duration(keys[idx], 0.72), 0.82)
 	_play_anim(keys[idx], 0.12, 1.2, true)
 	AudioManager.play_ui_back(-2.0, 0.82 + float(idx) * 0.08)
+	for cop in get_tree().get_nodes_in_group("police"):
+		if cop != null and cop.has_method("take_damage"):
+			var d: float = global_position.distance_to(cop.global_position)
+			if d <= 2.15:
+				cop.take_damage(18.0, false)
 
 func fire_weapon() -> bool:
 	if equipped_weapon == "fist":
@@ -418,8 +513,18 @@ func fire_weapon() -> bool:
 	if camera_rig != null:
 		camera_rig.add_recoil(1.15)
 	AudioManager.play_ak74_shot()
-	_play_anim("fire", 0.05, 1.6, true)
-	_action_lock_timer = 0.18
+	_action_lock_timer = 0.06
+	# Проверка попадания по полицейскому перед игроком
+	var fwd_hit: Vector3 = model_pivot.global_basis.z.normalized()
+	for cop in get_tree().get_nodes_in_group("police"):
+		if cop != null and cop.has_method("take_damage"):
+			var to_cop: Vector3 = cop.global_position - global_position
+			to_cop.y = 0.0
+			var dist_cop: float = to_cop.length()
+			if dist_cop < 10.0 and (dist_cop < 1.2 or to_cop.normalized().dot(fwd_hit) > 0.62):
+				cop.take_damage(24.0, false)
+			elif cop.has_method("trigger_aggro"):
+				cop.trigger_aggro(4)
 	return true
 
 func reload_weapon() -> bool:
@@ -611,9 +716,8 @@ func _update_locomotion_anim(h_speed: float) -> void:
 	if is_crouching:
 		_play_anim("sit", 0.2, 1.0)
 		return
-	if is_aiming or (equipped_weapon == "ak74" and h_speed < 0.12):
-		# Используем строго in-place анимацию fire (вместо shoot, где он убегает вдаль и садится)
-		_play_anim("fire" if equipped_weapon == "ak74" else "idle", 0.16, 1.0)
+	if is_aiming:
+		_play_anim("idle", 0.16, 1.0)
 		return
 
 	if h_speed < 0.12:

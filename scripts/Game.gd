@@ -18,6 +18,14 @@ func _ready() -> void:
 		player.global_position = SPAWN_POS
 		if touch_controls != null:
 			touch_controls.setup(player, player.camera_rig)
+		_spawn_police_officer()
+
+func _spawn_police_officer() -> void:
+	var cop := PoliceOfficer.new()
+	cop.name = "PoliceOfficer"
+	cop.position = Vector3(-1.35, 0.02, -3.70)
+	add_child(cop)
+	cop.setup(player)
 
 func _build_environment() -> void:
 	var we: WorldEnvironment = WorldEnvironment.new()

@@ -581,6 +581,15 @@ func _draw_minimap_and_stats(font: Font, h: float) -> void:
 	_draw_layer.draw_line(mid_pt, fire_pt, Color(0.70, 0.38, 0.96, 0.95), 4.0, true)
 	_draw_layer.draw_circle(fire_pt, 4.5, Color(1.0, 0.56, 0.30, 1.0))
 
+	# Метка полицейского на миникарте (синяя при патруле, мигает красно-синим при погоне)
+	for cop in get_tree().get_nodes_in_group("police"):
+		if cop != null and cop is PoliceOfficer and (cop as PoliceOfficer).state != PoliceOfficer.State.DEFEATED:
+			var cop_pt: Vector2 = _world_to_minimap(cop.global_position, ppos, yaw, scale_m, mc, r * 0.88)
+			var aggro_flash: bool = (cop as PoliceOfficer).is_aggro and int(Time.get_ticks_msec() / 220) % 2 == 0
+			var blip_col := Color(1.0, 0.24, 0.28, 1.0) if aggro_flash else Color(0.22, 0.66, 1.0, 1.0)
+			_draw_layer.draw_circle(cop_pt, 5.2, blip_col)
+			_draw_layer.draw_arc(cop_pt, 5.2, 0.0, TAU, 16, Color(1, 1, 1, 0.9), 1.2, true)
+
 	# Белая стрелка игрока в центре
 	var arrow := PackedVector2Array([
 		mc + Vector2(0, -11),

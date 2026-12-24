@@ -21,11 +21,17 @@ func _ready() -> void:
 		_spawn_police_officer()
 
 func _spawn_police_officer() -> void:
-	var cop := PoliceOfficer.new()
+	var cop_script := load("res://scripts/police_officer.gd") as GDScript
+	if cop_script == null:
+		push_error("Не удалось загрузить res://scripts/police_officer.gd")
+		return
+	var cop: Node3D = cop_script.new() as Node3D
 	cop.name = "PoliceOfficer"
-	cop.position = Vector3(-1.35, 0.02, -3.70)
+	# Спавн в поле зрения справа от столика, чтобы копа было сразу видно при входе
+	cop.position = Vector3(1.35, 0.02, -1.55)
 	add_child(cop)
-	cop.setup(player)
+	if cop.has_method("setup"):
+		cop.call("setup", player)
 
 func _build_environment() -> void:
 	var we: WorldEnvironment = WorldEnvironment.new()

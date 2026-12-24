@@ -30,7 +30,7 @@ var _waypoints: Array[Vector3] = [
 	Vector3(-1.35, 0.02, 1.35),
 	Vector3(-1.35, 0.02, -0.35),
 ]
-var _wp_idx: int = 0
+var _wp_idx: int = 2
 var _wait_timer: float = 0.0
 
 var _model_pivot: Node3D = null
@@ -214,7 +214,7 @@ func take_damage(amount: float, from_head: bool = false) -> void:
 			_skel.clear_bones_global_pose_override()
 		collision_layer = 0
 		_play_anim("fall", 0.14, 1.0, true)
-		AudioManager.play_crouch(-2.0, 0.72)
+		AudioManager.play_crouch()
 		if target_player != null:
 			target_player.money += 15000
 		return
@@ -386,7 +386,7 @@ func _update_combat(delta: float) -> void:
 			_play_anim(mv, 0.10, 1.25, true)
 			_action_lock_timer = 0.65
 			_attack_timer = melee_cooldown
-			AudioManager.play_crouch(-1.0, 0.95 if mv == "kick" else 1.22)
+			AudioManager.play_crouch()
 			target_player.take_damage(12.0)
 		else:
 			_play_anim("idle", 0.16, 1.0)
@@ -413,7 +413,7 @@ func _fire_ak74() -> void:
 	if _muzzle_light != null:
 		_muzzle_light.visible = true
 		_muzzle_timer = 0.06
-	AudioManager.play_ak74_shot(-2.5, randf_range(0.92, 1.04))
+	AudioManager.play_ak74_shot()
 	if target_player != null:
 		target_player.take_damage(7.0)
 

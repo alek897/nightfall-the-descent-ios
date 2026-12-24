@@ -6,16 +6,23 @@ const CITY_OFFSET: Vector3 = Vector3(143.0, 0.0, 71.5)
 
 const SPAWN_POS: Vector3 = Vector3(0.0, 0.05, 5.5)
 const HOUSE_DOOR_POS: Vector3 = Vector3(0.0, 0.02, -4.5)
+const MAX_CORPSES: int = 10
 
 @onready var player: Player = $Player
 @onready var touch_controls: TouchControls = $TouchControls
 
 var _reinforce_timer: float = 0.0
+
+# Дальние точки спавна подкреплений вдоль открытого бульвара (чтобы копы не появлялись перед глазами)
 var _city_spawn_points: Array[Vector3] = [
-	Vector3(-56.0, 0.05, 4.0),
-	Vector3(56.0, 0.05, 4.0),
-	Vector3(-42.0, 0.05, 16.0),
-	Vector3(42.0, 0.05, 16.0),
+	Vector3(-88.0, 0.05, 2.0),
+	Vector3(-76.0, 0.05, 14.0),
+	Vector3(-62.0, 0.05, 19.0),
+	Vector3(62.0, 0.05, 19.0),
+	Vector3(76.0, 0.05, 14.0),
+	Vector3(88.0, 0.05, 2.0),
+	Vector3(-48.0, 0.05, 22.0),
+	Vector3(48.0, 0.05, 22.0),
 ]
 
 func _ready() -> void:
@@ -39,34 +46,106 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if player == null or player.is_dead:
 		return
-	if player.wanted_stars >= 2:
+	if player.wanted_stars >= 1:
 		_reinforce_timer += delta
-		if _reinforce_timer >= 4.5:
+		if _reinforce_timer >= 10.0:
 			_reinforce_timer = 0.0
 			_check_police_reinforcements()
 
 func _check_police_reinforcements() -> void:
 	var alive_cops: int = 0
-	for c in get_tree().get_nodes_in_group("police"):
-		if c != null and c.get("state") != null and int(c.get("state")) != 4:
+	var dead_cops: Array[Node3D] = []
+	var all_cops: Array = get_tree().get_nodes_in_group("police")
+
+	for c in all_cops:
+		if c == null or not (c is Node3D):
+			continue
+		if c.get("state") != null and int(c.get("state")) == 4:
+			dead_cops.append(c as Node3D)
+		else:
 			alive_cops += 1
-	var target_cops: int = mini(2 + player.wanted_stars, 6)
+
+	# Поддерживаем чистоту сцены на iPhone (удаляем самые старые обысканные трупы)
+	while dead_cops.size() > MAX_CORPSES:
+		var old_idx: int = 0
+		for i in range(dead_cops.size()):
+			if bool(dead_cops[i].get("is_looted")):
+				old_idx = i
+				break
+		var victim: Node3D = dead_cops.pop_at(old_idx)
+		if is_instance_valid(victim):
+			victim.queue_free()
+
+	# Плавное масштабирование копов по звёздам розыска (как в GTA 6)
+	var target_cops: int = 2
+	if player.wanted_stars == 2:
+		target_cops = 3
+	elif player.wanted_stars == 3:
+		target_cops = 4
+	elif player.wanted_stars >= 4:
+		target_cops = 5
+
 	if alive_cops < target_cops:
-		var sp: Vector3 = _city_spawn_points[randi() % _city_spawn_points.size()]
-		var cop := _spawn_cop(sp, [
-			sp,
-			Vector3(0.0, 0.02, 4.0),
-			Vector3(16.0, 0.02, 10.0),
-		])
-		if cop != null and cop.has_method("trigger_aggro"):
-			cop.call("trigger_aggro", player.wanted_stars)
+		var sp: Vector3 = _pick_realistic_spawn_point(all_cops)
+		if sp != Vector3.INF:
+			var cop := _spawn_cop(sp, [
+				sp,
+				player.global_position + Vector3(randf_range(-10.0, 10.0), 0.0, randf_range(-8.0, 8.0)),
+			])
+			if cop != null and cop.has_method("trigger_aggro"):
+				cop.call("trigger_aggro", player.wanted_stars)
+
+func _pick_realistic_spawn_point(existing_cops: Array) -> Vector3:
+	if player == null:
+		return Vector3.INF
+
+	var cam := get_viewport().get_camera_3d()
+	var cam_fwd: Vector3 = Vector3.FORWARD
+	if cam != null:
+		cam_fwd = -cam.global_basis.z
+		cam_fwd.y = 0.0
+		if cam_fwd.length_squared() > 0.001:
+			cam_fwd = cam_fwd.normalized()
+
+	var best_out_of_view: Array[Vector3] = []
+	var fallback_far: Array[Vector3] = []
+
+	for sp in _city_spawn_points:
+		var to_sp: Vector3 = sp - player.global_position
+		to_sp.y = 0.0
+		var dist: float = to_sp.length()
+		if dist < 42.0 or dist > 98.0:
+			continue
+
+		# Не спавнить вплотную к другим живым копам (чтобы не стояли кучей)
+		var too_close: bool = false
+		for c in existing_cops:
+			if c != null and c is Node3D and int(c.get("state")) != 4:
+				if (c as Node3D).global_position.distance_to(sp) < 10.0:
+					too_close = true
+					break
+		if too_close:
+			continue
+
+		var dir_to_sp: Vector3 = to_sp / maxf(dist, 0.01)
+		var view_dot: float = cam_fwd.dot(dir_to_sp)
+		if view_dot < 0.25:
+			best_out_of_view.append(sp)
+		else:
+			fallback_far.append(sp)
+
+	if best_out_of_view.size() > 0:
+		return best_out_of_view[randi() % best_out_of_view.size()]
+	if fallback_far.size() > 0:
+		return fallback_far[randi() % fallback_far.size()]
+	return Vector3.INF
 
 func _spawn_initial_police() -> void:
+	# Спокойный патруль из 3 копов на безопасном расстоянии друг от друга
 	var routes: Array = [
-		[Vector3(-22.0, 0.02, 2.0), Vector3(22.0, 0.02, 2.0)],
-		[Vector3(34.0, 0.02, -2.5), Vector3(34.0, 0.02, 16.0)],
-		[Vector3(-34.0, 0.02, 16.0), Vector3(-34.0, 0.02, -2.5)],
-		[Vector3(-48.0, 0.02, 10.0), Vector3(48.0, 0.02, 10.0)],
+		[Vector3(-28.0, 0.02, 2.0), Vector3(14.0, 0.02, 2.0)],
+		[Vector3(38.0, 0.02, 10.5), Vector3(8.0, 0.02, 10.5)],
+		[Vector3(-46.0, 0.02, 14.0), Vector3(-16.0, 0.02, 14.0)],
 	]
 	for r in routes:
 		_spawn_cop(r[0], r)

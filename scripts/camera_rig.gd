@@ -3,7 +3,7 @@ extends Node3D
 
 ## Камера 3-го лица 1в1 как на втором видео: всегда чётко за игроком, не дёргается и не убегает
 @export_group("Presets")
-@export var preset_distances: PackedFloat32Array = PackedFloat32Array([1.80, 2.25, 2.95])
+@export var preset_distances: PackedFloat32Array = PackedFloat32Array([1.55, 1.95, 2.55])
 @export var preset_shoulders: PackedFloat32Array = PackedFloat32Array([0.38, 0.35, 0.25])
 @export var preset_heights: PackedFloat32Array = PackedFloat32Array([1.46, 1.54, 1.66])
 @export var preset_default_pitches_deg: PackedFloat32Array = PackedFloat32Array([-5.0, -7.5, -12.0])
@@ -17,10 +17,10 @@ extends Node3D
 @export var invert_y: bool = false
 
 @export_group("FOV & Aim")
-@export var fov_idle_walk: float = 52.0
-@export var fov_jog: float = 54.0
-@export var fov_sprint: float = 59.0
-@export var fov_aim: float = 38.0
+@export var fov_idle_walk: float = 47.0
+@export var fov_jog: float = 50.0
+@export var fov_sprint: float = 54.0
+@export var fov_aim: float = 35.0
 @export var fov_transition_time: float = 0.25
 @export var sprint_extra_distance: float = 0.28
 @export var aim_distance: float = 1.42

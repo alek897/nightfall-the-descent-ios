@@ -170,19 +170,19 @@ func _setup_sirens_and_headlights() -> void:
 func _setup_hinged_doors() -> void:
 	# Анимированные бронированные двери на петлях (открываются при высадке ОМОНа и посадке игрока)
 	var dmat := StandardMaterial3D.new()
-	dmat.albedo_color = Color(0.14, 0.17, 0.24, 1.0)
-	dmat.metallic = 0.45
-	dmat.roughness = 0.38
+	dmat.albedo_color = Color(0.88, 0.90, 0.95, 1.0)
+	dmat.metallic = 0.22
+	dmat.roughness = 0.42
 
 	var configs: Array = [
 		# Левая водительская
-		{"pos": Vector3(-1.26, 1.15, 0.95), "size": Vector3(0.08, 1.05, 1.15), "offset": Vector3(0.0, 0.0, -0.58), "ang": deg_to_rad(-68.0)},
+		{"pos": Vector3(-1.26, 1.15, 0.95), "size": Vector3(0.08, 1.05, 1.15), "offset": Vector3(0.0, 0.0, -0.58), "ang": deg_to_rad(-55.0)},
 		# Правая пассажирская
-		{"pos": Vector3(1.26, 1.15, 0.95), "size": Vector3(0.08, 1.05, 1.15), "offset": Vector3(0.0, 0.0, -0.58), "ang": deg_to_rad(68.0)},
+		{"pos": Vector3(1.26, 1.15, 0.95), "size": Vector3(0.08, 1.05, 1.15), "offset": Vector3(0.0, 0.0, -0.58), "ang": deg_to_rad(55.0)},
 		# Задняя левая распашная
-		{"pos": Vector3(-0.78, 1.18, -2.72), "size": Vector3(0.72, 1.20, 0.08), "offset": Vector3(0.36, 0.0, 0.0), "ang": deg_to_rad(82.0)},
+		{"pos": Vector3(-0.78, 1.18, -2.72), "size": Vector3(0.72, 1.20, 0.08), "offset": Vector3(0.36, 0.0, 0.0), "ang": deg_to_rad(72.0)},
 		# Задняя правая распашная
-		{"pos": Vector3(0.78, 1.18, -2.72), "size": Vector3(0.72, 1.20, 0.08), "offset": Vector3(-0.36, 0.0, 0.0), "ang": deg_to_rad(-82.0)},
+		{"pos": Vector3(0.78, 1.18, -2.72), "size": Vector3(0.72, 1.20, 0.08), "offset": Vector3(-0.36, 0.0, 0.0), "ang": deg_to_rad(-72.0)},
 	]
 	for cfg in configs:
 		var hinge := Node3D.new()

@@ -55,6 +55,7 @@ var _death_variant: int = 0
 var _corpse_vel: Vector3 = Vector3.ZERO
 var _corpse_spin: float = 0.0
 var _corpse_kick_sfx_cd: float = 0.0
+var _corpse_settle_timer: float = 0.0
 
 func _ready() -> void:
 	add_to_group("police")
@@ -205,7 +206,7 @@ func _load_model() -> void:
 	inst.name = "OmonMesh"
 	_model_pivot.add_child(inst)
 
-	var aabb: AABB = _compute_mesh_aabb(inst)
+	var aabb: AABB = _compute_transformed_aabb(inst, Transform3D.IDENTITY)
 	var sc: float = 1.0
 	if aabb.size.y > 0.05:
 		sc = 1.86 / aabb.size.y
@@ -562,7 +563,11 @@ func _update_corpse_physics(delta: float) -> void:
 	velocity.z = _corpse_vel.z
 	_apply_gravity_and_move(delta)
 
-	if _skel != null and _model_pivot != null:
+	if _corpse_vel.length_squared() > 0.015:
+		_corpse_settle_timer = 0.0
+	else:
+		_corpse_settle_timer += delta
+	if _corpse_settle_timer < 1.6 and _skel != null and _model_pivot != null:
 		var min_bone_y: float = INF
 		for bname in ["mixamorigHead", "mixamorigSpine", "mixamorigHips", "mixamorigLeftFoot", "mixamorigRightFoot", "mixamorigLeftHand", "mixamorigRightHand"]:
 			var bi: int = _skel.find_bone(bname)
@@ -623,15 +628,31 @@ func _find_animation_player(node: Node) -> AnimationPlayer:
 			return f
 	return null
 
-func _compute_mesh_aabb(node: Node) -> AABB:
+func _compute_transformed_aabb(node: Node, parent_xform: Transform3D) -> AABB:
+	var cur_xform: Transform3D = parent_xform
+	if node is Node3D:
+		cur_xform = parent_xform * (node as Node3D).transform
 	var result := AABB()
 	var has_aabb := false
 	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
-		result = (node as MeshInstance3D).mesh.get_aabb()
+		var mi := node as MeshInstance3D
+		var local_b: AABB = mi.mesh.get_aabb()
+		var x_b: AABB = cur_xform * local_b
+		# Учитываем возможный scale родительского Armature/Skeleton для Mixamo-рига
+		if mi.get_parent() is Node3D and not (mi.get_parent() == _model_pivot):
+			pass
+		result = x_b
 		has_aabb = true
 	for ch in node.get_children():
-		var sub: AABB = _compute_mesh_aabb(ch)
+		var sub: AABB = _compute_transformed_aabb(ch, cur_xform)
 		if sub.size.length_squared() > 0.0001:
 			result = result.merge(sub) if has_aabb else sub
 			has_aabb = true
+	# Страховка для Guided_humanoid_BBW32 (scale = 0.4899)
+	if node.name == "OmonMesh" and has_aabb:
+		var sk := _find_skeleton(node)
+		if sk != null and sk.get_parent() is Node3D:
+			var arm_s: float = (sk.get_parent() as Node3D).scale.y
+			if arm_s > 0.05 and arm_s < 0.90:
+				result = AABB(result.position * arm_s, result.size * arm_s)
 	return result

@@ -1,12 +1,15 @@
 extends Node3D
 
 const CUSTOM_CITY_MODEL_PATH: String = "res://assets/models/city.glb"
+const MILITARY_BASE_MODEL_PATH: String = "res://assets/models/military_base.glb"
+const MILITARY_BASE_POS: Vector3 = Vector3(53.06, 0.18, 56.15) # центр базы на (48.0, 0.0, 54.0)
+const BASE_ROAD_X: float = 48.0
 const CITY_SCALE: float = 0.01
 const CITY_OFFSET: Vector3 = Vector3(143.0, 0.0, 71.5)
 
 const SPAWN_POS: Vector3 = Vector3(0.0, 0.05, 5.5)
 const HOUSE_DOOR_POS: Vector3 = Vector3(0.0, 0.02, -4.5)
-const MAX_CORPSES: int = 10
+const MAX_CORPSES: int = 6
 
 @onready var player: Player = $Player
 @onready var touch_controls: TouchControls = $TouchControls
@@ -14,6 +17,7 @@ const MAX_CORPSES: int = 10
 var _reinforce_timer: float = 0.0
 var _omon_dispatched: bool = false
 var _unseen_timer: float = 0.0
+var _evasion_check_cd: float = 0.0
 
 # Дальние точки спавна подкреплений вдоль открытого бульвара (чтобы копы не появлялись перед глазами)
 var _city_spawn_points: Array[Vector3] = [
@@ -31,6 +35,7 @@ func _ready() -> void:
 	_build_gta6_environment()
 	_build_ground_and_road()
 	_build_city_geometry()
+	_build_military_base_and_road()
 	_build_gta6_lighting()
 	_build_neon_boulevard_lamps()
 	_build_house_door_marker()
@@ -54,7 +59,10 @@ func _process(delta: float) -> void:
 		_dispatch_omon_squad()
 
 	if player.wanted_stars >= 1:
-		_update_wanted_evasion(delta)
+		_evasion_check_cd -= delta
+		if _evasion_check_cd <= 0.0:
+			_evasion_check_cd = 0.45
+			_update_wanted_evasion(0.45)
 		_reinforce_timer += delta
 		if _reinforce_timer >= 10.0:
 			_reinforce_timer = 0.0
@@ -280,7 +288,7 @@ func _build_gta6_environment() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 1.08
 	env.glow_enabled = true
-	env.glow_intensity = 0.45
+	env.glow_intensity = 0.30
 	env.glow_bloom = 0.18
 	env.glow_hdr_threshold = 1.05
 
@@ -362,6 +370,115 @@ func _build_city_geometry() -> void:
 			_add_building_colliders(city_node)
 			return
 
+func _build_military_base_and_road() -> void:
+	# Подъездная двухполосная дорога от главного бульвара (Z=14) прямо к КПП военной базы (Z=38)
+	var road_mat := StandardMaterial3D.new()
+	road_mat.albedo_color = Color(0.12, 0.12, 0.15, 1.0)
+	road_mat.roughness = 0.48
+	road_mat.metallic = 0.08
+
+	var access_road := MeshInstance3D.new()
+	var arm := BoxMesh.new()
+	arm.size = Vector3(12.0, 0.03, 25.5)
+	access_road.mesh = arm
+	access_road.material_override = road_mat
+	access_road.position = Vector3(BASE_ROAD_X, 0.002, 26.2)
+	add_child(access_road)
+
+	# Бетонная площадка-плац под самой военной базой (чтобы забор и вышки стояли на ровном бетоне)
+	var pad := MeshInstance3D.new()
+	var pm := BoxMesh.new()
+	pm.size = Vector3(56.0, 0.04, 40.0)
+	pad.mesh = pm
+	var pad_mat := StandardMaterial3D.new()
+	pad_mat.albedo_color = Color(0.24, 0.24, 0.22, 1.0)
+	pad_mat.roughness = 0.88
+	pad.material_override = pad_mat
+	pad.position = Vector3(BASE_ROAD_X, 0.001, 54.0)
+	add_child(pad)
+
+	# Жёлтая осевая и белые боковые линии подъезда
+	var y_mat := StandardMaterial3D.new()
+	y_mat.albedo_color = Color(0.98, 0.78, 0.24, 1.0)
+	var w_mat := StandardMaterial3D.new()
+	w_mat.albedo_color = Color(0.92, 0.92, 0.96, 0.90)
+
+	for i in range(4):
+		var dash := MeshInstance3D.new()
+		var dm := BoxMesh.new()
+		dm.size = Vector3(0.20, 0.02, 3.6)
+		dash.mesh = dm
+		dash.material_override = y_mat
+		dash.position = Vector3(BASE_ROAD_X, 0.012, 19.0 + float(i) * 5.2)
+		add_child(dash)
+
+	for sx in [-5.4, 5.4]:
+		var edge := MeshInstance3D.new()
+		var em := BoxMesh.new()
+		em.size = Vector3(0.18, 0.02, 23.5)
+		edge.mesh = em
+		edge.material_override = w_mat
+		edge.position = Vector3(BASE_ROAD_X + sx, 0.012, 26.2)
+		add_child(edge)
+
+	# Пешеходный переход (зебра) на съезде с главного бульвара
+	for s in range(-4, 5):
+		var stripe := MeshInstance3D.new()
+		var sm := BoxMesh.new()
+		sm.size = Vector3(0.55, 0.02, 2.2)
+		stripe.mesh = sm
+		stripe.material_override = w_mat
+		stripe.position = Vector3(BASE_ROAD_X + float(s) * 1.15, 0.014, 15.2)
+		add_child(stripe)
+
+	# Фонари-прожекторы вдоль подъезда и у ворот базы
+	var pole_mat := StandardMaterial3D.new()
+	pole_mat.albedo_color = Color(0.20, 0.22, 0.20, 1.0)
+	var amber_col := Color(1.0, 0.72, 0.30, 1.0)
+	for lp in [
+		Vector3(BASE_ROAD_X - 7.0, 0.0, 20.0),
+		Vector3(BASE_ROAD_X + 7.0, 0.0, 20.0),
+		Vector3(BASE_ROAD_X - 7.5, 0.0, 34.5),
+		Vector3(BASE_ROAD_X + 7.5, 0.0, 34.5),
+	]:
+		var pole := MeshInstance3D.new()
+		var bp := BoxMesh.new()
+		bp.size = Vector3(0.20, 6.2, 0.20)
+		pole.mesh = bp
+		pole.material_override = pole_mat
+		pole.position = lp + Vector3(0.0, 3.1, 0.0)
+		add_child(pole)
+
+		var lamp := OmniLight3D.new()
+		lamp.position = lp + Vector3(0.0, 6.2, 0.0)
+		lamp.light_color = amber_col
+		lamp.light_energy = 3.2
+		lamp.omni_range = 20.0
+		add_child(lamp)
+
+	# Сама модель военной базы с коллизиями стен, заборов и вышек
+	if ResourceLoader.exists(MILITARY_BASE_MODEL_PATH):
+		var packed: PackedScene = load(MILITARY_BASE_MODEL_PATH) as PackedScene
+		if packed != null:
+			var base_node: Node3D = packed.instantiate() as Node3D
+			base_node.name = "MilitaryBase"
+			base_node.position = MILITARY_BASE_POS
+			add_child(base_node)
+			_add_military_colliders(base_node)
+
+func _add_military_colliders(node: Node) -> void:
+	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+		var mi := node as MeshInstance3D
+		var aabb: AABB = mi.mesh.get_aabb()
+		if aabb.size.length() >= 0.9:
+			mi.create_trimesh_collision()
+			for ch in mi.get_children():
+				if ch is StaticBody3D:
+					(ch as StaticBody3D).collision_layer = 1
+					(ch as StaticBody3D).collision_mask = 0
+	for ch in node.get_children():
+		_add_military_colliders(ch)
+
 func _build_gta6_lighting() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-16.0, -58.0, 0.0)
@@ -369,7 +486,7 @@ func _build_gta6_lighting() -> void:
 	sun.light_energy = 1.65
 	sun.shadow_enabled = true
 	sun.shadow_bias = 0.05
-	sun.directional_shadow_max_distance = 120.0
+	sun.directional_shadow_max_distance = 65.0
 	add_child(sun)
 
 	var rim := DirectionalLight3D.new()
@@ -468,7 +585,7 @@ func _add_building_colliders(node: Node) -> void:
 		var mi := node as MeshInstance3D
 		var aabb: AABB = mi.mesh.get_aabb()
 		# Пропускаем слишком мелкие детали для высокого FPS на iPhone
-		if aabb.size.length() >= 80.0:
+		if aabb.size.y >= 150.0 and aabb.size.length() >= 180.0:
 			mi.create_trimesh_collision()
 			for ch in mi.get_children():
 				if ch is StaticBody3D:

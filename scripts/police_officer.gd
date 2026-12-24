@@ -66,6 +66,7 @@ var _hit_count: int = 0
 var _corpse_vel: Vector3 = Vector3.ZERO
 var _corpse_spin: float = 0.0
 var _corpse_kick_sfx_cd: float = 0.0
+var _corpse_settle_timer: float = 0.0
 
 func _ready() -> void:
 	add_to_group("police")
@@ -440,8 +441,12 @@ func _update_corpse_physics(delta: float) -> void:
 	velocity.z = _corpse_vel.z
 	_apply_gravity_and_move(delta)
 
-	# Прижимаем тело строго к асфальту/полу по реальным костям скелета (не висит в воздухе!)
-	if _skel != null and _model_pivot != null:
+	if _corpse_vel.length_squared() > 0.015:
+		_corpse_settle_timer = 0.0
+	else:
+		_corpse_settle_timer += delta
+	# Прижимаем тело строго к асфальту/полу по реальным костям скелета (оптимизировано для iPhone 11)
+	if _corpse_settle_timer < 1.6 and _skel != null and _model_pivot != null:
 		var min_bone_y: float = INF
 		for bname in ["Head", "Spine01", "Spine02", "Hip", "Hips", "L_Thigh", "R_Thigh", "L_Calf", "R_Calf", "L_Foot", "R_Foot", "L_Hand", "R_Hand"]:
 			var bi: int = _skel.find_bone(bname)

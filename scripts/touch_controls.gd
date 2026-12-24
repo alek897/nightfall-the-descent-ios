@@ -646,6 +646,16 @@ func _draw_minimap_and_stats(font: Font, h: float) -> void:
 		var cl_b: Vector2 = _world_to_minimap(Vector3(120.0, 0.0, 5.5), ppos, yaw, scale_m, mc, r * 0.94)
 		_draw_layer.draw_line(cl_a, cl_b, Color(0.96, 0.78, 0.26, 0.78), 1.8, true)
 
+		# Подъездная дорога и зона военной базы на миникарте города
+		_draw_map_rect_world(mc, r, ppos, yaw, scale_m, Rect2(42.0, 14.0, 12.0, 24.5), Color(0.18, 0.20, 0.25, 0.96))
+		var mb_a: Vector2 = _world_to_minimap(Vector3(48.0, 0.0, 14.5), ppos, yaw, scale_m, mc, r * 0.94)
+		var mb_b: Vector2 = _world_to_minimap(Vector3(48.0, 0.0, 38.0), ppos, yaw, scale_m, mc, r * 0.94)
+		_draw_layer.draw_line(mb_a, mb_b, Color(0.96, 0.78, 0.26, 0.70), 1.4, true)
+		_draw_map_rect_world(mc, r, ppos, yaw, scale_m, Rect2(21.5, 35.5, 53.1, 37.0), Color(0.32, 0.42, 0.26, 0.90))
+		var base_pt: Vector2 = _world_to_minimap(Vector3(48.0, 0.0, 54.0), ppos, yaw, scale_m, mc, r * 0.88)
+		var diamond := PackedVector2Array([base_pt + Vector2(0, -6.5), base_pt + Vector2(6.5, 0), base_pt + Vector2(0, 6.5), base_pt + Vector2(-6.5, 0)])
+		_draw_layer.draw_colored_polygon(diamond, Color(0.98, 0.72, 0.24, 0.95))
+
 		for brect in _minimap_buildings:
 			var bc := Vector3(brect.get_center().x, 0.0, brect.get_center().y)
 			if bc.distance_to(ppos) <= 78.0:

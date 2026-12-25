@@ -8,6 +8,7 @@ const CITY_SCALE: float = 0.01
 const CITY_OFFSET: Vector3 = Vector3(143.0, 0.0, 71.5)
 
 const SPAWN_POS: Vector3 = Vector3(0.0, 0.05, 5.5)
+const RAPTOR_SPAWN_POS: Vector3 = Vector3(8.5, 0.25, 2.5)
 const HOUSE_DOOR_POS: Vector3 = Vector3(0.0, 0.02, -4.5)
 const MAX_CORPSES: int = 6
 
@@ -51,6 +52,7 @@ func _ready() -> void:
 			touch_controls.set_door_zone(HOUSE_DOOR_POS, "ВОЙТИ В ДОМ", "res://scenes/Game.tscn")
 
 	_setup_omon_ai_manager()
+	_spawn_player_raptor()
 	_spawn_initial_police()
 
 func _process(delta: float) -> void:
@@ -74,6 +76,39 @@ func _process(delta: float) -> void:
 		_unseen_timer = 0.0
 		player.set_meta("wanted_evading", false)
 
+
+
+func _spawn_player_raptor() -> void:
+	if not ResourceLoader.exists("res://scripts/raptor/RaptorVehicle.gd"):
+		return
+	var raptor := RaptorVehicle.new()
+	raptor.name = "FordRaptor"
+	raptor.position = RAPTOR_SPAWN_POS
+	raptor.rotation_degrees = Vector3(0.0, 90.0, 0.0)
+	add_child(raptor)
+
+	var ctrl := RaptorController.new()
+	ctrl.name = "RaptorController"
+	ctrl.vehicle = raptor
+	raptor.add_child(ctrl)
+
+	var ui := RaptorTouchUI.new()
+	ui.name = "RaptorTouchUI"
+	ui.controller = ctrl
+	ui.vehicle = raptor
+	ui.visible = false
+	raptor.add_child(ui)
+
+	raptor.driver_entered.connect(func(_d):
+		ui.visible = true
+		if touch_controls != null:
+			touch_controls.visible = false
+	)
+	raptor.driver_exited.connect(func(_d):
+		ui.visible = false
+		if touch_controls != null:
+			touch_controls.visible = true
+	)
 
 func _setup_omon_ai_manager() -> void:
 	_omon_squad_manager = OMONSquadManager.new()

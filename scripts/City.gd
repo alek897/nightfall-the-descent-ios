@@ -381,11 +381,11 @@ func _build_gta6_environment() -> void:
 	env.fog_density = 0.0028
 	env.fog_sky_affect = 0.32
 
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.08
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.02
 	env.glow_enabled = true
-	env.glow_intensity = 0.30
-	env.glow_bloom = 0.18
+	env.glow_intensity = 0.22
+	env.glow_bloom = 0.12
 	env.glow_hdr_threshold = 1.05
 
 	we.environment = env

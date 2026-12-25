@@ -57,6 +57,13 @@ var _corpse_spin: float = 0.0
 var _corpse_kick_sfx_cd: float = 0.0
 var _corpse_settle_timer: float = 0.0
 
+# Тактические модули ИИ (scripts/omon_ai/)
+var tactical_loadout: OMONLoadout = null
+var _damage_sys: OMONDamage = null
+var _perception: OMONPerception = null
+var _comms: OMONComms = null
+var _squad: OMONSquad = null
+
 func _ready() -> void:
 	add_to_group("police")
 	add_to_group("omon")
@@ -86,6 +93,24 @@ func _ready() -> void:
 
 func setup(p: Player) -> void:
 	target_player = p
+
+func apply_tactical_loadout(loadout: OMONLoadout, comms: OMONComms, squad: OMONSquad) -> void:
+	tactical_loadout = loadout
+	_comms = comms
+	_squad = squad
+	walk_speed = loadout.move_speed_walk
+	sprint_speed = loadout.move_speed_tactical
+	max_hp = 120.0 + (40.0 if loadout.has_ballistic_shield else 0.0)
+	hp = max_hp
+	shoot_cooldown = maxf(0.85, loadout.fire_interval * 6.5)
+	if _damage_sys == null:
+		_damage_sys = OMONDamage.new()
+		add_child(_damage_sys)
+	_damage_sys.setup(self, loadout)
+	if _perception == null:
+		_perception = OMONPerception.new()
+		add_child(_perception)
+	_perception.setup(self, loadout)
 
 func set_in_vehicle() -> void:
 	state = State.IN_VEHICLE
@@ -160,7 +185,12 @@ func take_damage(amount: float, from_head: bool = false) -> void:
 	if state == State.DEFEATED or state == State.IN_VEHICLE:
 		return
 	is_aggro = true
-	hp = maxf(0.0, hp - amount)
+	var eff_dmg: float = amount
+	if _damage_sys != null:
+		var zone: OMONDamage.HitZone = OMONDamage.HitZone.HEAD if from_head else OMONDamage.HitZone.TORSO
+		var shooter_pos: Vector3 = target_player.global_position if target_player != null else global_position + global_transform.basis.z
+		eff_dmg = _damage_sys.apply_damage(amount, zone, target_player, shooter_pos)
+	hp = maxf(0.0, hp - eff_dmg)
 	_hit_count += 1
 	if hp <= 0.0:
 		state = State.DEFEATED
@@ -188,6 +218,8 @@ func take_damage(amount: float, from_head: bool = false) -> void:
 
 		_play_anim("death_1" if (_death_variant == 0 or from_head) else "death_2", 0.14, 1.0, true)
 		AudioManager.play_crouch()
+		if _comms != null:
+			_comms.broadcast(self, OMONComms.MsgType.DOWNED, OMONComms.Priority.HIGH, global_position)
 		if target_player != null:
 			target_player.money += 25000
 		return
@@ -495,11 +527,20 @@ func _fire_ak74() -> void:
 	AudioManager.play_ak74_shot()
 	if target_player == null or target_player.is_dead:
 		return
+	# Честная проверка прямой видимости (без стрельбы сквозь стены)
+	if _perception != null and not _perception.has_line_of_sight(global_position + Vector3.UP * 1.55, target_player):
+		return
+	if _comms != null:
+		var armed: bool = target_player.equipped_weapon != "fist"
+		_comms.report_target(self, target_player, armed, false, false)
 	var vfx_root: Node = get_parent()
 	var muzzle_pos: Vector3 = _muzzle_light.global_position if _muzzle_light != null else (global_position + Vector3(0.0, 1.4, 0.0))
 
-	var miss_mult: float = 1.8 if randf() < 0.30 else 1.0
-	var spread: float = 0.36 * miss_mult
+	var dist: float = global_position.distance_to(target_player.global_position)
+	var base_acc: float = tactical_loadout.base_accuracy if tactical_loadout != null else 0.76
+	var cool: float = tactical_loadout.coolness if tactical_loadout != null else 0.85
+	var acc: float = OMONThreatEvaluator.compute_shot_accuracy(base_acc, dist, velocity.length() > 0.6, 0.15, 0.0, _is_crouched, cool)
+	var spread: float = lerpf(0.58, 0.14, acc)
 	var aim_target: Vector3 = target_player.global_position + Vector3(
 		randf_range(-spread, spread),
 		randf_range(0.88, 1.48),

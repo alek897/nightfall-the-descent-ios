@@ -16,6 +16,7 @@ const MAX_CORPSES: int = 6
 
 var _reinforce_timer: float = 0.0
 var _omon_dispatched: bool = false
+var _omon_squad_manager: OMONSquadManager = null
 var _unseen_timer: float = 0.0
 var _evasion_check_cd: float = 0.0
 
@@ -48,6 +49,7 @@ func _ready() -> void:
 			touch_controls.setup(player, player.camera_rig)
 			touch_controls.set_door_zone(HOUSE_DOOR_POS, "ВОЙТИ В ДОМ", "res://scenes/Game.tscn")
 
+	_setup_omon_ai_manager()
 	_spawn_initial_police()
 
 func _process(delta: float) -> void:
@@ -70,6 +72,23 @@ func _process(delta: float) -> void:
 	else:
 		_unseen_timer = 0.0
 		player.set_meta("wanted_evading", false)
+
+
+func _setup_omon_ai_manager() -> void:
+	_omon_squad_manager = OMONSquadManager.new()
+	_omon_squad_manager.name = "OMONSquadManager"
+	add_child(_omon_squad_manager)
+	var covers: Array[Vector3] = []
+	for x in [-60.0, -36.0, -18.0, 0.0, 18.0, 36.0, 56.0, 74.0]:
+		covers.append(Vector3(x, 0.05, -2.5))
+		covers.append(Vector3(x, 0.05, 13.8))
+	covers.append(Vector3(44.0, 0.05, 28.0))
+	covers.append(Vector3(52.0, 0.05, 34.0))
+	_omon_squad_manager.register_cover_points(covers)
+	_omon_squad_manager.radio_event.connect(func(_sender: String, phrase: String):
+		if touch_controls != null and touch_controls.has_method("_show_toast"):
+			touch_controls.call("_show_toast", "ОМОН: " + phrase)
+	)
 
 func _dispatch_omon_squad() -> void:
 	var gaz_script := load("res://scripts/gaz_vehicle.gd") as GDScript
@@ -98,6 +117,9 @@ func _dispatch_omon_squad() -> void:
 			trooper.call("set_in_vehicle")
 		squad.append(trooper)
 
+	if _omon_squad_manager != null:
+		_omon_squad_manager.create_squad(self, squad)
+		_omon_squad_manager.on_wanted_level_changed(player.wanted_stars)
 	if gaz.has_method("start_omon_assault"):
 		gaz.call("start_omon_assault", stop_pos, player, squad)
 	if touch_controls != null and touch_controls.has_method("_show_toast"):

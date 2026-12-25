@@ -102,6 +102,7 @@ var _minimap_city_checked: bool = false
 var _minimap_buildings: Array[Rect2] = []
 var _ctx_btn_rect: Rect2 = Rect2()
 var _ctx_mode: String = "" # "door" или "loot"
+var _loot_modal: LootModal = null
 var _ctx_cop: Node3D = null
 
 func setup(p: Player, rig: CameraRig) -> void:
@@ -114,6 +115,53 @@ func set_door_zone(pos: Vector3, label: String, scene_path: String) -> void:
 	_door_pos = pos
 	_door_label = label
 	_door_scene = scene_path
+
+func _ensure_loot_modal() -> void:
+	if _loot_modal == null:
+		_loot_modal = LootModal.new()
+		add_child(_loot_modal)
+
+func _open_corpse_loot_ui(cop: Node3D) -> void:
+	_ensure_loot_modal()
+	if cop == null or player == null:
+		return
+	if bool(cop.get("is_looted")):
+		return
+	cop.set("is_looted", true)
+	var is_omon: bool = cop.is_in_group("omon")
+	var items: Array[Dictionary] = []
+	if is_omon:
+		items = [
+			{"id": "ak74", "name": "АК-74", "qty_text": "x1", "tex": LootModal.TEX_AK74, "money": 0, "ammo": 0},
+			{"id": "ammo", "name": "Патроны к АК-74", "qty_text": "x30", "tex": LootModal.TEX_AMMO, "money": 0, "ammo": 30},
+			{"id": "money", "name": "Деньги", "qty_text": "x25 000 ₽", "tex": LootModal.TEX_MONEY, "money": 25000, "ammo": 0},
+			{"id": "chain", "name": "Золотая цепочка", "qty_text": "x1", "tex": LootModal.TEX_BAG, "money": 5000, "ammo": 0},
+			{"id": "phone", "name": "iPhone 14", "qty_text": "x1", "tex": LootModal.TEX_BAG, "money": 8000, "ammo": 0},
+		]
+	else:
+		items = [
+			{"id": "pm", "name": "Пистолет Макарова (ПМ)", "qty_text": "x1", "tex": LootModal.TEX_PM, "money": 0, "ammo": 0},
+			{"id": "money", "name": "Деньги", "qty_text": "x5 000 ₽", "tex": LootModal.TEX_MONEY, "money": 5000, "ammo": 0},
+			{"id": "chain", "name": "Золотая цепочка", "qty_text": "x1", "tex": LootModal.TEX_BAG, "money": 3500, "ammo": 0},
+			{"id": "phone", "name": "iPhone 14", "qty_text": "x1", "tex": LootModal.TEX_BAG, "money": 4000, "ammo": 0},
+			{"id": "ammo", "name": "Патроны к АК-74", "qty_text": "x30", "tex": LootModal.TEX_AMMO, "money": 0, "ammo": 30},
+		]
+	var apply_item := func(it: Dictionary):
+		var add_m: int = int(it.get("money", 0))
+		var add_a: int = int(it.get("ammo", 0))
+		if add_m > 0:
+			player.money += add_m
+			if SettingsManager != null:
+				SettingsManager.player_money = player.money
+				SettingsManager.save_settings()
+		if add_a > 0:
+			player.ammo_reserve += add_a
+		if String(it.get("id", "")) == "ak74":
+			player.armor = minf(player.max_armor, player.armor + 25.0)
+	var take_all := func(all_items: Array[Dictionary]):
+		for it in all_items:
+			apply_item.call(it)
+	_loot_modal.open_corpse_loot(items, apply_item, take_all)
 
 func _ready() -> void:
 	layer = 10
@@ -413,9 +461,7 @@ func _handle_touch_down(idx: int, pos: Vector2) -> void:
 	if _ctx_mode != "" and _ctx_btn_rect.grow(8.0).has_point(pos):
 		Input.vibrate_handheld(haptic_ms)
 		if _ctx_mode == "loot" and _ctx_cop != null and player != null:
-			var loot_msg: String = player.loot_cop(_ctx_cop)
-			if loot_msg != "":
-				_show_toast(loot_msg, 2.4)
+			_open_corpse_loot_ui(_ctx_cop)
 		elif _ctx_mode == "door" and _door_scene != "":
 			Engine.time_scale = 1.0
 			AudioManager.play_ui_apply(-2.0, 1.05)

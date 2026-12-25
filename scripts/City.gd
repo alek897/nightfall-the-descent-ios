@@ -34,6 +34,7 @@ var _city_spawn_points: Array[Vector3] = [
 
 func _ready() -> void:
 	_build_gta6_environment()
+	_build_moscow_city_backdrop()
 	_build_ground_and_road()
 	_build_city_geometry()
 	_build_military_base_and_road()
@@ -278,6 +279,36 @@ func _spawn_cop(pos: Vector3, route: Array) -> Node3D:
 		cop.call("set_patrol_route", pts)
 	return cop
 
+
+func _build_moscow_city_backdrop() -> void:
+	var tex := load("res://assets/textures/moscow_city_sky.jpg") as Texture2D
+	if tex == null:
+		return
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 190.0
+	cyl.bottom_radius = 190.0
+	cyl.height = 108.0
+	cyl.radial_segments = 48
+	cyl.rings = 1
+	cyl.cap_top = false
+	cyl.cap_bottom = false
+
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_FRONT
+	mat.albedo_texture = tex
+	mat.uv1_scale = Vector3(3.0, 1.0, 1.0)
+	mat.disable_fog = true
+	mat.albedo_color = Color(1.0, 0.94, 0.98, 1.0)
+
+	var sky_ring := MeshInstance3D.new()
+	sky_ring.name = "MoscowCityBackdrop"
+	sky_ring.mesh = cyl
+	sky_ring.material_override = mat
+	sky_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sky_ring.position = Vector3(12.0, 34.0, 16.0)
+	add_child(sky_ring)
+
 func _build_gta6_environment() -> void:
 	var we := WorldEnvironment.new()
 	var env := Environment.new()
@@ -304,7 +335,7 @@ func _build_gta6_environment() -> void:
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.76, 0.34, 0.52, 1.0)
 	env.fog_light_energy = 0.65
-	env.fog_density = 0.0048
+	env.fog_density = 0.0028
 	env.fog_sky_affect = 0.32
 
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC

@@ -126,25 +126,24 @@ func _setup_omon_ai_manager() -> void:
 	)
 
 func _dispatch_omon_squad() -> void:
-	var gaz_script := load("res://scripts/gaz_vehicle.gd") as GDScript
 	var omon_script := load("res://scripts/omon_officer.gd") as GDScript
-	if gaz_script == null or omon_script == null:
+	if omon_script == null:
 		return
-	# Спавним броневик ГАЗ-233036 далеко по бульвару и направляем к игроку
+	# Спавним новый полицейский Ford F-150 Raptor ОМОН далеко по бульвару
 	var side: float = -1.0 if player.global_position.x > 0.0 else 1.0
 	var spawn_x: float = clampf(player.global_position.x + side * 66.0, -105.0, 105.0)
-	var gaz_spawn := Vector3(spawn_x, 0.05, 5.5)
-	var stop_pos := Vector3(player.global_position.x + side * 16.5, 0.05, 5.5)
+	var spawn_pos := Vector3(spawn_x, 0.25, 5.5)
 
-	var gaz: Node3D = gaz_script.new() as Node3D
-	gaz.name = "GazOmonTruck"
-	gaz.position = gaz_spawn
-	add_child(gaz)
+	var omon_car := OMONRaptorVehicle.new()
+	omon_car.name = "OmonRaptorTruck"
+	omon_car.position = spawn_pos
+	omon_car.rotation_degrees = Vector3(0.0, 90.0 if side < 0.0 else -90.0, 0.0)
+	add_child(omon_car)
 
 	var squad: Array[Node3D] = []
 	for i in 5:
 		var trooper: Node3D = omon_script.new() as Node3D
-		trooper.position = gaz_spawn
+		trooper.position = spawn_pos
 		add_child(trooper)
 		if trooper.has_method("setup"):
 			trooper.call("setup", player)
@@ -155,10 +154,16 @@ func _dispatch_omon_squad() -> void:
 	if _omon_squad_manager != null:
 		_omon_squad_manager.create_squad(self, squad)
 		_omon_squad_manager.on_wanted_level_changed(player.wanted_stars)
-	if gaz.has_method("start_omon_assault"):
-		gaz.call("start_omon_assault", stop_pos, player, squad)
+
+	var ai := OMONRaptorAI.new()
+	ai.vehicle = omon_car
+	ai.target = player
+	ai.squad_units = squad
+	omon_car.add_child(ai)
+
+	omon_car.start_pursuit(player)
 	if touch_controls != null and touch_controls.has_method("_show_toast"):
-		touch_controls.call("_show_toast", "5★ ВЫЕХАЛ БРОНЕВИК ОМОНА")
+		touch_controls.call("_show_toast", "5★ ВЫЕХАЛ FORD RAPTOR ОМОНА")
 
 func _update_wanted_evasion(delta: float) -> void:
 	var seen: bool = false

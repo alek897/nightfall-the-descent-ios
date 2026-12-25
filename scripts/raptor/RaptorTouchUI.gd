@@ -1,7 +1,7 @@
 class_name RaptorTouchUI
 extends CanvasLayer
 
-## Мобильный HUD для управления Ford F-150 Raptor на iPhone (газ, тормоз, руль, ручник, P-R-N-D, E).
+## Неоновый стеклянный UI вождения в стиле GTA 6 / Россия X (safe-area под iPhone 11).
 
 @export var controller: RaptorController
 @export var vehicle: RaptorVehicle
@@ -14,58 +14,97 @@ func _ready() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
 
+	# Стеклянная плашка спидометра (с отступом от выреза iPhone)
+	var hud_panel := PanelContainer.new()
+	hud_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	hud_panel.offset_left = 48
+	hud_panel.offset_top = 24
+	hud_panel.offset_right = 220
+	hud_panel.offset_bottom = 96
+	hud_panel.add_theme_stylebox_override("panel", _glass_style(Color(0.10, 0.06, 0.16, 0.80), Color(0.76, 0.34, 1.0, 0.90), 14, 2))
+	root.add_child(hud_panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	hud_panel.add_child(vbox)
+
 	_speed_lbl = Label.new()
-	_speed_lbl.position = Vector2(28, 22)
-	_speed_lbl.add_theme_font_size_override("font_size", 28)
-	_speed_lbl.text = "0 км/ч"
-	root.add_child(_speed_lbl)
+	_speed_lbl.text = "0 КМ/Ч"
+	_speed_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_speed_lbl.add_theme_font_size_override("font_size", 24)
+	_speed_lbl.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 1.0))
+	vbox.add_child(_speed_lbl)
 
 	_gear_lbl = Label.new()
-	_gear_lbl.position = Vector2(28, 56)
-	_gear_lbl.add_theme_font_size_override("font_size", 18)
 	_gear_lbl.text = "P"
-	root.add_child(_gear_lbl)
+	_gear_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_gear_lbl.add_theme_font_size_override("font_size", 15)
+	_gear_lbl.add_theme_color_override("font_color", Color(0.84, 0.48, 1.0, 1.0))
+	vbox.add_child(_gear_lbl)
 
-	_make_hold_btn(root, "◀", Rect2(36, 540, 96, 96), func(p): controller.touch_steer = 1.0 if p else 0.0)
-	_make_hold_btn(root, "▶", Rect2(148, 540, 96, 96), func(p): controller.touch_steer = -1.0 if p else 0.0)
-	_make_hold_btn(root, "ГАЗ", Rect2(1090, 500, 128, 128), func(p): controller.touch_throttle = 1.0 if p else 0.0)
-	_make_hold_btn(root, "ТОРМ", Rect2(950, 540, 118, 96), func(p): controller.touch_brake = 1.0 if p else 0.0)
-	_make_hold_btn(root, "РУЧ", Rect2(950, 440, 92, 82), func(p): controller.touch_handbrake = p)
+	# Кнопки руля (слева снизу)
+	_make_hold_btn(root, "◀", Control.PRESET_BOTTOM_LEFT, Vector2(54, -138), Vector2(96, 96), func(p): controller.touch_steer = 1.0 if p else 0.0)
+	_make_hold_btn(root, "▶", Control.PRESET_BOTTOM_LEFT, Vector2(168, -138), Vector2(96, 96), func(p): controller.touch_steer = -1.0 if p else 0.0)
 
-	var exit_btn := Button.new()
-	exit_btn.text = "ВЫЙТИ (E)"
-	exit_btn.position = Vector2(1080, 26)
-	exit_btn.size = Vector2(160, 54)
-	exit_btn.pressed.connect(func():
+	# Педали (справа снизу)
+	_make_hold_btn(root, "ГАЗ", Control.PRESET_BOTTOM_RIGHT, Vector2(-178, -162), Vector2(124, 124), func(p): controller.touch_throttle = 1.0 if p else 0.0, Color(0.18, 0.62, 0.42, 0.85))
+	_make_hold_btn(root, "ТОРМ", Control.PRESET_BOTTOM_RIGHT, Vector2(-312, -136), Vector2(114, 96), func(p): controller.touch_brake = 1.0 if p else 0.0, Color(0.68, 0.18, 0.28, 0.85))
+	_make_hold_btn(root, "РУЧ", Control.PRESET_BOTTOM_RIGHT, Vector2(-302, -234), Vector2(94, 78), func(p): controller.touch_handbrake = p)
+
+	# Верхние правые кнопки: ВЫЙТИ + СИРЕНА
+	var exit_btn := _make_tap_btn(root, "ВЫЙТИ", Control.PRESET_TOP_RIGHT, Vector2(-180, 26), Vector2(132, 48), func():
 		if vehicle != null:
 			vehicle.try_exit()
 	)
-	root.add_child(exit_btn)
-
 	if vehicle != null and vehicle.has_method("toggle_siren"):
-		var siren_btn := Button.new()
-		siren_btn.text = "СИРЕНА"
-		siren_btn.position = Vector2(910, 26)
-		siren_btn.size = Vector2(150, 54)
-		siren_btn.focus_mode = Control.FOCUS_NONE
-		siren_btn.pressed.connect(func():
+		_make_tap_btn(root, "СИРЕНА", Control.PRESET_TOP_RIGHT, Vector2(-328, 26), Vector2(132, 48), func():
 			vehicle.call("toggle_siren")
-		)
-		root.add_child(siren_btn)
+		, Color(0.22, 0.34, 0.90, 0.88))
 
 	if vehicle != null:
 		vehicle.speed_changed.connect(func(kmh: float, _rpm: float, g: String):
-			_speed_lbl.text = "%d км/ч" % int(round(kmh))
+			_speed_lbl.text = "%d КМ/Ч" % int(round(kmh))
 			_gear_lbl.text = g
 		)
 
-func _make_hold_btn(parent: Control, txt: String, rect: Rect2, cb: Callable) -> Button:
+func _make_hold_btn(parent: Control, txt: String, preset: int, off: Vector2, sz: Vector2, cb: Callable, bg: Color = Color(0.12, 0.08, 0.20, 0.78)) -> Button:
 	var b := Button.new()
 	b.text = txt
-	b.position = rect.position
-	b.size = rect.size
+	b.set_anchors_preset(preset)
+	b.offset_left = off.x
+	b.offset_top = off.y
+	b.offset_right = off.x + sz.x
+	b.offset_bottom = off.y + sz.y
 	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", 18)
+	b.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 1.0))
+	b.add_theme_stylebox_override("normal", _glass_style(bg, Color(0.84, 0.48, 1.0, 0.82), 18, 2))
+	b.add_theme_stylebox_override("pressed", _glass_style(bg.lightened(0.25), Color(1.0, 1.0, 1.0, 1.0), 18, 2))
 	b.button_down.connect(func(): cb.call(true))
 	b.button_up.connect(func(): cb.call(false))
 	parent.add_child(b)
 	return b
+
+func _make_tap_btn(parent: Control, txt: String, preset: int, off: Vector2, sz: Vector2, cb: Callable, bg: Color = Color(0.56, 0.20, 0.86, 0.88)) -> Button:
+	var b := Button.new()
+	b.text = txt
+	b.set_anchors_preset(preset)
+	b.offset_left = off.x
+	b.offset_top = off.y
+	b.offset_right = off.x + sz.x
+	b.offset_bottom = off.y + sz.y
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", 16)
+	b.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 1.0))
+	b.add_theme_stylebox_override("normal", _glass_style(bg, Color(0.92, 0.72, 1.0, 0.90), 14, 2))
+	b.pressed.connect(cb)
+	parent.add_child(b)
+	return b
+
+func _glass_style(bg: Color, border: Color, radius: int, bw: int) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(bw)
+	sb.set_corner_radius_all(radius)
+	return sb

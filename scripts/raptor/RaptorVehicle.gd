@@ -1,11 +1,11 @@
 class_name RaptorVehicle
 extends VehicleBody3D
 
-## Полная физика и анимации Ford F-150 Raptor (Godot 4.3, iOS 60 FPS).
-## Автоматически привязывает реальные ноды из ford_f150_raptor.glb:
-## - door_dside_f_28_57 (водительская дверь), door_pside_f_23_81, door_dside_r_31_67, door_pside_r_26_91
-## - bonnet_22_24 (капот), boot_21_26 (борт кузова), steeringwheel_35_168 (руль)
-## - headlight_*, brakelight_*, taillight_*, reversinglight_*, indicator_*
+## Исправленная физика и визуал Ford F-150 Raptor (Godot 4.3, iOS 60 FPS).
+## - Кузов автоматически выравнивается по нижней точке AABB (колёса больше НЕ проваливаются в асфальт!)
+## - Вращаются и поворачиваются РЕАЛЬНЫЕ меши колёс из GLB
+## - Камера смотрит СЗАДИ за машиной, плавно следуя за движением
+## - Поддержка встроенного AnimationPlayer из GLB + правильный поворот двери водителя
 
 enum DriveState { PARKED, ENTERING, DRIVING, EXITING }
 enum Gear { P, R, N, D }
@@ -20,30 +20,30 @@ signal speed_changed(speed_kmh: float, rpm: float, gear_label: String)
 @export var target_length_m: float = 5.6
 
 @export_group("Двигатель и КПП (6-ступ. автомат)")
-@export var max_engine_force: float = 4200.0
-@export var max_brake_force: float = 95.0
-@export var max_handbrake_force: float = 160.0
+@export var max_engine_force: float = 4600.0
+@export var max_brake_force: float = 110.0
+@export var max_handbrake_force: float = 180.0
 @export var final_drive_ratio: float = 4.10
 @export var gear_ratios: Array[float] = [4.17, 2.34, 1.52, 1.14, 0.86, 0.69]
 @export var reverse_ratio: float = 3.40
 @export var idle_rpm: float = 780.0
 @export var max_rpm: float = 5800.0
-@export var max_speed_kmh: float = 182.0
+@export var max_speed_kmh: float = 185.0
 
 @export_group("Рулевое управление")
-@export var max_steer_low_speed_deg: float = 34.0
-@export var max_steer_high_speed_deg: float = 14.0
-@export var steer_response: float = 6.2
+@export var max_steer_low_speed_deg: float = 32.0
+@export var max_steer_high_speed_deg: float = 13.0
+@export var steer_response: float = 6.5
 
 @export_group("Аэродинамика и инерция кузова")
-@export var drag_coeff: float = 0.0022
-@export var downforce_coeff: float = 0.0018
-@export var body_roll_deg: float = 4.5
-@export var body_pitch_deg: float = 3.2
+@export var drag_coeff: float = 0.0020
+@export var downforce_coeff: float = 0.0022
+@export var body_roll_deg: float = 3.6
+@export var body_pitch_deg: float = 2.6
 
 @export_group("Посадка / высадка")
-@export var interact_distance: float = 3.2
-@export var max_exit_speed_kmh: float = 3.5
+@export var interact_distance: float = 3.5
+@export var max_exit_speed_kmh: float = 4.0
 
 var drive_state: DriveState = DriveState.PARKED
 var current_gear: Gear = Gear.P
@@ -58,6 +58,7 @@ var handbrake_input: bool = false
 
 var _model_root: Node3D = null
 var _body_pivot: Node3D = null
+var _anim_player: AnimationPlayer = null
 var _steering_wheel: Node3D = null
 var _door_fl: Node3D = null
 var _door_fr: Node3D = null
@@ -65,16 +66,14 @@ var _door_rl: Node3D = null
 var _door_rr: Node3D = null
 var _bonnet: Node3D = null
 var _boot: Node3D = null
+
+var _wheel_meshes_front: Array[Node3D] = []
+var _wheel_meshes_rear: Array[Node3D] = []
+var _wheel_spin: float = 0.0
+
 var _brake_lights: Array[MeshInstance3D] = []
-var _head_lights: Array[MeshInstance3D] = []
 var _reverse_lights: Array[MeshInstance3D] = []
 
-var _wheels_fl: VehicleWheel3D
-var _wheels_fr: VehicleWheel3D
-var _wheels_rl: VehicleWheel3D
-var _wheels_rr: VehicleWheel3D
-
-var _door_fl_open: bool = false
 var _door_fl_rest_rot: Vector3 = Vector3.ZERO
 var _steer_wheel_rest_rot: Vector3 = Vector3.ZERO
 var _current_steer: float = 0.0
@@ -86,14 +85,12 @@ var _driver_node: Node3D = null
 
 var _cam_pivot: Node3D = null
 var _cam: Camera3D = null
-var _seat_point: Node3D = null
 var _exit_point: Node3D = null
 
 func _ready() -> void:
-	# Реальная масса Ford F-150 Raptor ~ 2500 кг
 	mass = 2500.0
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
-	center_of_mass = Vector3(0.0, -0.35, 0.15)
+	center_of_mass = Vector3(0.0, 0.25, 0.0)
 	collision_layer = 4
 	collision_mask = 1 | 2 | 4
 	add_to_group("enterable_vehicle")
@@ -109,17 +106,17 @@ func _ready() -> void:
 func _build_chassis_collider() -> void:
 	var col := CollisionShape3D.new()
 	var box := BoxShape3D.new()
-	box.size = Vector3(2.15, 1.55, 5.45)
+	box.size = Vector3(2.05, 1.45, 5.25)
 	col.shape = box
-	col.position = Vector3(0.0, 1.05, 0.0)
+	col.position = Vector3(0.0, 1.38, 0.0)
 	add_child(col)
 
 func _build_wheels() -> void:
-	# Параметры подвески Ford Raptor: большой ход ~30 см (rest_length 0.32 м)
-	_wheels_fl = _make_wheel("WheelFL", Vector3(-0.98, 0.58, 1.78), true, false)
-	_wheels_fr = _make_wheel("WheelFR", Vector3(0.98, 0.58, 1.78), true, false)
-	_wheels_rl = _make_wheel("WheelRL", Vector3(-0.98, 0.58, -1.78), false, true)
-	_wheels_rr = _make_wheel("WheelRR", Vector3(0.98, 0.58, -1.78), false, true)
+	# Высоко настроенные VehicleWheel3D чтобы кузов НИКОГДА не проваливался в асфальт
+	_make_wheel("WheelFL", Vector3(-0.96, 0.62, 1.72), true, false)
+	_make_wheel("WheelFR", Vector3(0.96, 0.62, 1.72), true, false)
+	_make_wheel("WheelRL", Vector3(-0.96, 0.62, -1.72), false, true)
+	_make_wheel("WheelRR", Vector3(0.96, 0.62, -1.72), false, true)
 
 func _make_wheel(wname: String, pos: Vector3, is_steer: bool, is_drive: bool) -> VehicleWheel3D:
 	var w := VehicleWheel3D.new()
@@ -127,15 +124,15 @@ func _make_wheel(wname: String, pos: Vector3, is_steer: bool, is_drive: bool) ->
 	w.position = pos
 	w.use_as_steering = is_steer
 	w.use_as_traction = is_drive
-	w.wheel_radius = 0.44
-	w.wheel_rest_length = 0.30
-	w.wheel_friction_slip = 3.2
-	w.suspension_travel = 0.32
-	w.suspension_stiffness = 62.0
-	w.suspension_max_force = 14000.0
-	w.damping_compression = 3.8
-	w.damping_relaxation = 5.2
-	w.wheel_roll_influence = 0.12
+	w.wheel_radius = 0.48
+	w.wheel_rest_length = 0.22
+	w.wheel_friction_slip = 3.4
+	w.suspension_travel = 0.26
+	w.suspension_stiffness = 78.0
+	w.suspension_max_force = 22000.0
+	w.damping_compression = 4.6
+	w.damping_relaxation = 6.2
+	w.wheel_roll_influence = 0.08
 	add_child(w)
 	return w
 
@@ -148,7 +145,7 @@ func _load_raptor_model() -> void:
 	if packed == null and ResourceLoader.exists("res://assets/models/ford_f150_raptor_police.glb"):
 		packed = load("res://assets/models/ford_f150_raptor_police.glb") as PackedScene
 	if packed == null:
-		push_warning("RaptorVehicle: модель не найдена по пути " + model_path + " — скрываем заглушку.")
+		push_warning("RaptorVehicle: модель не найдена — " + model_path)
 		visible = false
 		set_physics_process(false)
 		return
@@ -157,76 +154,119 @@ func _load_raptor_model() -> void:
 	_model_root.name = "FordRaptorGLB"
 	_body_pivot.add_child(_model_root)
 
-	# Привязка реальных нод из ford_f150_raptor.glb
-	_door_fl = _find_node_exact_or_partial(_model_root, "door_dside_f")
-	_door_fr = _find_node_exact_or_partial(_model_root, "door_pside_f")
-	_door_rl = _find_node_exact_or_partial(_model_root, "door_dside_r")
-	_door_rr = _find_node_exact_or_partial(_model_root, "door_pside_r")
-	_bonnet = _find_node_exact_or_partial(_model_root, "bonnet")
-	_boot = _find_node_exact_or_partial(_model_root, "boot")
-	_steering_wheel = _find_node_exact_or_partial(_model_root, "steeringwheel")
+	# Автовыравнивание по нижней точке AABB, чтобы колёса стояли РОВНО на асфальте
+	var aabb := _calc_aabb(_model_root)
+	if aabb.size.length() > 0.1:
+		var scale_f: float = target_length_m / maxf(maxf(aabb.size.x, aabb.size.z), 0.1)
+		scale_f = clampf(scale_f, 0.5, 2.0)
+		_model_root.scale = Vector3.ONE * scale_f
+		_model_root.position.y = -aabb.position.y * scale_f + 0.06
+
+	_anim_player = _find_anim_player(_model_root)
+	_door_fl = _find_node(_model_root, "door_dside_f")
+	_door_fr = _find_node(_model_root, "door_pside_f")
+	_door_rl = _find_node(_model_root, "door_dside_r")
+	_door_rr = _find_node(_model_root, "door_pside_r")
+	_bonnet = _find_node(_model_root, "bonnet")
+	_boot = _find_node(_model_root, "boot")
+	_steering_wheel = _find_node(_model_root, "steeringwheel")
 
 	if _door_fl != null:
 		_door_fl_rest_rot = _door_fl.rotation
 	if _steering_wheel != null:
 		_steer_wheel_rest_rot = _steering_wheel.rotation
 
-	_collect_lights(_model_root)
+	_collect_parts(_model_root)
 
-func _collect_lights(root: Node) -> void:
+func _calc_aabb(node: Node3D) -> AABB:
+	var result := AABB()
+	var first: bool = true
+	var stack: Array = [node]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur is MeshInstance3D and (cur as MeshInstance3D).mesh != null:
+			var mi := cur as MeshInstance3D
+			var m_aabb := mi.mesh.get_aabb()
+			var rel: Transform3D = node.global_transform.affine_inverse() * mi.global_transform if node.is_inside_tree() else mi.transform
+			var tr_aabb := rel * m_aabb
+			if first:
+				result = tr_aabb
+				first = false
+			else:
+				result = result.merge(tr_aabb)
+		for ch in cur.get_children():
+			stack.append(ch)
+	return result
+
+func _find_anim_player(node: Node) -> AnimationPlayer:
+	if node is AnimationPlayer:
+		return node as AnimationPlayer
+	for c in node.get_children():
+		var f := _find_anim_player(c)
+		if f != null:
+			return f
+	return null
+
+func _collect_parts(root: Node) -> void:
 	for c in root.get_children():
+		var nl: String = c.name.to_lower()
+		if c is Node3D and "wheel" in nl and not ("steering" in nl):
+			if "lf" in nl or "rf" in nl or "_f" in nl:
+				_wheel_meshes_front.append(c as Node3D)
+			else:
+				_wheel_meshes_rear.append(c as Node3D)
 		if c is MeshInstance3D:
-			var nl: String = c.name.to_lower()
 			if "brakelight" in nl or "taillight" in nl:
 				_brake_lights.append(c as MeshInstance3D)
-			elif "headlight" in nl:
-				_head_lights.append(c as MeshInstance3D)
 			elif "reversinglight" in nl:
 				_reverse_lights.append(c as MeshInstance3D)
-		_collect_lights(c)
+		_collect_parts(c)
 
-func _find_node_exact_or_partial(root: Node, key: String) -> Node3D:
+func _find_node(root: Node, key: String) -> Node3D:
 	var kl: String = key.to_lower()
 	for c in root.get_children():
 		if c is Node3D and kl in c.name.to_lower():
 			return c as Node3D
-		var found: Node3D = _find_node_exact_or_partial(c, key)
+		var found := _find_node(c, key)
 		if found != null:
 			return found
 	return null
 
 func _build_seat_and_camera() -> void:
-	_seat_point = Node3D.new()
-	_seat_point.name = "DriverSeatPoint"
-	_seat_point.position = Vector3(-0.55, 1.15, 0.35)
-	add_child(_seat_point)
-
 	_exit_point = Node3D.new()
-	_exit_point.name = "DriverExitPoint"
-	_exit_point.position = Vector3(-1.85, 0.15, 0.35)
+	_exit_point.position = Vector3(-1.95, 0.25, 0.35)
 	add_child(_exit_point)
 
 	_cam_pivot = Node3D.new()
-	_cam_pivot.position = Vector3(0.0, 2.2, 0.0)
+	_cam_pivot.position = Vector3(0.0, 2.65, 0.0)
 	add_child(_cam_pivot)
 
+	# Камера смотрит СЗАДИ на машину и вперёд по ходу движения
 	_cam = Camera3D.new()
-	_cam.position = Vector3(0.0, 1.35, -7.8)
-	_cam.look_at_from_position(Vector3(0.0, 1.35, -7.8), Vector3(0.0, 0.3, 1.2), Vector3.UP)
-	_cam.fov = 58.0
+	_cam.position = Vector3(0.0, 1.55, -8.2)
+	_cam.look_at_from_position(Vector3(0.0, 1.55, -8.2), Vector3(0.0, 0.25, 3.0), Vector3.UP)
+	_cam.fov = 60.0
 	_cam.current = false
 	_cam_pivot.add_child(_cam)
 
 func _physics_process(delta: float) -> void:
 	var speed_ms: float = linear_velocity.length()
+	var fwd_sign: float = 1.0 if linear_velocity.dot(global_transform.basis.z) >= 0.0 else -1.0
 	speed_kmh = speed_ms * 3.6
 	var accel_ms: float = (speed_ms - _prev_speed_ms) / maxf(delta, 0.001)
 	_prev_speed_ms = speed_ms
 
-	# Аэродинамика: сопротивление воздуха и лёгкая прижимная сила пикапа
+	# Вращаем реальные меши колёс модели пропорционально скорости
+	if speed_ms > 0.05:
+		_wheel_spin += (speed_ms * fwd_sign / 0.48) * delta
+	for wf in _wheel_meshes_front:
+		wf.rotation.x = _wheel_spin
+		wf.rotation.y = _current_steer
+	for wr in _wheel_meshes_rear:
+		wr.rotation.x = _wheel_spin
+
 	if speed_ms > 1.0:
-		var drag_force: Vector3 = -linear_velocity.normalized() * (speed_ms * speed_ms * drag_coeff * mass)
-		apply_central_force(drag_force)
+		apply_central_force(-linear_velocity.normalized() * (speed_ms * speed_ms * drag_coeff * mass))
 		apply_central_force(Vector3.DOWN * (speed_ms * speed_ms * downforce_coeff * mass))
 
 	if drive_state != DriveState.DRIVING:
@@ -237,70 +277,61 @@ func _physics_process(delta: float) -> void:
 		_audio.update_engine(rpm, max_rpm, 0.0)
 		return
 
-	# Переменное передаточное отношение руля (меньше угол на высокой скорости)
 	var speed_t: float = clampf(speed_kmh / 120.0, 0.0, 1.0)
 	var max_steer_rad: float = deg_to_rad(lerpf(max_steer_low_speed_deg, max_steer_high_speed_deg, speed_t))
 	_current_steer = move_toward(_current_steer, steer_input * max_steer_rad, delta * steer_response)
 	steering = _current_steer
 
-	# Автоматическая 6-ступенчатая КПП (D)
 	if current_gear == Gear.D:
-		var target_gear: int = clampi(int(speed_kmh / 28.0), 0, gear_ratios.size() - 1)
-		auto_gear_index = target_gear
+		auto_gear_index = clampi(int(speed_kmh / 28.0), 0, gear_ratios.size() - 1)
 		var g_ratio: float = gear_ratios[auto_gear_index]
 		var torque_norm: float = _torque_curve(rpm / max_rpm)
-		var eff_force: float = throttle_input * max_engine_force * torque_norm * (g_ratio / gear_ratios[0]) * (final_drive_ratio / 4.10)
+		var eff_force: float = throttle_input * max_engine_force * torque_norm * (g_ratio / gear_ratios[0])
 		if speed_kmh >= max_speed_kmh:
 			eff_force = 0.0
 		engine_force = eff_force
 		rpm = lerpf(rpm, clampf(idle_rpm + (speed_kmh * g_ratio * 22.0) + throttle_input * 950.0, idle_rpm, max_rpm), delta * 6.5)
 	elif current_gear == Gear.R:
-		engine_force = -throttle_input * max_engine_force * 0.58 * (reverse_ratio / gear_ratios[0])
+		engine_force = -throttle_input * max_engine_force * 0.60
 		rpm = lerpf(rpm, clampf(idle_rpm + speed_kmh * 85.0 + throttle_input * 700.0, idle_rpm, max_rpm), delta * 6.5)
 	else:
 		engine_force = 0.0
 		rpm = lerpf(rpm, idle_rpm + throttle_input * 1800.0, delta * 6.0)
 
-	# Тормоза + ABS-импульс + ручник
 	if handbrake_input:
 		brake = max_handbrake_force
 	elif brake_input > 0.05:
-		var abs_pulse: float = 0.90 + 0.10 * sin(Time.get_ticks_msec() * 0.04) if speed_kmh > 25.0 else 1.0
-		brake = brake_input * max_brake_force * abs_pulse
+		brake = brake_input * max_brake_force
 	else:
 		brake = 0.0
 
-	# Визуальный крен и клевки кузова относительно шасси
 	if _body_pivot != null:
 		var target_roll: float = -steer_input * speed_t * deg_to_rad(body_roll_deg)
-		var target_pitch: float = clampf(-accel_ms * 0.008, -deg_to_rad(body_pitch_deg), deg_to_rad(body_pitch_deg))
+		var target_pitch: float = clampf(-accel_ms * 0.007, -deg_to_rad(body_pitch_deg), deg_to_rad(body_pitch_deg))
 		_smooth_roll = lerpf(_smooth_roll, target_roll, delta * 5.2)
 		_smooth_pitch = lerpf(_smooth_pitch, target_pitch, delta * 5.2)
 		_body_pivot.rotation = Vector3(_smooth_pitch, 0.0, _smooth_roll)
 
-	# Поворот рулевого колеса в салоне синхронно с рулём
 	if _steering_wheel != null:
-		_steering_wheel.rotation = _steer_wheel_rest_rot + Vector3(0.0, 0.0, -_current_steer * 8.5)
+		_steering_wheel.rotation = _steer_wheel_rest_rot + Vector3(0.0, 0.0, -_current_steer * 7.5)
 
 	_update_lights()
 	_audio.update_engine(rpm, max_rpm, throttle_input)
 	speed_changed.emit(speed_kmh, rpm, _get_gear_label())
 
 func _torque_curve(rpm_norm: float) -> float:
-	# Эластичная кривая EcoBoost V6 Twin-Turbo: мощная полка с 0.3 до 0.85
 	if rpm_norm < 0.30:
-		return lerpf(0.68, 1.0, rpm_norm / 0.30)
+		return lerpf(0.70, 1.0, rpm_norm / 0.30)
 	if rpm_norm < 0.82:
 		return 1.0
-	return lerpf(1.0, 0.72, (rpm_norm - 0.82) / 0.18)
+	return lerpf(1.0, 0.74, (rpm_norm - 0.82) / 0.18)
 
 func _update_lights() -> void:
 	var braking: bool = brake_input > 0.08 or handbrake_input
 	for m in _brake_lights:
 		m.visible = braking
-	var reversing: bool = current_gear == Gear.R
 	for m in _reverse_lights:
-		m.visible = reversing
+		m.visible = current_gear == Gear.R
 
 func _get_gear_label() -> String:
 	match current_gear:
@@ -311,26 +342,34 @@ func _get_gear_label() -> String:
 	return "P"
 
 func toggle_driver_door(open: bool) -> void:
-	_door_fl_open = open
 	_audio.play_door(open)
+	if _anim_player != null:
+		for anim_name in _anim_player.get_animation_list():
+			var al: String = str(anim_name).to_lower()
+			if "door" in al or "object_93" in al:
+				if open:
+					_anim_player.play(anim_name)
+				else:
+					_anim_player.play_backwards(anim_name)
+				break
 	if _door_fl != null:
 		var tw := create_tween()
-		var target_y: float = _door_fl_rest_rot.y + (deg_to_rad(58.0) if open else 0.0)
-		tw.tween_property(_door_fl, "rotation:y", target_y, 0.42).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		# Левая водительская дверь открывается НАРУЖУ (отрицательный угол вокруг Y)
+		var target_y: float = _door_fl_rest_rot.y + (deg_to_rad(-54.0) if open else 0.0)
+		tw.tween_property(_door_fl, "rotation:y", target_y, 0.40).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	door_state_changed.emit("FL", open)
 
 func try_enter(driver: Node3D) -> bool:
 	if drive_state != DriveState.PARKED or driver == null:
 		return false
-	if global_position.distance_to(driver.global_position) > interact_distance + 1.8:
+	if global_position.distance_to(driver.global_position) > interact_distance + 2.2:
 		return false
 	_driver_node = driver
 	drive_state = DriveState.ENTERING
 	toggle_driver_door(true)
 	await get_tree().create_timer(0.42).timeout
 	driver.visible = false
-	if driver.has_method("set_physics_process"):
-		driver.set_physics_process(false)
+	driver.set_physics_process(false)
 	toggle_driver_door(false)
 	await get_tree().create_timer(0.32).timeout
 	drive_state = DriveState.DRIVING
@@ -359,6 +398,3 @@ func try_exit() -> bool:
 	drive_state = DriveState.PARKED
 	driver_exited.emit(exited)
 	return true
-
-func set_gear(g: Gear) -> void:
-	current_gear = g

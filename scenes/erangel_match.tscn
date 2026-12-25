@@ -1,0 +1,316 @@
+[gd_scene load_steps=19 format=3 uid="uid://erangelmatch01"]
+
+[ext_resource type="Script" path="res://scripts/player_controller.gd" id="1_pc"]
+[ext_resource type="Script" path="res://scripts/match_hud.gd" id="2_hud"]
+[ext_resource type="PackedScene" path="res://assets/models/erangle_house.glb" id="3_house"]
+[ext_resource type="PackedScene" path="res://assets/models/character.glb" id="4_char"]
+[ext_resource type="Texture2D" path="res://assets/ui/ic_sprint.png" id="5_sprint"]
+[ext_resource type="Texture2D" path="res://assets/ui/ic_jump.png" id="6_jump"]
+[ext_resource type="Texture2D" path="res://assets/ui/ic_crouch.png" id="7_crouch"]
+[ext_resource type="Texture2D" path="res://assets/ui/ic_prone.png" id="8_prone"]
+[ext_resource type="Texture2D" path="res://assets/ui/ic_exit.png" id="9_exit"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_erangel"]
+sky_top_color = Color(0.28, 0.52, 0.84, 1)
+sky_horizon_color = Color(0.76, 0.84, 0.90, 1)
+ground_bottom_color = Color(0.26, 0.30, 0.20, 1)
+ground_horizon_color = Color(0.62, 0.68, 0.56, 1)
+sun_angle_max = 0.0
+
+[sub_resource type="Sky" id="Sky_erangel"]
+sky_material = SubResource("ProceduralSkyMaterial_erangel")
+
+[sub_resource type="Environment" id="Environment_erangel"]
+background_mode = 2
+sky = SubResource("Sky_erangel")
+ambient_light_source = 3
+ambient_light_color = Color(0.84, 0.88, 0.94, 1)
+ambient_light_energy = 0.68
+tonemap_mode = 2
+glow_enabled = false
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ground"]
+size = Vector3(220, 1, 220)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ground"]
+size = Vector3(220, 1, 220)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_grass"]
+albedo_color = Color(0.32, 0.40, 0.24, 1)
+roughness = 0.95
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
+radius = 0.34
+height = 1.76
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_action_btn"]
+bg_color = Color(0.08, 0.11, 0.15, 0.44)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 1, 1, 0.48)
+corner_radius_top_left = 48
+corner_radius_top_right = 48
+corner_radius_bottom_right = 48
+corner_radius_bottom_left = 48
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_squad_card"]
+bg_color = Color(0.07, 0.09, 0.12, 0.64)
+border_width_left = 3
+border_color = Color(0.95, 0.78, 0.18, 1)
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+
+[node name="ErangelMatch" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_erangel")
+
+[node name="SunLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.766044, -0.413176, 0.492404, 0, 0.766044, 0.642788, -0.642788, -0.492404, 0.586824, 24, 38, 22)
+light_color = Color(1, 0.95, 0.86, 1)
+light_energy = 1.25
+shadow_enabled = true
+sky_mode = 1
+
+[node name="FillLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(-0.819152, 0.242404, -0.519837, 0, 0.906308, 0.422618, 0.573576, 0.346189, -0.742404, -20, 18, -18)
+light_color = Color(0.72, 0.82, 1, 1)
+light_energy = 0.45
+sky_mode = 1
+
+[node name="Ground" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Ground"]
+shape = SubResource("BoxShape3D_ground")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Ground"]
+mesh = SubResource("BoxMesh_ground")
+surface_material_override/0 = SubResource("StandardMaterial3D_grass")
+
+[node name="ErangelHouse" parent="." instance=ExtResource("3_house")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -72.12, 4.34, 153.72)
+
+[node name="Player" type="CharacterBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.25, 16.5)
+script = ExtResource("1_pc")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Player"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.88, 0)
+shape = SubResource("CapsuleShape3D_player")
+
+[node name="VisualRoot" type="Node3D" parent="Player"]
+
+[node name="CharacterModel" parent="Player/VisualRoot" instance=ExtResource("4_char")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 0)
+
+[node name="CameraPivot" type="Node3D" parent="Player"]
+
+[node name="SpringArm3D" type="SpringArm3D" parent="Player/CameraPivot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.35, 1.56, 0)
+spring_length = 3.9
+margin = 0.25
+
+[node name="Camera3D" type="Camera3D" parent="Player/CameraPivot/SpringArm3D"]
+current = true
+fov = 62.0
+
+[node name="HUDLayer" type="CanvasLayer" parent="."]
+
+[node name="HUD" type="Control" parent="HUDLayer"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("2_hud")
+player_path = NodePath("../../Player")
+
+[node name="CompassBar" type="Control" parent="HUDLayer/HUD"]
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -360.0
+offset_top = 12.0
+offset_right = 360.0
+offset_bottom = 62.0
+grow_horizontal = 2
+mouse_filter = 2
+
+[node name="SquadCard" type="PanelContainer" parent="HUDLayer/HUD"]
+layout_mode = 0
+offset_left = 26.0
+offset_top = 22.0
+offset_right = 248.0
+offset_bottom = 78.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_squad_card")
+
+[node name="Margin" type="MarginContainer" parent="HUDLayer/HUD/SquadCard"]
+layout_mode = 2
+theme_override_constants/margin_left = 10
+theme_override_constants/margin_top = 6
+theme_override_constants/margin_right = 10
+theme_override_constants/margin_bottom = 6
+
+[node name="VBox" type="VBoxContainer" parent="HUDLayer/HUD/SquadCard/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="NameLabel" type="Label" parent="HUDLayer/HUD/SquadCard/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.96, 0.85, 1)
+theme_override_font_sizes/font_size = 18
+text = "1  [ LUCIFER ]"
+
+[node name="HPBar" type="ColorRect" parent="HUDLayer/HUD/SquadCard/Margin/VBox"]
+custom_minimum_size = Vector2(0, 7)
+layout_mode = 2
+color = Color(0.95, 0.97, 0.98, 0.92)
+
+[node name="TopRight" type="HBoxContainer" parent="HUDLayer/HUD"]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -168.0
+offset_top = 22.0
+offset_right = -28.0
+offset_bottom = 82.0
+grow_horizontal = 0
+alignment = 2
+
+[node name="ExitBtn" type="Button" parent="HUDLayer/HUD/TopRight"]
+custom_minimum_size = Vector2(126, 54)
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 0.96)
+theme_override_font_sizes/font_size = 17
+theme_override_styles/normal = SubResource("StyleBoxFlat_action_btn")
+theme_override_styles/hover = SubResource("StyleBoxFlat_action_btn")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_action_btn")
+text = "Лобби"
+icon = ExtResource("9_exit")
+expand_icon = true
+
+[node name="SprintLockBadge" type="PanelContainer" parent="HUDLayer/HUD"]
+visible = false
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 132.0
+offset_top = -384.0
+offset_right = 278.0
+offset_bottom = -342.0
+grow_vertical = 0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_squad_card")
+
+[node name="Label" type="Label" parent="HUDLayer/HUD/SprintLockBadge"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.9, 0.28, 1)
+theme_override_font_sizes/font_size = 18
+text = "  Рывок  "
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="JoystickZone" type="Control" parent="HUDLayer/HUD"]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 72.0
+offset_top = -318.0
+offset_right = 338.0
+offset_bottom = -52.0
+grow_vertical = 0
+mouse_filter = 2
+
+[node name="JoyBase" type="Control" parent="HUDLayer/HUD/JoystickZone"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="JoyKnob" type="TextureRect" parent="HUDLayer/HUD/JoystickZone/JoyBase"]
+layout_mode = 0
+offset_left = 87.0
+offset_top = 87.0
+offset_right = 179.0
+offset_bottom = 179.0
+mouse_filter = 2
+texture = ExtResource("5_sprint")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="ActionCluster" type="Control" parent="HUDLayer/HUD"]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -356.0
+offset_top = -318.0
+offset_right = -34.0
+offset_bottom = -34.0
+grow_horizontal = 0
+grow_vertical = 0
+mouse_filter = 2
+
+[node name="JumpBtn" type="Button" parent="HUDLayer/HUD/ActionCluster"]
+layout_mode = 0
+offset_left = 200.0
+offset_top = 16.0
+offset_right = 296.0
+offset_bottom = 112.0
+theme_override_styles/normal = SubResource("StyleBoxFlat_action_btn")
+theme_override_styles/hover = SubResource("StyleBoxFlat_action_btn")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_action_btn")
+icon = ExtResource("6_jump")
+icon_alignment = 1
+expand_icon = true
+
+[node name="CrouchBtn" type="Button" parent="HUDLayer/HUD/ActionCluster"]
+layout_mode = 0
+offset_left = 70.0
+offset_top = 156.0
+offset_right = 164.0
+offset_bottom = 250.0
+theme_override_styles/normal = SubResource("StyleBoxFlat_action_btn")
+theme_override_styles/hover = SubResource("StyleBoxFlat_action_btn")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_action_btn")
+icon = ExtResource("7_crouch")
+icon_alignment = 1
+expand_icon = true
+
+[node name="ProneBtn" type="Button" parent="HUDLayer/HUD/ActionCluster"]
+layout_mode = 0
+offset_left = 200.0
+offset_top = 156.0
+offset_right = 296.0
+offset_bottom = 250.0
+theme_override_styles/normal = SubResource("StyleBoxFlat_action_btn")
+theme_override_styles/hover = SubResource("StyleBoxFlat_action_btn")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_action_btn")
+icon = ExtResource("8_prone")
+icon_alignment = 1
+expand_icon = true
+
+[node name="FadeOverlay" type="ColorRect" parent="HUDLayer/HUD"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0, 0, 0, 1)

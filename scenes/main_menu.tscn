@@ -1,4 +1,4 @@
-[gd_scene load_steps=42 format=3 uid="uid://main_menu"]
+[gd_scene load_steps=45 format=3 uid="uid://main_menu"]
 
 [ext_resource type="Script" path="res://scripts/main_menu_3d.gd" id="1_3d"]
 [ext_resource type="Script" path="res://scripts/main_menu_ui.gd" id="2_ui"]
@@ -30,6 +30,7 @@
 [ext_resource type="Texture2D" path="res://assets/ui/ic_uc_cash.png" id="28_ic_uc"]
 [ext_resource type="Texture2D" path="res://assets/ui/badge_returned.png" id="29_b_ret"]
 [ext_resource type="Texture2D" path="res://assets/ui/badge_chicko.png" id="30_b_chk"]
+[ext_resource type="Script" path="res://scripts/blast_door_overlay.gd" id="31_shutter"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_1"]
 sky_top_color = Color(0.24, 0.34, 0.46, 1)
@@ -130,6 +131,23 @@ content_margin_left = 24.0
 content_margin_top = 10.0
 content_margin_right = 24.0
 content_margin_bottom = 10.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_match_panel"]
+bg_color = Color(0.84, 0.85, 0.87, 0.94)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.55, 0.58, 0.62, 0.85)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_match_strip"]
+bg_color = Color(0.11, 0.25, 0.52, 0.92)
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
 
 [node name="MainMenu" type="Node3D"]
 script = ExtResource("1_3d")
@@ -798,6 +816,73 @@ text = "Гарантированные очки в первом матче!"
 horizontal_alignment = 1
 vertical_alignment = 1
 
+[node name="MatchTimerPanel" type="Panel" parent="HUDLayer/HUD/BottomLeft"]
+visible = false
+layout_mode = 0
+offset_top = 186.0
+offset_right = 312.0
+offset_bottom = 294.0
+theme_override_styles/panel = SubResource("StyleBoxFlat_match_panel")
+
+[node name="TimerLabel" type="Label" parent="HUDLayer/HUD/BottomLeft/MatchTimerPanel"]
+layout_mode = 0
+offset_left = 12.0
+offset_top = 10.0
+offset_right = 256.0
+offset_bottom = 56.0
+theme_override_colors/font_color = Color(0.11, 0.14, 0.19, 1)
+theme_override_font_sizes/font_size = 38
+text = "00 : 00"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="SquadSub" type="Label" parent="HUDLayer/HUD/BottomLeft/MatchTimerPanel"]
+layout_mode = 0
+offset_left = 12.0
+offset_top = 52.0
+offset_right = 256.0
+offset_bottom = 82.0
+theme_override_colors/font_color = Color(0.13, 0.17, 0.22, 0.95)
+theme_override_font_sizes/font_size = 20
+text = "Команда 1/4"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="CancelBtn" type="Button" parent="HUDLayer/HUD/BottomLeft/MatchTimerPanel"]
+layout_mode = 0
+offset_left = 256.0
+offset_top = 4.0
+offset_right = 308.0
+offset_bottom = 78.0
+theme_override_colors/font_color = Color(0.12, 0.15, 0.2, 0.95)
+theme_override_colors/font_hover_color = Color(0.85, 0.15, 0.15, 1)
+theme_override_font_sizes/font_size = 36
+flat = true
+text = "×"
+
+[node name="BlueStrip" type="Panel" parent="HUDLayer/HUD/BottomLeft/MatchTimerPanel"]
+layout_mode = 1
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -24.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_match_strip")
+
+[node name="StripText" type="Label" parent="HUDLayer/HUD/BottomLeft/MatchTimerPanel/BlueStrip"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_colors/font_color = Color(0.95, 0.97, 1, 0.98)
+theme_override_font_sizes/font_size = 13
+text = "Гарантированные очки в первом матче!"
+horizontal_alignment = 1
+vertical_alignment = 1
+
 [node name="GiftIcon" type="TextureRect" parent="HUDLayer/HUD/BottomLeft"]
 layout_mode = 0
 offset_left = 328.0
@@ -985,6 +1070,17 @@ theme_override_font_sizes/font_size = 18
 text = "Уведомление"
 horizontal_alignment = 1
 vertical_alignment = 1
+
+[node name="BlastDoorOverlay" type="Control" parent="HUDLayer/HUD"]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("31_shutter")
 
 [node name="FadeOverlay" type="ColorRect" parent="HUDLayer/HUD"]
 layout_mode = 1

@@ -592,25 +592,39 @@ func _trigger_button(btn_id: String) -> void:
 					_show_toast("МАГАЗИН ПОЛОН", 1.0)
 		"car":
 			var handled_car: bool = false
-			for v in get_tree().get_nodes_in_group("vehicles"):
+			var car_list: Array = []
+			car_list.append_array(get_tree().get_nodes_in_group("enterable_vehicle"))
+			car_list.append_array(get_tree().get_nodes_in_group("vehicles"))
+			# 1) Если уже за рулём — выходим
+			for v in car_list:
 				if v == null or not (v is Node3D):
 					continue
-				if int(v.get("mode")) == 3 and v.has_method("exit_player_driver"):
-					v.call("exit_player_driver")
-					_show_toast("ВЫХОД ИЗ ГАЗ-233036", 1.8)
+				if v.has_method("try_exit") and int(v.get("drive_state")) == 2:
+					v.call("try_exit")
 					handled_car = true
 					break
+			# 2) Иначе садимся в ближайший Raptor / ОМОН Raptor (в радиусе 5.5 м)
 			if not handled_car and player != null:
-				for v in get_tree().get_nodes_in_group("vehicles"):
-					if v != null and v is Node3D and (v as Node3D).global_position.distance_to(player.global_position) <= 5.2:
-						if v.has_method("enter_player_driver"):
-							v.call("enter_player_driver", player)
-							_show_toast("ГАЗ-233036: УПРАВЛЕНИЕ ДЖОЙСТИКОМ", 2.5)
-							handled_car = true
-							break
+				var best_v: Node3D = null
+				var best_d: float = 5.5
+				for v in car_list:
+					if v == null or not (v is Node3D):
+						continue
+					var d: float = (v as Node3D).global_position.distance_to(player.global_position)
+					if d <= best_d:
+						best_d = d
+						best_v = v as Node3D
+				if best_v != null and best_v.has_method("try_enter"):
+					if best_v.has_method("can_enter") and not bool(best_v.call("can_enter", player)):
+						_show_toast("ПОДОЖДИТЕ ВЫСАДКИ ОМОНА", 1.8)
+						handled_car = true
+					else:
+						best_v.call("try_enter", player)
+						_show_toast("САДИМСЯ В FORD RAPTOR...", 2.0)
+						handled_car = true
 			if not handled_car:
 				AudioManager.play_car_door_start()
-				_show_toast("ПОДОЙДИТЕ К БРОНЕВИКУ", 1.8)
+				_show_toast("ПОДОЙДИТЕ К МАШИНЕ", 1.8)
 		"melee":
 			if player != null:
 				player.melee_attack()

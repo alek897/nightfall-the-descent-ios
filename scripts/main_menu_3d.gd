@@ -39,7 +39,7 @@ func _ready() -> void:
 	# 1-to-1 rifle pose matching reference screenshot:
 	# Buttstock tucked near right shoulder (viewer upper-left),
 	# barrel tilted ~22 deg downward to viewer's right (+X, slight +Z).
-	weapon_anchor.position = Vector3(0.02, 1.26, 0.22)
+	weapon_anchor.position = Vector3(0.02, 1.245, 0.22)
 	weapon_anchor.rotation_degrees = Vector3(22.0, 78.0, -4.0)
 	_base_weapon_pos = weapon_anchor.position
 	_base_weapon_rot = weapon_anchor.rotation_degrees
@@ -287,8 +287,8 @@ func _apply_rifle_pose(breath: float, sway: float) -> void:
 	# Exact centered M4A1 Glacier local grip coordinates:
 	# Pistol grip right behind magazine:  (0.0, -0.068, -0.135)
 	# Handguard / foregrip ahead of mag:  (0.0, -0.022,  0.135)
-	var grip_world: Vector3 = weapon_anchor.to_global(Vector3(0.0, -0.068, -0.135))
-	var foregrip_world: Vector3 = weapon_anchor.to_global(Vector3(0.0, -0.022, 0.135))
+	var grip_world: Vector3 = weapon_anchor.to_global(Vector3(0.0, -0.018, -0.145))
+	var foregrip_world: Vector3 = weapon_anchor.to_global(Vector3(0.0, 0.022, 0.175))
 	var grip_char: Vector3 = character_root.to_local(grip_world)
 	var foregrip_char: Vector3 = character_root.to_local(foregrip_world)
 

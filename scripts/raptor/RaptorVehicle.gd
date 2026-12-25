@@ -96,6 +96,7 @@ func _ready() -> void:
 	center_of_mass = Vector3(0.0, -0.35, 0.15)
 	collision_layer = 4
 	collision_mask = 1 | 2 | 4
+	add_to_group("enterable_vehicle")
 
 	_audio = RaptorAudio.new()
 	add_child(_audio)
@@ -115,10 +116,10 @@ func _build_chassis_collider() -> void:
 
 func _build_wheels() -> void:
 	# Параметры подвески Ford Raptor: большой ход ~30 см (rest_length 0.32 м)
-	_wheels_fl = _make_wheel("WheelFL", Vector3(-0.98, 0.42, 1.78), true, false)
-	_wheels_fr = _make_wheel("WheelFR", Vector3(0.98, 0.42, 1.78), true, false)
-	_wheels_rl = _make_wheel("WheelRL", Vector3(-0.98, 0.42, -1.78), false, true)
-	_wheels_rr = _make_wheel("WheelRR", Vector3(0.98, 0.42, -1.78), false, true)
+	_wheels_fl = _make_wheel("WheelFL", Vector3(-0.98, 0.58, 1.78), true, false)
+	_wheels_fr = _make_wheel("WheelFR", Vector3(0.98, 0.58, 1.78), true, false)
+	_wheels_rl = _make_wheel("WheelRL", Vector3(-0.98, 0.58, -1.78), false, true)
+	_wheels_rr = _make_wheel("WheelRR", Vector3(0.98, 0.58, -1.78), false, true)
 
 func _make_wheel(wname: String, pos: Vector3, is_steer: bool, is_drive: bool) -> VehicleWheel3D:
 	var w := VehicleWheel3D.new()
@@ -130,7 +131,7 @@ func _make_wheel(wname: String, pos: Vector3, is_steer: bool, is_drive: bool) ->
 	w.wheel_rest_length = 0.30
 	w.wheel_friction_slip = 3.2
 	w.suspension_travel = 0.32
-	w.suspension_stiffness = 46.0
+	w.suspension_stiffness = 62.0
 	w.suspension_max_force = 14000.0
 	w.damping_compression = 3.8
 	w.damping_relaxation = 5.2

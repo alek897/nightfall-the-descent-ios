@@ -35,7 +35,6 @@ var _city_spawn_points: Array[Vector3] = [
 
 func _ready() -> void:
 	_build_gta6_environment()
-	_build_moscow_city_backdrop()
 	_build_ground_and_road()
 	_build_city_geometry()
 	_build_military_base_and_road()
@@ -348,14 +347,18 @@ func _build_gta6_environment() -> void:
 	var we := WorldEnvironment.new()
 	var env := Environment.new()
 
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.14, 0.11, 0.34, 1.0)
-	sky_mat.sky_horizon_color = Color(0.96, 0.42, 0.50, 1.0)
-	sky_mat.sky_curve = 0.14
-	sky_mat.ground_bottom_color = Color(0.10, 0.08, 0.18, 1.0)
-	sky_mat.ground_horizon_color = Color(0.62, 0.26, 0.46, 1.0)
-	sky_mat.sun_angle_max = 18.0
-	sky_mat.sun_curve = 0.10
+	var pano_tex := load("res://assets/textures/moscow_city_panorama.jpg") as Texture2D
+	var sky_mat: Material
+	if pano_tex != null:
+		var pm := PanoramaSkyMaterial.new()
+		pm.panorama = pano_tex
+		pm.energy_multiplier = 1.05
+		sky_mat = pm
+	else:
+		var proc := ProceduralSkyMaterial.new()
+		proc.sky_top_color = Color(0.14, 0.11, 0.34, 1.0)
+		proc.sky_horizon_color = Color(0.96, 0.42, 0.50, 1.0)
+		sky_mat = proc
 
 	var sky := Sky.new()
 	sky.sky_material = sky_mat

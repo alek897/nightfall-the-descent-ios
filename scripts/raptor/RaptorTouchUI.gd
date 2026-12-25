@@ -42,6 +42,17 @@ func _ready() -> void:
 	)
 	root.add_child(exit_btn)
 
+	if vehicle != null and vehicle.has_method("toggle_siren"):
+		var siren_btn := Button.new()
+		siren_btn.text = "СИРЕНА"
+		siren_btn.position = Vector2(910, 26)
+		siren_btn.size = Vector2(150, 54)
+		siren_btn.focus_mode = Control.FOCUS_NONE
+		siren_btn.pressed.connect(func():
+			vehicle.call("toggle_siren")
+		)
+		root.add_child(siren_btn)
+
 	if vehicle != null:
 		vehicle.speed_changed.connect(func(kmh: float, _rpm: float, g: String):
 			_speed_lbl.text = "%d км/ч" % int(round(kmh))

@@ -1,4 +1,4 @@
-[gd_scene load_steps=26 format=3 uid="uid://main_menu"]
+[gd_scene load_steps=42 format=3 uid="uid://main_menu"]
 
 [ext_resource type="Script" path="res://scripts/main_menu_3d.gd" id="1_3d"]
 [ext_resource type="Script" path="res://scripts/main_menu_ui.gd" id="2_ui"]
@@ -14,6 +14,22 @@
 [ext_resource type="Texture2D" path="res://assets/ui/card_rp.png" id="12_rp"]
 [ext_resource type="Texture2D" path="res://assets/ui/icon_chicken.png" id="13_chicken"]
 [ext_resource type="Texture2D" path="res://assets/ui/thumb_erangel.png" id="14_erangel"]
+[ext_resource type="Texture2D" path="res://assets/ui/ic_squad.png" id="15_ic_squad"]
+[ext_resource type="Texture2D" path="res://assets/ui/ic_energy.png" id="16_ic_energy"]
+[ext_resource type="Texture2D" path="res://assets/ui/ic_flag.png" id="17_ic_flag"]
+[ext_resource type="Texture2D" path="res://assets/ui/ic_download.png" id="18_ic_dl"]
+[ext_resource type="Texture2D" path="res://assets/ui/ic_megaphone.png" id="19_ic_mega"]
+[ext_resource type="Texture2D" path="res://assets/ui/ic_gift.png" id="20_ic_gift"]
+[ext_resource type="Texture2D" path="res://assets/ui/ic_shield.png" id="21_ic_shield"]
+[ext_resource type="Texture2D" path="res://assets/ui/ic_wand.png" id="22_ic_wand"]
+[ext_resource type="Texture2D" path="res://assets/ui/ic_emoji.png" id="23_ic_emoji"]
+[ext_resource type="Texture2D" path="res://assets/ui/ic_expand.png" id="24_ic_expand"]
+[ext_resource type="Texture2D" path="res://assets/ui/ic_mail.png" id="25_ic_mail"]
+[ext_resource type="Texture2D" path="res://assets/ui/ic_crown_prime.png" id="26_ic_crown"]
+[ext_resource type="Texture2D" path="res://assets/ui/ic_g_coin.png" id="27_ic_g"]
+[ext_resource type="Texture2D" path="res://assets/ui/ic_uc_cash.png" id="28_ic_uc"]
+[ext_resource type="Texture2D" path="res://assets/ui/badge_returned.png" id="29_b_ret"]
+[ext_resource type="Texture2D" path="res://assets/ui/badge_chicko.png" id="30_b_chk"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_1"]
 sky_top_color = Color(0.24, 0.34, 0.46, 1)
@@ -212,7 +228,7 @@ theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.85)
 theme_override_constants/shadow_offset_x = 1
 theme_override_constants/shadow_offset_y = 1
 theme_override_font_sizes/font_size = 24
-text = "〖 LUCIFER 〗"
+text = "[ LUCIFER ]"
 
 [node name="DownloadBtn" type="Button" parent="HUDLayer/HUD/TopLeft"]
 layout_mode = 0
@@ -225,13 +241,15 @@ theme_override_font_sizes/font_size = 16
 theme_override_styles/normal = SubResource("StyleBoxFlat_dark")
 theme_override_styles/hover = SubResource("StyleBoxFlat_dark")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_dark")
-text = "Загрузка"
+text = " Загрузка"
+icon = ExtResource("18_ic_dl")
+expand_icon = true
 
 [node name="FlashBar" type="Button" parent="HUDLayer/HUD/TopLeft"]
 layout_mode = 0
 offset_left = 180.0
 offset_top = 56.0
-offset_right = 630.0
+offset_right = 668.0
 offset_bottom = 94.0
 theme_override_styles/normal = SubResource("StyleBoxFlat_dark")
 theme_override_styles/hover = SubResource("StyleBoxFlat_dark")
@@ -251,9 +269,9 @@ text = "Особенности FLASH"
 [node name="TickerClip" type="Control" parent="HUDLayer/HUD/TopLeft/FlashBar"]
 clip_contents = true
 layout_mode = 0
-offset_left = 208.0
+offset_left = 196.0
 offset_top = 5.0
-offset_right = 442.0
+offset_right = 480.0
 offset_bottom = 33.0
 mouse_filter = 2
 
@@ -275,18 +293,28 @@ offset_right = 172.0
 offset_bottom = 440.0
 mouse_filter = 2
 
-[node name="OnlineLbl" type="Label" parent="HUDLayer/HUD/TopLeft/SquadPanel"]
+[node name="SquadIcon" type="TextureRect" parent="HUDLayer/HUD/TopLeft/SquadPanel"]
 layout_mode = 0
 offset_left = 2.0
+offset_top = 2.0
+offset_right = 26.0
+offset_bottom = 26.0
+texture = ExtResource("15_ic_squad")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="OnlineLbl" type="Label" parent="HUDLayer/HUD/TopLeft/SquadPanel"]
+layout_mode = 0
+offset_left = 30.0
 offset_top = 0.0
-offset_right = 88.0
+offset_right = 92.0
 offset_bottom = 28.0
 theme_override_colors/font_color = Color(1, 1, 1, 0.95)
 theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.85)
 theme_override_constants/shadow_offset_x = 1
 theme_override_constants/shadow_offset_y = 1
 theme_override_font_sizes/font_size = 18
-text = "👥 2/86"
+text = "2/86"
 
 [node name="Friend1" type="TextureRect" parent="HUDLayer/HUD/TopLeft/SquadPanel"]
 layout_mode = 0
@@ -319,7 +347,9 @@ theme_override_font_sizes/font_size = 20
 theme_override_styles/normal = SubResource("StyleBoxFlat_dark")
 theme_override_styles/hover = SubResource("StyleBoxFlat_dark")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_dark")
-text = "⚡ 0"
+text = " 0"
+icon = ExtResource("16_ic_energy")
+expand_icon = true
 
 [node name="FlagBtn" type="Button" parent="HUDLayer/HUD/TopLeft/SquadPanel"]
 layout_mode = 0
@@ -332,7 +362,10 @@ theme_override_font_sizes/font_size = 20
 theme_override_styles/normal = SubResource("StyleBoxFlat_dark")
 theme_override_styles/hover = SubResource("StyleBoxFlat_dark")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_dark")
-text = "⚑"
+text = ""
+icon = ExtResource("17_ic_flag")
+icon_alignment = 1
+expand_icon = true
 
 [node name="TopRight" type="Control" parent="HUDLayer/HUD"]
 layout_mode = 1
@@ -362,15 +395,15 @@ custom_minimum_size = Vector2(300, 36)
 layout_mode = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_dark")
 
-[node name="Megaphone" type="Label" parent="HUDLayer/HUD/TopRight/TopBar/NoticeStrip"]
+[node name="Megaphone" type="TextureRect" parent="HUDLayer/HUD/TopRight/TopBar/NoticeStrip"]
 layout_mode = 0
 offset_left = 10.0
-offset_top = 4.0
-offset_right = 290.0
-offset_bottom = 32.0
-theme_override_colors/font_color = Color(0.88, 0.88, 0.88, 0.8)
-theme_override_font_sizes/font_size = 16
-text = "📢"
+offset_top = 6.0
+offset_right = 34.0
+offset_bottom = 30.0
+texture = ExtResource("19_ic_mega")
+expand_mode = 1
+stretch_mode = 5
 
 [node name="PrimeBtn" type="Button" parent="HUDLayer/HUD/TopRight/TopBar"]
 custom_minimum_size = Vector2(126, 36)
@@ -380,7 +413,9 @@ theme_override_font_sizes/font_size = 18
 theme_override_styles/normal = SubResource("StyleBoxFlat_dark")
 theme_override_styles/hover = SubResource("StyleBoxFlat_dark")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_dark")
-text = "PRIME"
+text = " PRIME"
+icon = ExtResource("26_ic_crown")
+expand_icon = true
 
 [node name="NewBadge" type="Panel" parent="HUDLayer/HUD/TopRight/TopBar/PrimeBtn"]
 layout_mode = 0
@@ -405,16 +440,15 @@ custom_minimum_size = Vector2(112, 36)
 layout_mode = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_dark")
 
-[node name="Icon" type="Label" parent="HUDLayer/HUD/TopRight/TopBar/GChip"]
+[node name="Icon" type="TextureRect" parent="HUDLayer/HUD/TopRight/TopBar/GChip"]
 layout_mode = 0
 offset_left = 6.0
-offset_top = 4.0
-offset_right = 34.0
-offset_bottom = 32.0
-theme_override_colors/font_color = Color(0.98, 0.78, 0.16, 1)
-theme_override_font_sizes/font_size = 20
-text = "G"
-horizontal_alignment = 1
+offset_top = 5.0
+offset_right = 32.0
+offset_bottom = 31.0
+texture = ExtResource("27_ic_g")
+expand_mode = 1
+stretch_mode = 5
 
 [node name="Value" type="Label" parent="HUDLayer/HUD/TopRight/TopBar/GChip"]
 layout_mode = 0
@@ -432,15 +466,15 @@ custom_minimum_size = Vector2(114, 36)
 layout_mode = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_dark")
 
-[node name="Icon" type="Label" parent="HUDLayer/HUD/TopRight/TopBar/UCChip"]
+[node name="Icon" type="TextureRect" parent="HUDLayer/HUD/TopRight/TopBar/UCChip"]
 layout_mode = 0
 offset_left = 6.0
 offset_top = 5.0
-offset_right = 36.0
+offset_right = 34.0
 offset_bottom = 31.0
-theme_override_colors/font_color = Color(0.95, 0.95, 0.95, 0.92)
-theme_override_font_sizes/font_size = 16
-text = "UC"
+texture = ExtResource("28_ic_uc")
+expand_mode = 1
+stretch_mode = 5
 
 [node name="Value" type="Label" parent="HUDLayer/HUD/TopRight/TopBar/UCChip"]
 layout_mode = 0
@@ -527,9 +561,23 @@ offset_left = 3.0
 offset_top = 3.0
 offset_right = -3.0
 offset_bottom = -3.0
-texture = ExtResource("9_ret")
+texture = ExtResource("29_b_ret")
 expand_mode = 1
 stretch_mode = 6
+
+[node name="Lbl" type="Label" parent="HUDLayer/HUD/RightPromos/ReturnedBtn"]
+layout_mode = 1
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -22.0
+offset_bottom = -2.0
+theme_override_colors/font_color = Color(1, 0.92, 0.45, 1)
+theme_override_font_sizes/font_size = 11
+text = "Вернувшийся"
+horizontal_alignment = 1
+vertical_alignment = 1
 
 [node name="ChickoBtn" type="Button" parent="HUDLayer/HUD/RightPromos"]
 layout_mode = 0
@@ -550,9 +598,23 @@ offset_left = 3.0
 offset_top = 3.0
 offset_right = -3.0
 offset_bottom = -3.0
-texture = ExtResource("10_chicko")
+texture = ExtResource("30_b_chk")
 expand_mode = 1
 stretch_mode = 6
+
+[node name="Lbl" type="Label" parent="HUDLayer/HUD/RightPromos/ChickoBtn"]
+layout_mode = 1
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -22.0
+offset_bottom = -2.0
+theme_override_colors/font_color = Color(1, 0.94, 0.65, 1)
+theme_override_font_sizes/font_size = 11
+text = "Chicko's Loot"
+horizontal_alignment = 1
+vertical_alignment = 1
 
 [node name="GiltBtn" type="Button" parent="HUDLayer/HUD/RightPromos"]
 layout_mode = 0
@@ -736,27 +798,25 @@ text = "Гарантированные очки в первом матче!"
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="GiftIcon" type="Label" parent="HUDLayer/HUD/BottomLeft"]
+[node name="GiftIcon" type="TextureRect" parent="HUDLayer/HUD/BottomLeft"]
 layout_mode = 0
-offset_left = 324.0
+offset_left = 328.0
 offset_top = 200.0
-offset_right = 372.0
-offset_bottom = 242.0
-theme_override_colors/font_color = Color(1, 1, 1, 0.9)
-theme_override_font_sizes/font_size = 28
-text = "🎁"
-horizontal_alignment = 1
+offset_right = 368.0
+offset_bottom = 240.0
+texture = ExtResource("20_ic_gift")
+expand_mode = 1
+stretch_mode = 5
 
-[node name="ShieldIcon" type="Label" parent="HUDLayer/HUD/BottomLeft"]
+[node name="ShieldIcon" type="TextureRect" parent="HUDLayer/HUD/BottomLeft"]
 layout_mode = 0
-offset_left = 324.0
+offset_left = 328.0
 offset_top = 250.0
-offset_right = 372.0
+offset_right = 368.0
 offset_bottom = 290.0
-theme_override_colors/font_color = Color(0.9, 0.96, 1, 0.9)
-theme_override_font_sizes/font_size = 26
-text = "🛡"
-horizontal_alignment = 1
+texture = ExtResource("21_ic_shield")
+expand_mode = 1
+stretch_mode = 5
 
 [node name="StatusLine" type="Label" parent="HUDLayer/HUD/BottomLeft"]
 layout_mode = 0
@@ -822,7 +882,10 @@ theme_override_font_sizes/font_size = 20
 theme_override_styles/normal = SubResource("StyleBoxFlat_dark")
 theme_override_styles/hover = SubResource("StyleBoxFlat_dark")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_dark")
-text = "✨"
+text = ""
+icon = ExtResource("22_ic_wand")
+icon_alignment = 1
+expand_icon = true
 
 [node name="EmojiBtn" type="Button" parent="HUDLayer/HUD/BottomRight/QuickIcons"]
 custom_minimum_size = Vector2(46, 44)
@@ -831,7 +894,10 @@ theme_override_font_sizes/font_size = 20
 theme_override_styles/normal = SubResource("StyleBoxFlat_dark")
 theme_override_styles/hover = SubResource("StyleBoxFlat_dark")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_dark")
-text = "☺"
+text = ""
+icon = ExtResource("23_ic_emoji")
+icon_alignment = 1
+expand_icon = true
 
 [node name="ExpandBtn" type="Button" parent="HUDLayer/HUD/BottomRight/QuickIcons"]
 custom_minimum_size = Vector2(46, 44)
@@ -840,7 +906,10 @@ theme_override_font_sizes/font_size = 20
 theme_override_styles/normal = SubResource("StyleBoxFlat_dark")
 theme_override_styles/hover = SubResource("StyleBoxFlat_dark")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_dark")
-text = "⛶"
+text = ""
+icon = ExtResource("24_ic_expand")
+icon_alignment = 1
+expand_icon = true
 
 [node name="NavBar" type="HBoxContainer" parent="HUDLayer/HUD/BottomRight"]
 layout_mode = 0
@@ -891,7 +960,10 @@ theme_override_font_sizes/font_size = 24
 theme_override_styles/normal = SubResource("StyleBoxFlat_orange")
 theme_override_styles/hover = SubResource("StyleBoxFlat_orange")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_orange")
-text = "✉"
+text = ""
+icon = ExtResource("25_ic_mail")
+icon_alignment = 1
+expand_icon = true
 
 [node name="ToastPanel" type="PanelContainer" parent="HUDLayer/HUD"]
 layout_mode = 1

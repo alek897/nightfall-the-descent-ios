@@ -1,6 +1,7 @@
 extends Control
 
 const SETTINGS_SCENE := "res://scenes/Settings.tscn"
+const SHOP_SCENE := "res://scenes/Shop.tscn"
 const MENU_BG_PATH := "res://assets/textures/menu_bg.jpg"
 
 var _fade_overlay: ColorRect
@@ -8,6 +9,7 @@ var _toast_panel: PanelContainer
 var _toast_label: Label
 var _toast_tween: Tween
 var _play_button: Button
+var _shop_button: Button
 var _settings_button: Button
 var _exit_button: Button
 
@@ -89,7 +91,7 @@ func _build_top_right_hud() -> void:
 	money_pill.add_child(money_row)
 
 	var money_lbl := Label.new()
-	money_lbl.text = "₽ 2,450,800"
+	money_lbl.text = SettingsManager.format_rubles(SettingsManager.player_money)
 	money_lbl.add_theme_font_size_override("font_size", 14)
 	money_lbl.add_theme_color_override("font_color", Color(0.97, 0.98, 1.0, 0.96))
 	money_row.add_child(money_lbl)
@@ -208,7 +210,7 @@ func _build_left_menu() -> void:
 	sp.custom_minimum_size = Vector2(0, 26)
 	panel.add_child(sp)
 
-	# Menu buttons container: ONLY ИГРАТЬ, НАСТРОЙКИ, ВЫХОД
+	# Menu buttons container: ИГРАТЬ, МАГАЗИН, НАСТРОЙКИ, ВЫХОД
 	var btn_col := VBoxContainer.new()
 	btn_col.name = "ButtonsList"
 	btn_col.add_theme_constant_override("separation", 12)
@@ -217,6 +219,10 @@ func _build_left_menu() -> void:
 	_play_button = _make_primary_play_button("ИГРАТЬ")
 	_play_button.pressed.connect(_on_play_pressed)
 	btn_col.add_child(_play_button)
+
+	_shop_button = _make_secondary_button("МАГАЗИН", VectorIcon.IconType.COIN, Color(0.88, 0.44, 1.0, 1.0))
+	_shop_button.pressed.connect(_on_shop_pressed)
+	btn_col.add_child(_shop_button)
 
 	_settings_button = _make_secondary_button("НАСТРОЙКИ", VectorIcon.IconType.GEAR, Color(0.45, 0.82, 0.98, 1.0))
 	_settings_button.pressed.connect(_on_settings_pressed)
@@ -455,6 +461,14 @@ func _on_play_pressed() -> void:
 	tw.tween_property(_fade_overlay, "modulate:a", 1.0, 0.18)
 	tw.tween_callback(func():
 		get_tree().change_scene_to_file("res://scenes/Game.tscn")
+	)
+
+func _on_shop_pressed() -> void:
+	AudioManager.play_ui_apply(-1.5, 1.08)
+	var tw := create_tween()
+	tw.tween_property(_fade_overlay, "modulate:a", 1.0, 0.16)
+	tw.tween_callback(func():
+		get_tree().change_scene_to_file(SHOP_SCENE)
 	)
 
 func _on_settings_pressed() -> void:

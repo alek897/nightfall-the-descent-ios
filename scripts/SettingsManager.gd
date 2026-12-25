@@ -14,6 +14,11 @@ const DEFAULT_LOOK_SENSITIVITY := 60.0  # 10..100%
 const DEFAULT_CONTROL_SCHEME := 0       # 0=Сенсор, 1=Геймпад
 const DEFAULT_AUTO_AIM := true
 
+# Default Shop & Wardrobe state
+const DEFAULT_PLAYER_MONEY := 2450800
+const DEFAULT_OWNS_HOODY := false
+const DEFAULT_EQUIPPED_HOODY := false
+
 # Active settings
 var video_quality: int = DEFAULT_VIDEO_QUALITY
 var fps_index: int = DEFAULT_FPS_INDEX
@@ -24,6 +29,10 @@ var motion_blur: bool = DEFAULT_MOTION_BLUR
 var look_sensitivity: float = DEFAULT_LOOK_SENSITIVITY
 var control_scheme: int = DEFAULT_CONTROL_SCHEME
 var auto_aim: bool = DEFAULT_AUTO_AIM
+
+var player_money: int = DEFAULT_PLAYER_MONEY
+var owns_hoody: bool = DEFAULT_OWNS_HOODY
+var equipped_hoody: bool = DEFAULT_EQUIPPED_HOODY
 
 # Persistent subtle parallax offset shared seamlessly between scenes
 var parallax_offset: Vector2 = Vector2.ZERO
@@ -68,6 +77,10 @@ func save_settings() -> void:
 	cfg.set_value("controls", "control_scheme", control_scheme)
 	cfg.set_value("controls", "auto_aim", auto_aim)
 
+	cfg.set_value("shop", "player_money", player_money)
+	cfg.set_value("shop", "owns_hoody", owns_hoody)
+	cfg.set_value("shop", "equipped_hoody", equipped_hoody)
+
 	cfg.save(SETTINGS_PATH)
 
 func load_settings() -> void:
@@ -83,3 +96,20 @@ func load_settings() -> void:
 	look_sensitivity = float(cfg.get_value("controls", "look_sensitivity", DEFAULT_LOOK_SENSITIVITY))
 	control_scheme = int(cfg.get_value("controls", "control_scheme", DEFAULT_CONTROL_SCHEME))
 	auto_aim = bool(cfg.get_value("controls", "auto_aim", DEFAULT_AUTO_AIM))
+
+	player_money = int(cfg.get_value("shop", "player_money", DEFAULT_PLAYER_MONEY))
+	owns_hoody = bool(cfg.get_value("shop", "owns_hoody", DEFAULT_OWNS_HOODY))
+	equipped_hoody = bool(cfg.get_value("shop", "equipped_hoody", DEFAULT_EQUIPPED_HOODY))
+	if not owns_hoody:
+		equipped_hoody = false
+
+func format_rubles(amount: int) -> String:
+	var s := str(absi(amount))
+	var out := ""
+	var count := 0
+	for i in range(s.length() - 1, -1, -1):
+		if count > 0 and count % 3 == 0:
+			out = "," + out
+		out = s[i] + out
+		count += 1
+	return ("₽ -" + out) if amount < 0 else ("₽ " + out)

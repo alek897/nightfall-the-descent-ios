@@ -3,6 +3,7 @@ extends CharacterBody3D
 
 const MODEL_PATH: String = "res://characters/player.glb"
 const AK74_MODEL_PATH: String = "res://assets/models/ak74.glb"
+const HOODY_MODEL_PATH: String = "res://assets/models/hoody.glb"
 const CombatVFX = preload("res://scripts/CombatVFX.gd")
 
 enum GaitMode {
@@ -101,6 +102,11 @@ var _ak74_kick: float = 0.0
 var _muzzle_light: OmniLight3D = null
 var _muzzle_timer: float = 0.0
 
+# Одежда из магазина (худи)
+var _hoody_pivot: Node3D = null
+var _torso_idx: int = -1
+var _torso_rest_y: float = 0.0
+
 func _ready() -> void:
 	collision_layer = 2
 	collision_mask = 1 | 4
@@ -110,9 +116,12 @@ func _ready() -> void:
 	floor_constant_speed = true
 
 	global_position = spawn_position
+	if SettingsManager != null:
+		money = SettingsManager.player_money
 	_load_player_model()
 	_setup_animations()
 	_update_weapon_visibility()
+	update_clothing_visibility()
 
 	if camera_rig != null:
 		camera_rig.setup(self)
@@ -134,6 +143,52 @@ func _load_player_model() -> void:
 
 	_anim_player = _find_animation_player(inst)
 	_attach_ak74_to_hand(inst)
+	_attach_hoody(inst)
+
+
+func _attach_hoody(char_root: Node3D) -> void:
+	if _skel == null:
+		_skel = _find_skeleton(char_root)
+	if _skel != null:
+		_torso_idx = _skel.find_bone("Spine01")
+		if _torso_idx == -1:
+			_torso_idx = _skel.find_bone("Spine02")
+		if _torso_idx == -1:
+			_torso_idx = _skel.find_bone("Hip")
+		if _torso_idx != -1:
+			_torso_rest_y = _skel.to_global(_skel.get_bone_global_pose(_torso_idx).origin).y - global_position.y
+
+	var hoody_packed: PackedScene = load(HOODY_MODEL_PATH) as PackedScene
+	if hoody_packed == null:
+		return
+	_hoody_pivot = Node3D.new()
+	_hoody_pivot.name = "HoodyPivot"
+	model_pivot.add_child(_hoody_pivot)
+
+	var hoody_inst: Node3D = hoody_packed.instantiate() as Node3D
+	hoody_inst.name = "HoodyMesh"
+	# hoody.glb экспортирована в Z-up (Y=0.846..1.670 после поворота -90 по X)
+	hoody_inst.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	hoody_inst.scale = Vector3.ONE * 1.04
+	hoody_inst.position = Vector3(0.0, 0.01, -0.015)
+	_hoody_pivot.add_child(hoody_inst)
+	update_clothing_visibility()
+
+func update_clothing_visibility() -> void:
+	if _hoody_pivot == null:
+		return
+	var show_hoody := false
+	if SettingsManager != null:
+		show_hoody = SettingsManager.owns_hoody and SettingsManager.equipped_hoody
+	_hoody_pivot.visible = show_hoody
+
+func _update_hoody_pose() -> void:
+	if _hoody_pivot == null or not _hoody_pivot.visible:
+		return
+	if _skel != null and _torso_idx != -1:
+		var cur_y: float = _skel.to_global(_skel.get_bone_global_pose(_torso_idx).origin).y - global_position.y
+		var dy: float = clampf(cur_y - _torso_rest_y, -0.55, 0.25)
+		_hoody_pivot.position.y = dy
 
 func _attach_ak74_to_hand(char_root: Node3D) -> void:
 	_skel = _find_skeleton(char_root)
@@ -188,6 +243,7 @@ func _attach_ak74_to_hand(char_root: Node3D) -> void:
 
 func _process(_delta: float) -> void:
 	_update_ak74_two_hand_pose()
+	_update_hoody_pose()
 
 func _update_ak74_two_hand_pose() -> void:
 	if _skel == null:

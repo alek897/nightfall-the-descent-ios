@@ -206,12 +206,10 @@ func _load_model() -> void:
 	inst.name = "OmonMesh"
 	_model_pivot.add_child(inst)
 
-	var aabb: AABB = _compute_transformed_aabb(inst, Transform3D.IDENTITY)
-	var sc: float = 1.0
-	if aabb.size.y > 0.05:
-		sc = 1.86 / aabb.size.y
+	# Точный рост Omon 3.glb: высота в мировых единицах при scale=1.0 равна 0.980 м -> 1.86 / 0.980 = 1.898
+	var sc: float = 1.898
 	inst.scale = Vector3.ONE * sc
-	inst.position = Vector3(0.0, -aabb.position.y * sc, 0.0)
+	inst.position = Vector3.ZERO
 
 	_anim_player = _find_animation_player(inst)
 	_skel = _find_skeleton(inst)
@@ -276,17 +274,17 @@ func _strip_root_motion(anim: Animation, rest_pos: Vector3, keep_y: bool = false
 func _attach_ak74() -> void:
 	if _skel == null:
 		return
-	_r_upper_idx = _skel.find_bone("mixamorigRightArm")
-	_r_fore_idx = _skel.find_bone("mixamorigRightForeArm")
-	_r_hand_idx = _skel.find_bone("mixamorigRightHand")
-	_l_upper_idx = _skel.find_bone("mixamorigLeftArm")
-	_l_fore_idx = _skel.find_bone("mixamorigLeftForeArm")
-	_l_hand_idx = _skel.find_bone("mixamorigLeftHand")
+	_r_upper_idx = _find_bone_fuzzy(["mixamorigRightArm", "RightArm", "R_Upperarm", "UpperArm_R"])
+	_r_fore_idx = _find_bone_fuzzy(["mixamorigRightForeArm", "RightForeArm", "R_Forearm", "ForeArm_R"])
+	_r_hand_idx = _find_bone_fuzzy(["mixamorigRightHand", "RightHand", "R_Hand", "Hand_R"])
+	_l_upper_idx = _find_bone_fuzzy(["mixamorigLeftArm", "LeftArm", "L_Upperarm", "UpperArm_L"])
+	_l_fore_idx = _find_bone_fuzzy(["mixamorigLeftForeArm", "LeftForeArm", "L_Forearm", "ForeArm_L"])
+	_l_hand_idx = _find_bone_fuzzy(["mixamorigLeftHand", "LeftHand", "L_Hand", "Hand_L"])
 
 	_ak74_pivot = Node3D.new()
 	_ak74_pivot.name = "OmonAK74Pivot"
 	_ak74_pivot.top_level = true
-	_ak74_pivot.scale = Vector3.ONE * 0.94
+	_ak74_pivot.scale = Vector3.ONE * 1.02
 	_ak74_pivot.visible = false
 	add_child(_ak74_pivot)
 
@@ -319,12 +317,11 @@ func _update_weapon_ik() -> void:
 	_ak74_pivot.visible = visible and _weapon_visible and state != State.DEFEATED and state != State.IN_VEHICLE
 	if not _ak74_pivot.visible:
 		return
-	if _r_upper_idx == -1 or _r_fore_idx == -1 or _r_hand_idx == -1:
-		return
-
-	var p_r_shoulder: Vector3 = _skel.to_global(_skel.get_bone_global_pose(_r_upper_idx).origin)
 	var fwd: Vector3 = _model_pivot.global_basis.z.normalized()
 	var char_right: Vector3 = fwd.cross(Vector3.UP).normalized()
+	var p_r_shoulder: Vector3 = global_position + Vector3.UP * 1.44 + char_right * 0.19
+	if _r_upper_idx != -1:
+		p_r_shoulder = _skel.to_global(_skel.get_bone_global_pose(_r_upper_idx).origin)
 	var z_axis: Vector3 = fwd
 	var y_axis: Vector3 = Vector3.UP
 	var x_axis: Vector3 = y_axis.cross(z_axis).normalized()
@@ -332,7 +329,7 @@ func _update_weapon_ik() -> void:
 	if _ak74_kick > 0.0005:
 		basis = basis * Basis(Vector3.RIGHT, -_ak74_kick * 0.95)
 
-	var sc: float = 0.94
+	var sc: float = 1.02
 	var butt_world: Vector3 = (
 		p_r_shoulder
 		+ Vector3.UP * (-0.064 + _ak74_kick * 0.08)
@@ -347,7 +344,8 @@ func _update_weapon_ik() -> void:
 	# Правая рука — на пистолетной рукояти, левая — на деревянном цевье (1-в-1 как в GTA 6)
 	var right_grip: Vector3 = gun_xform * Vector3(0.0, -0.060, -0.175)
 	var left_handguard: Vector3 = gun_xform * Vector3(0.0, -0.018, 0.145)
-	_solve_two_bone_ik(_r_upper_idx, _r_fore_idx, _r_hand_idx, right_grip, p_r_shoulder + Vector3.DOWN * 0.45 + char_right * 0.50 - fwd * 0.25)
+	if _r_upper_idx != -1 and _r_fore_idx != -1 and _r_hand_idx != -1:
+		_solve_two_bone_ik(_r_upper_idx, _r_fore_idx, _r_hand_idx, right_grip, p_r_shoulder + Vector3.DOWN * 0.45 + char_right * 0.50 - fwd * 0.25)
 	if _l_upper_idx != -1 and _l_fore_idx != -1 and _l_hand_idx != -1:
 		var p_l_shoulder: Vector3 = _skel.to_global(_skel.get_bone_global_pose(_l_upper_idx).origin)
 		_solve_two_bone_ik(_l_upper_idx, _l_fore_idx, _l_hand_idx, left_handguard, p_l_shoulder + Vector3.DOWN * 0.50 - char_right * 0.30 - fwd * 0.18)
@@ -609,6 +607,24 @@ func _pick(avail: PackedStringArray, candidates: Array[String]) -> String:
 			if c.to_lower() in a.to_lower():
 				return a
 	return ""
+
+func _find_bone_fuzzy(candidates: Array[String]) -> int:
+	if _skel == null:
+		return -1
+	var count: int = _skel.get_bone_count()
+	for c in candidates:
+		var cl: String = c.to_lower().replace(":", "").replace("_", "")
+		for i in count:
+			var bn: String = _skel.get_bone_name(i).to_lower().replace(":", "").replace("_", "")
+			if bn == cl:
+				return i
+	for c in candidates:
+		var cl: String = c.to_lower().replace(":", "").replace("_", "")
+		for i in count:
+			var bn: String = _skel.get_bone_name(i).to_lower().replace(":", "").replace("_", "")
+			if cl in bn:
+				return i
+	return -1
 
 func _find_skeleton(node: Node) -> Skeleton3D:
 	if node is Skeleton3D:

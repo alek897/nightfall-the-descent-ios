@@ -32,15 +32,21 @@ var _base_weapon_rot: Vector3 = Vector3.ZERO
 func _ready() -> void:
 	_base_cam_pos = camera.position
 
-	_ensure_model_visible(lobby_root, 14.0, true)
+	# lobby.glb is oriented with the sunset sky wall at +Z and ruined skyscrapers at -Z.
+	# Rotating 180 deg around Y puts the cracked asphalt under the character, skyscrapers
+	# framing left/right, and the sunset sky wall behind everything — matching Sketchfab 1-to-1!
+	_make_double_sided(lobby_root)
+	lobby_root.position = Vector3(0.0, -0.04, -3.2)
+	lobby_root.rotation_degrees = Vector3(0.0, 180.0, 0.0)
+	lobby_root.scale = Vector3(1.18, 1.18, 1.18)
 	_ensure_model_visible(character_root.get_node_or_null("CharacterModel"), 1.82, false)
 	_ensure_weapon_normalized(weapon_holder.get_node_or_null("M4Glacier"), 0.90)
 
 	# 1-to-1 rifle pose matching reference screenshot:
 	# Buttstock tucked near right shoulder (viewer upper-left),
 	# barrel tilted ~22 deg downward to viewer's right (+X, slight +Z).
-	weapon_anchor.position = Vector3(0.02, 1.245, 0.22)
-	weapon_anchor.rotation_degrees = Vector3(22.0, 78.0, -4.0)
+	weapon_anchor.position = Vector3(0.02, 1.195, 0.21)
+	weapon_anchor.rotation_degrees = Vector3(26.0, 82.0, -4.0)
 	_base_weapon_pos = weapon_anchor.position
 	_base_weapon_rot = weapon_anchor.rotation_degrees
 
@@ -50,6 +56,17 @@ func _ready() -> void:
 		_cache_finger_bones()
 		_apply_rifle_pose(0.0, 0.0)
 		_apply_finger_grip()
+
+func _make_double_sided(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				var mat := mi.get_active_material(s)
+				if mat is BaseMaterial3D:
+					(mat as BaseMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
+	for child in node.get_children():
+		_make_double_sided(child)
 
 func _collect_meshes(node: Node, out: Array[MeshInstance3D]) -> void:
 	if node is MeshInstance3D:
@@ -287,14 +304,14 @@ func _apply_rifle_pose(breath: float, sway: float) -> void:
 	# Exact centered M4A1 Glacier local grip coordinates:
 	# Pistol grip right behind magazine:  (0.0, -0.068, -0.135)
 	# Handguard / foregrip ahead of mag:  (0.0, -0.022,  0.135)
-	var grip_world: Vector3 = weapon_anchor.to_global(Vector3(0.0, -0.018, -0.145))
-	var foregrip_world: Vector3 = weapon_anchor.to_global(Vector3(0.0, 0.022, 0.175))
+	var grip_world: Vector3 = weapon_anchor.to_global(Vector3(0.0, -0.02, -0.175))
+	var foregrip_world: Vector3 = weapon_anchor.to_global(Vector3(0.0, 0.01, 0.16))
 	var grip_char: Vector3 = character_root.to_local(grip_world)
 	var foregrip_char: Vector3 = character_root.to_local(foregrip_world)
 
-	# Elbow pole vectors: outward (-X right / +X left), slightly down and slightly forward
-	var r_pole := Vector3(-0.85, -0.45, 0.25)
-	var l_pole := Vector3(0.75, -0.55, 0.35)
+	# Natural tactical PUBG elbow poles: elbows drop DOWN close to the ribs (no chicken-wing!)
+	var r_pole := Vector3(-0.35, -0.95, -0.15)
+	var l_pole := Vector3(0.35, -0.95, -0.10)
 
 	_solve_two_bone_ik(_bone_r_arm, _bone_r_forearm, _bone_r_hand, grip_char, r_pole)
 	_solve_two_bone_ik(_bone_l_arm, _bone_l_forearm, _bone_l_hand, foregrip_char, l_pole)

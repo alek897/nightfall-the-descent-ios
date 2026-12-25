@@ -7,21 +7,17 @@ extends Node3D
 @onready var camera: Camera3D = $Camera3D
 
 var _skeleton: Skeleton3D = null
-var _bone_spine1: int = -1
 var _bone_spine2: int = -1
 var _bone_head: int = -1
 var _bone_r_arm: int = -1
 var _bone_r_forearm: int = -1
+var _bone_r_hand: int = -1
 var _bone_l_arm: int = -1
 var _bone_l_forearm: int = -1
+var _bone_l_hand: int = -1
 
-var _rest_spine1: Quaternion = Quaternion.IDENTITY
 var _rest_spine2: Quaternion = Quaternion.IDENTITY
 var _rest_head: Quaternion = Quaternion.IDENTITY
-var _rest_r_arm: Quaternion = Quaternion.IDENTITY
-var _rest_r_forearm: Quaternion = Quaternion.IDENTITY
-var _rest_l_arm: Quaternion = Quaternion.IDENTITY
-var _rest_l_forearm: Quaternion = Quaternion.IDENTITY
 
 var _time: float = 0.0
 var _target_yaw: float = 0.0
@@ -35,21 +31,22 @@ var _base_weapon_rot: Vector3 = Vector3.ZERO
 func _ready() -> void:
 	_base_cam_pos = camera.position
 
-	# Ensure 3D models are always properly scaled, grounded, and double-sided for iOS Metal
 	_ensure_model_visible(lobby_root, 14.0, true)
 	_ensure_model_visible(character_root.get_node_or_null("CharacterModel"), 1.82, false)
-	_ensure_weapon_normalized(weapon_holder.get_node_or_null("M4Glacier"), 0.92)
+	_ensure_weapon_normalized(weapon_holder.get_node_or_null("M4Glacier"), 0.90)
 
-	# Pose weapon diagonally across chest matching the reference screenshot:
-	# Buttstock upper viewer-left, muzzle pointing lower viewer-right.
-	weapon_anchor.position = Vector3(0.02, 1.24, 0.22)
-	weapon_anchor.rotation_degrees = Vector3(-8.0, 108.0, -18.0)
+	# 1-to-1 pose matching reference photo IMG_1495.png:
+	# Buttstock near character's right shoulder (viewer upper-left),
+	# barrel tilted ~22 deg downward to viewer's right (+X, +Z slight).
+	weapon_anchor.position = Vector3(0.01, 1.24, 0.22)
+	weapon_anchor.rotation_degrees = Vector3(22.0, 78.0, -4.0)
 	_base_weapon_pos = weapon_anchor.position
 	_base_weapon_rot = weapon_anchor.rotation_degrees
 
 	_skeleton = _find_skeleton(character_root)
 	if _skeleton != null:
 		_cache_bones()
+		_apply_rifle_pose(0.0, 0.0)
 
 func _collect_meshes(node: Node, out: Array[MeshInstance3D]) -> void:
 	if node is MeshInstance3D:
@@ -68,7 +65,6 @@ func _compute_local_aabb(root_node: Node3D) -> AABB:
 	for mi in meshes:
 		if mi.mesh == null:
 			continue
-		# Ensure backface culling doesn't hide single-sided Sketchfab planes on mobile
 		for s in range(mi.mesh.get_surface_count()):
 			var mat := mi.get_active_material(s)
 			if mat is BaseMaterial3D:
@@ -104,14 +100,11 @@ func _ensure_model_visible(node: Node, target_height: float, is_lobby: bool) -> 
 	var current_dim := maxf(box.size.x, box.size.z) if is_lobby else box.size.y
 	if current_dim > 0.0001:
 		var scale_factor := target_height / current_dim
-		# Only rescale if significantly off from expected metric scale
 		if scale_factor < 0.5 or scale_factor > 2.0:
 			n3.scale *= scale_factor
 			box = _compute_local_aabb(n3)
-	# Ground feet at Y=0
 	n3.position.y -= box.position.y
 	if is_lobby:
-		# Place lobby behind character so camera never clips inside it
 		n3.position.x -= box.get_center().x
 		n3.position.z -= (box.position.z + box.size.z * 0.5) + 2.2
 
@@ -128,7 +121,6 @@ func _ensure_weapon_normalized(node: Node, target_length: float) -> void:
 		if s < 0.5 or s > 2.0:
 			n3.scale *= s
 			box = _compute_local_aabb(n3)
-	# Center weapon around its bounding-box midpoint so rotation is clean
 	n3.position -= box.get_center()
 
 func _find_skeleton(node: Node) -> Skeleton3D:
@@ -140,7 +132,7 @@ func _find_skeleton(node: Node) -> Skeleton3D:
 			return found
 	return null
 
-func _find_bone_by_substr(substr: String) -> int:
+func _find_bone(substr: String) -> int:
 	if _skeleton == null:
 		return -1
 	var target := substr.to_lower()
@@ -151,30 +143,80 @@ func _find_bone_by_substr(substr: String) -> int:
 	return -1
 
 func _cache_bones() -> void:
-	_bone_spine1 = _find_bone_by_substr("spine1")
-	_bone_spine2 = _find_bone_by_substr("spine2")
-	_bone_head = _find_bone_by_substr("head_06")
+	_bone_spine2 = _find_bone("spine2")
+	_bone_head = _find_bone("head_06")
 	if _bone_head == -1:
-		_bone_head = _find_bone_by_substr("head")
-	_bone_r_arm = _find_bone_by_substr("rightarm")
-	_bone_r_forearm = _find_bone_by_substr("rightforearm")
-	_bone_l_arm = _find_bone_by_substr("leftarm")
-	_bone_l_forearm = _find_bone_by_substr("leftforearm")
+		_bone_head = _find_bone("head")
+	_bone_r_arm = _find_bone("rightarm")
+	_bone_r_forearm = _find_bone("rightforearm")
+	_bone_r_hand = _find_bone("righthand_035")
+	if _bone_r_hand == -1:
+		_bone_r_hand = _find_bone("righthand")
+	_bone_l_arm = _find_bone("leftarm")
+	_bone_l_forearm = _find_bone("leftforearm")
+	_bone_l_hand = _find_bone("lefthand_011")
+	if _bone_l_hand == -1:
+		_bone_l_hand = _find_bone("lefthand")
 
-	if _bone_spine1 >= 0:
-		_rest_spine1 = _skeleton.get_bone_rest(_bone_spine1).basis.get_rotation_quaternion()
 	if _bone_spine2 >= 0:
 		_rest_spine2 = _skeleton.get_bone_rest(_bone_spine2).basis.get_rotation_quaternion()
 	if _bone_head >= 0:
 		_rest_head = _skeleton.get_bone_rest(_bone_head).basis.get_rotation_quaternion()
-	if _bone_r_arm >= 0:
-		_rest_r_arm = _skeleton.get_bone_rest(_bone_r_arm).basis.get_rotation_quaternion()
-	if _bone_r_forearm >= 0:
-		_rest_r_forearm = _skeleton.get_bone_rest(_bone_r_forearm).basis.get_rotation_quaternion()
-	if _bone_l_arm >= 0:
-		_rest_l_arm = _skeleton.get_bone_rest(_bone_l_arm).basis.get_rotation_quaternion()
-	if _bone_l_forearm >= 0:
-		_rest_l_forearm = _skeleton.get_bone_rest(_bone_l_forearm).basis.get_rotation_quaternion()
+
+# World-space 2-bone analytical limb solver so arms ALWAYS bend naturally in FRONT of the chest.
+func _aim_bone_in_skel_space(bone_idx: int, child_idx: int, target_pos_skel: Vector3) -> void:
+	if bone_idx < 0 or child_idx < 0:
+		return
+	var bone_g: Transform3D = _skeleton.get_bone_global_pose(bone_idx)
+	var child_g: Transform3D = _skeleton.get_bone_global_pose(child_idx)
+	var cur_dir: Vector3 = (child_g.origin - bone_g.origin).normalized()
+	var want_dir: Vector3 = (target_pos_skel - bone_g.origin).normalized()
+	if cur_dir.length_squared() < 0.0001 or want_dir.length_squared() < 0.0001:
+		return
+	var delta_q: Quaternion = Quaternion(cur_dir, want_dir).normalized()
+	var new_basis: Basis = Basis(delta_q) * bone_g.basis
+	var parent_idx: int = _skeleton.get_bone_parent(bone_idx)
+	var parent_basis: Basis = _skeleton.get_bone_global_pose(parent_idx).basis if parent_idx >= 0 else Basis.IDENTITY
+	var local_q: Quaternion = (parent_basis.inverse() * new_basis).orthonormalized().get_rotation_quaternion()
+	_skeleton.set_bone_pose_rotation(bone_idx, local_q)
+
+func _solve_arm_ik(arm_idx: int, fore_idx: int, hand_idx: int, elbow_hint_char: Vector3, hand_target_char: Vector3) -> void:
+	if arm_idx < 0 or fore_idx < 0 or hand_idx < 0:
+		return
+	var skel_inv: Transform3D = _skeleton.global_transform.affine_inverse() * character_root.global_transform
+	var elbow_skel: Vector3 = skel_inv * elbow_hint_char
+	var hand_skel: Vector3 = skel_inv * hand_target_char
+
+	# Reset to rest first so each frame solves cleanly without drift
+	_skeleton.set_bone_pose_rotation(arm_idx, _skeleton.get_bone_rest(arm_idx).basis.get_rotation_quaternion())
+	_skeleton.set_bone_pose_rotation(fore_idx, _skeleton.get_bone_rest(fore_idx).basis.get_rotation_quaternion())
+
+	_aim_bone_in_skel_space(arm_idx, fore_idx, elbow_skel)
+	_aim_bone_in_skel_space(fore_idx, hand_idx, hand_skel)
+
+func _apply_rifle_pose(breath: float, sway: float) -> void:
+	if _skeleton == null:
+		return
+
+	if _bone_spine2 >= 0:
+		var q2 := _rest_spine2 * Quaternion.from_euler(Vector3(deg_to_rad(breath * 1.1), deg_to_rad(-sway * 0.5), 0.0))
+		_skeleton.set_bone_pose_rotation(_bone_spine2, q2)
+	if _bone_head >= 0:
+		var qh := _rest_head * Quaternion.from_euler(Vector3(deg_to_rad(-breath * 0.8), deg_to_rad(sway * 2.2), 0.0))
+		_skeleton.set_bone_pose_rotation(_bone_head, qh)
+
+	# Compute grip points directly from the positioned M4 Glacier in CharacterRoot local space
+	var grip_world: Vector3 = weapon_anchor.to_global(Vector3(0.0, -0.05, -0.14))
+	var foregrip_world: Vector3 = weapon_anchor.to_global(Vector3(0.0, -0.03, 0.16))
+	var grip_char: Vector3 = character_root.to_local(grip_world)
+	var foregrip_char: Vector3 = character_root.to_local(foregrip_world)
+
+	# Natural elbows in FRONT (+Z) and slightly outward (character right=-X, left=+X)
+	var r_elbow_char := Vector3(-0.26, 1.18 + breath * 0.008, 0.16)
+	var l_elbow_char := Vector3(0.24, 1.15 + breath * 0.008, 0.22)
+
+	_solve_arm_ik(_bone_r_arm, _bone_r_forearm, _bone_r_hand, r_elbow_char, grip_char)
+	_solve_arm_ik(_bone_l_arm, _bone_l_forearm, _bone_l_hand, l_elbow_char, foregrip_char)
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
@@ -216,28 +258,7 @@ func _process(delta: float) -> void:
 
 	var breath := sin(_time * 1.9)
 	var sway := sin(_time * 0.85)
-	weapon_anchor.position = _base_weapon_pos + Vector3(sway * 0.006, breath * 0.011, 0.0)
-	weapon_anchor.rotation_degrees = _base_weapon_rot + Vector3(breath * 0.8, sway * 1.0, 0.0)
+	weapon_anchor.position = _base_weapon_pos + Vector3(sway * 0.005, breath * 0.01, 0.0)
+	weapon_anchor.rotation_degrees = _base_weapon_rot + Vector3(breath * 0.7, sway * 0.9, 0.0)
 
-	if _skeleton != null:
-		if _bone_spine1 >= 0:
-			var q := _rest_spine1 * Quaternion.from_euler(Vector3(deg_to_rad(breath * 1.2), deg_to_rad(sway * 0.8), 0.0))
-			_skeleton.set_bone_pose_rotation(_bone_spine1, q)
-		if _bone_spine2 >= 0:
-			var q2 := _rest_spine2 * Quaternion.from_euler(Vector3(deg_to_rad(breath * 1.5), deg_to_rad(-sway * 0.6), 0.0))
-			_skeleton.set_bone_pose_rotation(_bone_spine2, q2)
-		if _bone_head >= 0:
-			var qh := _rest_head * Quaternion.from_euler(Vector3(deg_to_rad(-breath * 1.0), deg_to_rad(sway * 2.5), 0.0))
-			_skeleton.set_bone_pose_rotation(_bone_head, qh)
-		if _bone_r_arm >= 0:
-			var qr := _rest_r_arm * Quaternion.from_euler(Vector3(deg_to_rad(42.0 + breath * 1.2), deg_to_rad(14.0), deg_to_rad(52.0)))
-			_skeleton.set_bone_pose_rotation(_bone_r_arm, qr)
-		if _bone_r_forearm >= 0:
-			var qrf := _rest_r_forearm * Quaternion.from_euler(Vector3(deg_to_rad(28.0), deg_to_rad(0.0), deg_to_rad(58.0)))
-			_skeleton.set_bone_pose_rotation(_bone_r_forearm, qrf)
-		if _bone_l_arm >= 0:
-			var ql := _rest_l_arm * Quaternion.from_euler(Vector3(deg_to_rad(46.0 + breath * 1.2), deg_to_rad(-24.0), deg_to_rad(-48.0)))
-			_skeleton.set_bone_pose_rotation(_bone_l_arm, ql)
-		if _bone_l_forearm >= 0:
-			var qlf := _rest_l_forearm * Quaternion.from_euler(Vector3(deg_to_rad(18.0), deg_to_rad(-22.0), deg_to_rad(-48.0)))
-			_skeleton.set_bone_pose_rotation(_bone_l_forearm, qlf)
+	_apply_rifle_pose(breath, sway)

@@ -19,7 +19,9 @@
 sky_top_color = Color(0.24, 0.34, 0.46, 1)
 sky_horizon_color = Color(0.68, 0.65, 0.56, 1)
 ground_bottom_color = Color(0.18, 0.17, 0.14, 1)
-ground_horizon_color = Color(0.55, 0.52, 0.44, 1)
+ground_horizon_color = Color(0.45, 0.44, 0.38, 1)
+sun_angle_max = 0.0
+sun_curve = 0.01
 
 [sub_resource type="Sky" id="Sky_1"]
 sky_material = SubResource("ProceduralSkyMaterial_1")
@@ -31,8 +33,7 @@ ambient_light_source = 2
 ambient_light_color = Color(0.76, 0.8, 0.88, 1)
 ambient_light_energy = 0.72
 tonemap_mode = 2
-glow_enabled = true
-glow_intensity = 0.35
+glow_enabled = false
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_dark"]
 bg_color = Color(0.06, 0.08, 0.11, 0.68)
@@ -123,13 +124,15 @@ environment = SubResource("Environment_1")
 [node name="KeyLight" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.819152, -0.32899, 0.470618, 0, 0.819152, 0.573576, -0.573576, -0.469846, 0.67101, 2.8, 5.2, 4.2)
 light_color = Color(1, 0.94, 0.84, 1)
-light_energy = 1.45
+light_energy = 1.25
 shadow_enabled = true
+sky_mode = 1
 
 [node name="RimLight" type="DirectionalLight3D" parent="."]
 transform = Transform3D(-0.866025, 0.17101, -0.469846, 0, 0.939693, 0.34202, 0.5, 0.296198, -0.813798, -2.5, 3.0, -3.0)
 light_color = Color(0.68, 0.83, 1, 1)
-light_energy = 0.75
+light_energy = 0.65
+sky_mode = 1
 
 [node name="FillLight" type="OmniLight3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.4, 1.8, 2.4)
@@ -155,7 +158,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.02, 1.24, 0.2)
 [node name="M4Glacier" parent="CharacterRoot/WeaponAnchor/WeaponPivot" instance=ExtResource("5_m4")]
 
 [node name="Camera3D" type="Camera3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 0.996195, 0.0871557, 0, -0.0871557, 0.996195, -0.02, 1.12, 3.05)
+transform = Transform3D(1, 0, 0, 0, 0.996195, 0.0871557, 0, -0.0871557, 0.996195, -0.05, 1.18, 3.35)
 current = true
 fov = 44.0
 

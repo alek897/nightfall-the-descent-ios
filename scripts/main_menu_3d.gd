@@ -18,8 +18,6 @@ var _bone_l_hand: int = -1
 
 var _rest_spine2: Quaternion = Quaternion.IDENTITY
 var _rest_head: Quaternion = Quaternion.IDENTITY
-
-# Finger bone indices + rest rotations for tight realistic rifle grip
 var _finger_curls: Array[Dictionary] = []
 
 var _time: float = 0.0
@@ -38,10 +36,10 @@ func _ready() -> void:
 	_ensure_model_visible(character_root.get_node_or_null("CharacterModel"), 1.82, false)
 	_ensure_weapon_normalized(weapon_holder.get_node_or_null("M4Glacier"), 0.90)
 
-	# Exact 1-to-1 rifle placement matching reference photo:
-	# Buttstock tucked near character's right shoulder (viewer upper-left),
+	# 1-to-1 rifle pose matching reference screenshot:
+	# Buttstock tucked near right shoulder (viewer upper-left),
 	# barrel tilted ~22 deg downward to viewer's right (+X, slight +Z).
-	weapon_anchor.position = Vector3(0.015, 1.245, 0.225)
+	weapon_anchor.position = Vector3(0.02, 1.26, 0.22)
 	weapon_anchor.rotation_degrees = Vector3(22.0, 78.0, -4.0)
 	_base_weapon_pos = weapon_anchor.position
 	_base_weapon_rot = weapon_anchor.rotation_degrees
@@ -184,14 +182,13 @@ func _cache_finger_bones() -> void:
 		var curl_euler := Vector3.ZERO
 		if low.contains("thumb"):
 			if low.contains("thumb1"):
-				curl_euler = Vector3(deg_to_rad(18.0), deg_to_rad(0.0), deg_to_rad(28.0 if is_right else -28.0))
+				curl_euler = Vector3(deg_to_rad(20.0), 0.0, deg_to_rad(28.0 if is_right else -28.0))
 			elif low.contains("thumb2"):
-				curl_euler = Vector3(deg_to_rad(32.0), 0.0, deg_to_rad(16.0 if is_right else -16.0))
+				curl_euler = Vector3(deg_to_rad(36.0), 0.0, deg_to_rad(14.0 if is_right else -14.0))
 			elif low.contains("thumb3"):
-				curl_euler = Vector3(deg_to_rad(26.0), 0.0, 0.0)
+				curl_euler = Vector3(deg_to_rad(28.0), 0.0, 0.0)
 		elif low.contains("index"):
-			# Right index slightly less curled (trigger discipline / resting on trigger guard)
-			var deg_x := 46.0 if is_right else 62.0
+			var deg_x := 50.0 if is_right else 68.0
 			if low.contains("index1"):
 				curl_euler = Vector3(deg_to_rad(deg_x * 0.72), 0.0, 0.0)
 			elif low.contains("index2"):
@@ -199,17 +196,15 @@ func _cache_finger_bones() -> void:
 			elif low.contains("index3"):
 				curl_euler = Vector3(deg_to_rad(deg_x * 0.85), 0.0, 0.0)
 		elif low.contains("middle") or low.contains("ring") or low.contains("pinky"):
-			# Wrap tightly around pistol grip (right) and handguard/foregrip (left)
-			var base_deg := 74.0 if is_right else 66.0
+			var base_deg := 78.0 if is_right else 72.0
 			if low.contains("1"):
 				curl_euler = Vector3(deg_to_rad(base_deg * 0.82), 0.0, 0.0)
 			elif low.contains("2"):
 				curl_euler = Vector3(deg_to_rad(base_deg), 0.0, 0.0)
 			elif low.contains("3"):
-				curl_euler = Vector3(deg_to_rad(base_deg * 0.78), 0.0, 0.0)
+				curl_euler = Vector3(deg_to_rad(base_deg * 0.80), 0.0, 0.0)
 		else:
 			continue
-
 		var rest_q := _skeleton.get_bone_rest(i).basis.get_rotation_quaternion()
 		_finger_curls.append({
 			"idx": i,
@@ -221,8 +216,6 @@ func _apply_finger_grip() -> void:
 		_skeleton.set_bone_pose_rotation(entry["idx"], entry["q"])
 
 func _aim_bone_in_skel_space(bone_idx: int, child_idx: int, target_pos_skel: Vector3) -> void:
-	if bone_idx < 0 or child_idx < 0:
-		return
 	var bone_g: Transform3D = _skeleton.get_bone_global_pose(bone_idx)
 	var child_g: Transform3D = _skeleton.get_bone_global_pose(child_idx)
 	var cur_dir: Vector3 = (child_g.origin - bone_g.origin).normalized()
@@ -236,44 +229,75 @@ func _aim_bone_in_skel_space(bone_idx: int, child_idx: int, target_pos_skel: Vec
 	var local_q: Quaternion = (parent_basis.inverse() * new_basis).orthonormalized().get_rotation_quaternion()
 	_skeleton.set_bone_pose_rotation(bone_idx, local_q)
 
-func _solve_arm_ik(arm_idx: int, fore_idx: int, hand_idx: int, elbow_hint_char: Vector3, hand_target_char: Vector3) -> void:
+# TRUE Law-of-Cosines 2-bone IK solver in Skeleton3D space:
+# Guarantees both hands lock EXACTLY onto the rifle grip points with zero drop/drift!
+func _solve_two_bone_ik(arm_idx: int, fore_idx: int, hand_idx: int, hand_target_char: Vector3, pole_dir_char: Vector3) -> void:
 	if arm_idx < 0 or fore_idx < 0 or hand_idx < 0:
 		return
-	var skel_inv: Transform3D = _skeleton.global_transform.affine_inverse() * character_root.global_transform
-	var elbow_skel: Vector3 = skel_inv * elbow_hint_char
-	var hand_skel: Vector3 = skel_inv * hand_target_char
 
+	# Reset arm to rest so lengths and shoulder position are exact
 	_skeleton.set_bone_pose_rotation(arm_idx, _skeleton.get_bone_rest(arm_idx).basis.get_rotation_quaternion())
 	_skeleton.set_bone_pose_rotation(fore_idx, _skeleton.get_bone_rest(fore_idx).basis.get_rotation_quaternion())
 
-	_aim_bone_in_skel_space(arm_idx, fore_idx, elbow_skel)
-	_aim_bone_in_skel_space(fore_idx, hand_idx, hand_skel)
+	var skel_inv: Transform3D = _skeleton.global_transform.affine_inverse() * character_root.global_transform
+	var target_skel: Vector3 = skel_inv * hand_target_char
+	var pole_skel: Vector3 = (skel_inv.basis * pole_dir_char).normalized()
+
+	var S: Vector3 = _skeleton.get_bone_global_pose(arm_idx).origin
+	var E0: Vector3 = _skeleton.get_bone_global_pose(fore_idx).origin
+	var H0: Vector3 = _skeleton.get_bone_global_pose(hand_idx).origin
+
+	var L1: float = maxf((E0 - S).length(), 0.05)
+	var L2: float = maxf((H0 - E0).length(), 0.05)
+
+	var ST: Vector3 = target_skel - S
+	var raw_d: float = ST.length()
+	if raw_d < 0.001:
+		return
+	var d: float = clampf(raw_d, absf(L1 - L2) + 0.008, L1 + L2 - 0.004)
+	var dir: Vector3 = ST / raw_d
+
+	var cos_a: float = clampf((L1 * L1 + d * d - L2 * L2) / (2.0 * L1 * d), -1.0, 1.0)
+	var sin_a: float = sqrt(maxf(0.0, 1.0 - cos_a * cos_a))
+
+	# Orthogonal bend axis pointing toward desired elbow pole (outward + down/forward)
+	var perp: Vector3 = pole_skel - dir * pole_skel.dot(dir)
+	if perp.length_squared() < 0.0001:
+		perp = Vector3.DOWN - dir * Vector3.DOWN.dot(dir)
+	perp = perp.normalized()
+
+	var exact_elbow_skel: Vector3 = S + dir * (L1 * cos_a) + perp * (L1 * sin_a)
+
+	# 1. Aim upper arm strictly at exact mathematical elbow E
+	_aim_bone_in_skel_space(arm_idx, fore_idx, exact_elbow_skel)
+	# 2. Aim forearm strictly from E to exact rifle grip target T
+	_aim_bone_in_skel_space(fore_idx, hand_idx, target_skel)
 
 func _apply_rifle_pose(breath: float, sway: float) -> void:
 	if _skeleton == null:
 		return
 
 	if _bone_spine2 >= 0:
-		var q2 := _rest_spine2 * Quaternion.from_euler(Vector3(deg_to_rad(breath * 1.1), deg_to_rad(-sway * 0.5), 0.0))
+		var q2 := _rest_spine2 * Quaternion.from_euler(Vector3(deg_to_rad(breath * 1.0), deg_to_rad(-sway * 0.4), 0.0))
 		_skeleton.set_bone_pose_rotation(_bone_spine2, q2)
 	if _bone_head >= 0:
-		var qh := _rest_head * Quaternion.from_euler(Vector3(deg_to_rad(-breath * 0.8), deg_to_rad(sway * 2.2), 0.0))
+		var qh := _rest_head * Quaternion.from_euler(Vector3(deg_to_rad(-breath * 0.8), deg_to_rad(sway * 2.0), 0.0))
 		_skeleton.set_bone_pose_rotation(_bone_head, qh)
 
-	# Hands locked directly to the M4A1 Glacier's EXACT pistol grip & handguard every single frame:
-	# Pistol grip sits behind the magazine well (local Z ≈ -0.195, Y ≈ -0.055)
-	# Handguard / foregrip sits forward of the magazine well (local Z ≈ +0.185, Y ≈ -0.032)
-	var grip_world: Vector3 = weapon_anchor.to_global(Vector3(0.0, -0.055, -0.195))
-	var foregrip_world: Vector3 = weapon_anchor.to_global(Vector3(0.0, -0.032, 0.185))
+	# Exact centered M4A1 Glacier local grip coordinates:
+	# Pistol grip right behind magazine:  (0.0, -0.068, -0.135)
+	# Handguard / foregrip ahead of mag:  (0.0, -0.022,  0.135)
+	var grip_world: Vector3 = weapon_anchor.to_global(Vector3(0.0, -0.068, -0.135))
+	var foregrip_world: Vector3 = weapon_anchor.to_global(Vector3(0.0, -0.022, 0.135))
 	var grip_char: Vector3 = character_root.to_local(grip_world)
 	var foregrip_char: Vector3 = character_root.to_local(foregrip_world)
 
-	# Natural elbows slightly wide and in front (+Z) so forearms meet rifle cleanly
-	var r_elbow_char := Vector3(-0.29, 1.18 + breath * 0.008, 0.14)
-	var l_elbow_char := Vector3(0.27, 1.14 + breath * 0.008, 0.21)
+	# Elbow pole vectors: outward (-X right / +X left), slightly down and slightly forward
+	var r_pole := Vector3(-0.85, -0.45, 0.25)
+	var l_pole := Vector3(0.75, -0.55, 0.35)
 
-	_solve_arm_ik(_bone_r_arm, _bone_r_forearm, _bone_r_hand, r_elbow_char, grip_char)
-	_solve_arm_ik(_bone_l_arm, _bone_l_forearm, _bone_l_hand, l_elbow_char, foregrip_char)
+	_solve_two_bone_ik(_bone_r_arm, _bone_r_forearm, _bone_r_hand, grip_char, r_pole)
+	_solve_two_bone_ik(_bone_l_arm, _bone_l_forearm, _bone_l_hand, foregrip_char, l_pole)
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:

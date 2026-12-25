@@ -1,0 +1,922 @@
+[gd_scene load_steps=26 format=3 uid="uid://main_menu"]
+
+[ext_resource type="Script" path="res://scripts/main_menu_3d.gd" id="1_3d"]
+[ext_resource type="Script" path="res://scripts/main_menu_ui.gd" id="2_ui"]
+[ext_resource type="PackedScene" path="res://assets/models/lobby.glb" id="3_lobby"]
+[ext_resource type="PackedScene" path="res://assets/models/character.glb" id="4_char"]
+[ext_resource type="PackedScene" path="res://assets/models/m4_glacier.glb" id="5_m4"]
+[ext_resource type="Texture2D" path="res://assets/ui/avatar_player.png" id="6_av_p"]
+[ext_resource type="Texture2D" path="res://assets/ui/avatar_friend1.png" id="7_av_f1"]
+[ext_resource type="Texture2D" path="res://assets/ui/avatar_friend2.png" id="8_av_f2"]
+[ext_resource type="Texture2D" path="res://assets/ui/card_returned.png" id="9_ret"]
+[ext_resource type="Texture2D" path="res://assets/ui/card_chicko.png" id="10_chicko"]
+[ext_resource type="Texture2D" path="res://assets/ui/card_gilt.png" id="11_gilt"]
+[ext_resource type="Texture2D" path="res://assets/ui/card_rp.png" id="12_rp"]
+[ext_resource type="Texture2D" path="res://assets/ui/icon_chicken.png" id="13_chicken"]
+[ext_resource type="Texture2D" path="res://assets/ui/thumb_erangel.png" id="14_erangel"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_1"]
+sky_top_color = Color(0.24, 0.34, 0.46, 1)
+sky_horizon_color = Color(0.68, 0.65, 0.56, 1)
+ground_bottom_color = Color(0.18, 0.17, 0.14, 1)
+ground_horizon_color = Color(0.55, 0.52, 0.44, 1)
+
+[sub_resource type="Sky" id="Sky_1"]
+sky_material = SubResource("ProceduralSkyMaterial_1")
+
+[sub_resource type="Environment" id="Environment_1"]
+background_mode = 2
+sky = SubResource("Sky_1")
+ambient_light_source = 2
+ambient_light_color = Color(0.76, 0.8, 0.88, 1)
+ambient_light_energy = 0.72
+tonemap_mode = 2
+glow_enabled = true
+glow_intensity = 0.35
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_dark"]
+bg_color = Color(0.06, 0.08, 0.11, 0.68)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 0.18)
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_right = 5
+corner_radius_bottom_left = 5
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_gold_btn"]
+bg_color = Color(0.95, 0.76, 0.11, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 0.92, 0.46, 0.95)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_gold_chip"]
+bg_color = Color(0.86, 0.64, 0.1, 0.92)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_white_bar"]
+bg_color = Color(0.95, 0.95, 0.95, 0.88)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_pill"]
+bg_color = Color(0.11, 0.1, 0.08, 0.8)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.96, 0.78, 0.24, 0.72)
+corner_radius_top_left = 18
+corner_radius_top_right = 18
+corner_radius_bottom_right = 18
+corner_radius_bottom_left = 18
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_orange"]
+bg_color = Color(0.93, 0.59, 0.1, 0.95)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_red_badge"]
+bg_color = Color(0.89, 0.18, 0.16, 1)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_toast"]
+bg_color = Color(0.05, 0.07, 0.1, 0.86)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.95, 0.76, 0.18, 0.8)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 24.0
+content_margin_top = 10.0
+content_margin_right = 24.0
+content_margin_bottom = 10.0
+
+[node name="MainMenu" type="Node3D"]
+script = ExtResource("1_3d")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_1")
+
+[node name="KeyLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.819152, -0.32899, 0.470618, 0, 0.819152, 0.573576, -0.573576, -0.469846, 0.67101, 2.8, 5.2, 4.2)
+light_color = Color(1, 0.94, 0.84, 1)
+light_energy = 1.45
+shadow_enabled = true
+
+[node name="RimLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(-0.866025, 0.17101, -0.469846, 0, 0.939693, 0.34202, 0.5, 0.296198, -0.813798, -2.5, 3.0, -3.0)
+light_color = Color(0.68, 0.83, 1, 1)
+light_energy = 0.75
+
+[node name="FillLight" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.4, 1.8, 2.4)
+light_color = Color(0.95, 0.97, 1, 1)
+light_energy = 0.8
+omni_range = 8.0
+
+[node name="LobbyRoot" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -1.6)
+
+[node name="LobbyModel" parent="LobbyRoot" instance=ExtResource("3_lobby")]
+
+[node name="CharacterRoot" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.1, 0, 0)
+
+[node name="CharacterModel" parent="CharacterRoot" instance=ExtResource("4_char")]
+
+[node name="WeaponAnchor" type="Node3D" parent="CharacterRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.02, 1.24, 0.2)
+
+[node name="WeaponPivot" type="Node3D" parent="CharacterRoot/WeaponAnchor"]
+
+[node name="M4Glacier" parent="CharacterRoot/WeaponAnchor/WeaponPivot" instance=ExtResource("5_m4")]
+
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.996195, 0.0871557, 0, -0.0871557, 0.996195, -0.02, 1.12, 3.05)
+current = true
+fov = 44.0
+
+[node name="HUDLayer" type="CanvasLayer" parent="."]
+
+[node name="HUD" type="Control" parent="HUDLayer"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("2_ui")
+
+[node name="TopLeft" type="Control" parent="HUDLayer/HUD"]
+layout_mode = 0
+offset_right = 760.0
+offset_bottom = 420.0
+mouse_filter = 2
+
+[node name="AvatarFrame" type="Panel" parent="HUDLayer/HUD/TopLeft"]
+layout_mode = 0
+offset_left = 76.0
+offset_top = 18.0
+offset_right = 166.0
+offset_bottom = 96.0
+theme_override_styles/panel = SubResource("StyleBoxFlat_dark")
+
+[node name="AvatarImg" type="TextureRect" parent="HUDLayer/HUD/TopLeft/AvatarFrame"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 2.0
+offset_top = 2.0
+offset_right = -2.0
+offset_bottom = -2.0
+texture = ExtResource("6_av_p")
+expand_mode = 1
+stretch_mode = 6
+
+[node name="NickLabel" type="Label" parent="HUDLayer/HUD/TopLeft"]
+layout_mode = 0
+offset_left = 180.0
+offset_top = 18.0
+offset_right = 460.0
+offset_bottom = 52.0
+theme_override_colors/font_color = Color(1, 1, 1, 0.98)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.85)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_font_sizes/font_size = 24
+text = "〖 LUCIFER 〗"
+
+[node name="DownloadBtn" type="Button" parent="HUDLayer/HUD/TopLeft"]
+layout_mode = 0
+offset_left = 620.0
+offset_top = 22.0
+offset_right = 738.0
+offset_bottom = 58.0
+theme_override_colors/font_color = Color(1, 1, 1, 0.96)
+theme_override_font_sizes/font_size = 16
+theme_override_styles/normal = SubResource("StyleBoxFlat_dark")
+theme_override_styles/hover = SubResource("StyleBoxFlat_dark")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_dark")
+text = "Загрузка"
+
+[node name="FlashBar" type="Button" parent="HUDLayer/HUD/TopLeft"]
+layout_mode = 0
+offset_left = 180.0
+offset_top = 56.0
+offset_right = 630.0
+offset_bottom = 94.0
+theme_override_styles/normal = SubResource("StyleBoxFlat_dark")
+theme_override_styles/hover = SubResource("StyleBoxFlat_dark")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_dark")
+flat = false
+
+[node name="Badge" type="Label" parent="HUDLayer/HUD/TopLeft/FlashBar"]
+layout_mode = 0
+offset_left = 10.0
+offset_top = 6.0
+offset_right = 205.0
+offset_bottom = 32.0
+theme_override_colors/font_color = Color(1, 1, 1, 0.95)
+theme_override_font_sizes/font_size = 16
+text = "Особенности FLASH"
+
+[node name="TickerClip" type="Control" parent="HUDLayer/HUD/TopLeft/FlashBar"]
+clip_contents = true
+layout_mode = 0
+offset_left = 208.0
+offset_top = 5.0
+offset_right = 442.0
+offset_bottom = 33.0
+mouse_filter = 2
+
+[node name="TickerText" type="Label" parent="HUDLayer/HUD/TopLeft/FlashBar/TickerClip"]
+layout_mode = 0
+offset_left = 4.0
+offset_top = 2.0
+offset_right = 420.0
+offset_bottom = 26.0
+theme_override_colors/font_color = Color(0.95, 0.95, 0.95, 0.9)
+theme_override_font_sizes/font_size = 15
+text = "Нажмите для просмотра особенностей FLASH."
+
+[node name="SquadPanel" type="Control" parent="HUDLayer/HUD/TopLeft"]
+layout_mode = 0
+offset_left = 76.0
+offset_top = 140.0
+offset_right = 172.0
+offset_bottom = 440.0
+mouse_filter = 2
+
+[node name="OnlineLbl" type="Label" parent="HUDLayer/HUD/TopLeft/SquadPanel"]
+layout_mode = 0
+offset_left = 2.0
+offset_top = 0.0
+offset_right = 88.0
+offset_bottom = 28.0
+theme_override_colors/font_color = Color(1, 1, 1, 0.95)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.85)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_font_sizes/font_size = 18
+text = "👥 2/86"
+
+[node name="Friend1" type="TextureRect" parent="HUDLayer/HUD/TopLeft/SquadPanel"]
+layout_mode = 0
+offset_left = 4.0
+offset_top = 34.0
+offset_right = 84.0
+offset_bottom = 110.0
+texture = ExtResource("7_av_f1")
+expand_mode = 1
+stretch_mode = 6
+
+[node name="Friend2" type="TextureRect" parent="HUDLayer/HUD/TopLeft/SquadPanel"]
+layout_mode = 0
+offset_left = 4.0
+offset_top = 118.0
+offset_right = 84.0
+offset_bottom = 194.0
+texture = ExtResource("8_av_f2")
+expand_mode = 1
+stretch_mode = 6
+
+[node name="EnergyBtn" type="Button" parent="HUDLayer/HUD/TopLeft/SquadPanel"]
+layout_mode = 0
+offset_left = 4.0
+offset_top = 208.0
+offset_right = 84.0
+offset_bottom = 250.0
+theme_override_colors/font_color = Color(1, 0.92, 0.45, 1)
+theme_override_font_sizes/font_size = 20
+theme_override_styles/normal = SubResource("StyleBoxFlat_dark")
+theme_override_styles/hover = SubResource("StyleBoxFlat_dark")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_dark")
+text = "⚡ 0"
+
+[node name="FlagBtn" type="Button" parent="HUDLayer/HUD/TopLeft/SquadPanel"]
+layout_mode = 0
+offset_left = 4.0
+offset_top = 258.0
+offset_right = 84.0
+offset_bottom = 300.0
+theme_override_colors/font_color = Color(1, 0.85, 0.25, 1)
+theme_override_font_sizes/font_size = 20
+theme_override_styles/normal = SubResource("StyleBoxFlat_dark")
+theme_override_styles/hover = SubResource("StyleBoxFlat_dark")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_dark")
+text = "⚑"
+
+[node name="TopRight" type="Control" parent="HUDLayer/HUD"]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -820.0
+offset_bottom = 86.0
+grow_horizontal = 0
+mouse_filter = 2
+
+[node name="TopBar" type="HBoxContainer" parent="HUDLayer/HUD/TopRight"]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -780.0
+offset_top = 18.0
+offset_right = -70.0
+offset_bottom = 62.0
+grow_horizontal = 0
+theme_override_constants/separation = 12
+alignment = 2
+
+[node name="NoticeStrip" type="Panel" parent="HUDLayer/HUD/TopRight/TopBar"]
+custom_minimum_size = Vector2(300, 36)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_dark")
+
+[node name="Megaphone" type="Label" parent="HUDLayer/HUD/TopRight/TopBar/NoticeStrip"]
+layout_mode = 0
+offset_left = 10.0
+offset_top = 4.0
+offset_right = 290.0
+offset_bottom = 32.0
+theme_override_colors/font_color = Color(0.88, 0.88, 0.88, 0.8)
+theme_override_font_sizes/font_size = 16
+text = "📢"
+
+[node name="PrimeBtn" type="Button" parent="HUDLayer/HUD/TopRight/TopBar"]
+custom_minimum_size = Vector2(126, 36)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.88, 0.62, 1)
+theme_override_font_sizes/font_size = 18
+theme_override_styles/normal = SubResource("StyleBoxFlat_dark")
+theme_override_styles/hover = SubResource("StyleBoxFlat_dark")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_dark")
+text = "PRIME"
+
+[node name="NewBadge" type="Panel" parent="HUDLayer/HUD/TopRight/TopBar/PrimeBtn"]
+layout_mode = 0
+offset_left = 86.0
+offset_top = -6.0
+offset_right = 126.0
+offset_bottom = 14.0
+theme_override_styles/panel = SubResource("StyleBoxFlat_red_badge")
+
+[node name="Lbl" type="Label" parent="HUDLayer/HUD/TopRight/TopBar/PrimeBtn/NewBadge"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme_override_font_sizes/font_size = 11
+text = "NEW"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="GChip" type="Panel" parent="HUDLayer/HUD/TopRight/TopBar"]
+custom_minimum_size = Vector2(112, 36)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_dark")
+
+[node name="Icon" type="Label" parent="HUDLayer/HUD/TopRight/TopBar/GChip"]
+layout_mode = 0
+offset_left = 6.0
+offset_top = 4.0
+offset_right = 34.0
+offset_bottom = 32.0
+theme_override_colors/font_color = Color(0.98, 0.78, 0.16, 1)
+theme_override_font_sizes/font_size = 20
+text = "G"
+horizontal_alignment = 1
+
+[node name="Value" type="Label" parent="HUDLayer/HUD/TopRight/TopBar/GChip"]
+layout_mode = 0
+offset_left = 36.0
+offset_top = 5.0
+offset_right = 104.0
+offset_bottom = 31.0
+theme_override_colors/font_color = Color(1, 1, 1, 0.96)
+theme_override_font_sizes/font_size = 19
+text = "1152"
+horizontal_alignment = 2
+
+[node name="UCChip" type="Panel" parent="HUDLayer/HUD/TopRight/TopBar"]
+custom_minimum_size = Vector2(114, 36)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_dark")
+
+[node name="Icon" type="Label" parent="HUDLayer/HUD/TopRight/TopBar/UCChip"]
+layout_mode = 0
+offset_left = 6.0
+offset_top = 5.0
+offset_right = 36.0
+offset_bottom = 31.0
+theme_override_colors/font_color = Color(0.95, 0.95, 0.95, 0.92)
+theme_override_font_sizes/font_size = 16
+text = "UC"
+
+[node name="Value" type="Label" parent="HUDLayer/HUD/TopRight/TopBar/UCChip"]
+layout_mode = 0
+offset_left = 38.0
+offset_top = 5.0
+offset_right = 76.0
+offset_bottom = 31.0
+theme_override_colors/font_color = Color(1, 1, 1, 0.96)
+theme_override_font_sizes/font_size = 19
+text = "0"
+horizontal_alignment = 2
+
+[node name="PlusBtn" type="Button" parent="HUDLayer/HUD/TopRight/TopBar/UCChip"]
+layout_mode = 0
+offset_left = 80.0
+offset_top = 4.0
+offset_right = 108.0
+offset_bottom = 32.0
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 18
+theme_override_styles/normal = SubResource("StyleBoxFlat_gold_chip")
+theme_override_styles/hover = SubResource("StyleBoxFlat_gold_chip")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_gold_chip")
+text = "+"
+
+[node name="RightPromos" type="Control" parent="HUDLayer/HUD"]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -740.0
+offset_top = 80.0
+offset_right = -68.0
+offset_bottom = 440.0
+grow_horizontal = 0
+mouse_filter = 2
+
+[node name="CrazyChickenBtn" type="Button" parent="HUDLayer/HUD/RightPromos"]
+layout_mode = 0
+offset_left = 4.0
+offset_top = 104.0
+offset_right = 278.0
+offset_bottom = 160.0
+theme_override_styles/normal = SubResource("StyleBoxFlat_pill")
+theme_override_styles/hover = SubResource("StyleBoxFlat_pill")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_pill")
+
+[node name="Icon" type="TextureRect" parent="HUDLayer/HUD/RightPromos/CrazyChickenBtn"]
+layout_mode = 0
+offset_left = 8.0
+offset_top = 4.0
+offset_right = 56.0
+offset_bottom = 52.0
+texture = ExtResource("13_chicken")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Lbl" type="Label" parent="HUDLayer/HUD/RightPromos/CrazyChickenBtn"]
+layout_mode = 0
+offset_left = 62.0
+offset_top = 14.0
+offset_right = 264.0
+offset_bottom = 42.0
+theme_override_colors/font_color = Color(1, 0.94, 0.62, 1)
+theme_override_font_sizes/font_size = 17
+text = "CRAZY CHICKEN DAY"
+
+[node name="ReturnedBtn" type="Button" parent="HUDLayer/HUD/RightPromos"]
+layout_mode = 0
+offset_left = 292.0
+offset_top = 4.0
+offset_right = 398.0
+offset_bottom = 98.0
+theme_override_styles/normal = SubResource("StyleBoxFlat_dark")
+theme_override_styles/hover = SubResource("StyleBoxFlat_dark")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_dark")
+
+[node name="Img" type="TextureRect" parent="HUDLayer/HUD/RightPromos/ReturnedBtn"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 3.0
+offset_top = 3.0
+offset_right = -3.0
+offset_bottom = -3.0
+texture = ExtResource("9_ret")
+expand_mode = 1
+stretch_mode = 6
+
+[node name="ChickoBtn" type="Button" parent="HUDLayer/HUD/RightPromos"]
+layout_mode = 0
+offset_left = 292.0
+offset_top = 104.0
+offset_right = 398.0
+offset_bottom = 198.0
+theme_override_styles/normal = SubResource("StyleBoxFlat_dark")
+theme_override_styles/hover = SubResource("StyleBoxFlat_dark")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_dark")
+
+[node name="Img" type="TextureRect" parent="HUDLayer/HUD/RightPromos/ChickoBtn"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 3.0
+offset_top = 3.0
+offset_right = -3.0
+offset_bottom = -3.0
+texture = ExtResource("10_chicko")
+expand_mode = 1
+stretch_mode = 6
+
+[node name="GiltBtn" type="Button" parent="HUDLayer/HUD/RightPromos"]
+layout_mode = 0
+offset_left = 408.0
+offset_top = 4.0
+offset_right = 668.0
+offset_bottom = 198.0
+theme_override_styles/normal = SubResource("StyleBoxFlat_dark")
+theme_override_styles/hover = SubResource("StyleBoxFlat_dark")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_dark")
+
+[node name="Img" type="TextureRect" parent="HUDLayer/HUD/RightPromos/GiltBtn"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 2.0
+offset_top = 2.0
+offset_right = -2.0
+offset_bottom = -2.0
+texture = ExtResource("11_gilt")
+expand_mode = 1
+stretch_mode = 6
+
+[node name="RPSaleRow" type="HBoxContainer" parent="HUDLayer/HUD/RightPromos"]
+layout_mode = 0
+offset_left = 408.0
+offset_top = 208.0
+offset_right = 668.0
+offset_bottom = 278.0
+theme_override_constants/separation = 6
+
+[node name="SaleBtn" type="Button" parent="HUDLayer/HUD/RightPromos/RPSaleRow"]
+custom_minimum_size = Vector2(78, 70)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.16, 0.14, 0.12, 1)
+theme_override_font_sizes/font_size = 18
+theme_override_styles/normal = SubResource("StyleBoxFlat_white_bar")
+theme_override_styles/hover = SubResource("StyleBoxFlat_white_bar")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_white_bar")
+text = "SALE"
+
+[node name="RPBtn" type="Button" parent="HUDLayer/HUD/RightPromos/RPSaleRow"]
+custom_minimum_size = Vector2(184, 70)
+layout_mode = 2
+theme_override_styles/normal = SubResource("StyleBoxFlat_white_bar")
+theme_override_styles/hover = SubResource("StyleBoxFlat_white_bar")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_white_bar")
+
+[node name="Title" type="Label" parent="HUDLayer/HUD/RightPromos/RPSaleRow/RPBtn"]
+layout_mode = 0
+offset_left = 10.0
+offset_top = 8.0
+offset_right = 100.0
+offset_bottom = 38.0
+theme_override_colors/font_color = Color(0.12, 0.12, 0.14, 1)
+theme_override_font_sizes/font_size = 24
+text = "RP"
+
+[node name="Sub" type="Label" parent="HUDLayer/HUD/RightPromos/RPSaleRow/RPBtn"]
+layout_mode = 0
+offset_left = 10.0
+offset_top = 38.0
+offset_right = 106.0
+offset_bottom = 60.0
+theme_override_colors/font_color = Color(0.26, 0.26, 0.3, 1)
+theme_override_font_sizes/font_size = 12
+text = "сезон уже здесь"
+
+[node name="Img" type="TextureRect" parent="HUDLayer/HUD/RightPromos/RPSaleRow/RPBtn"]
+layout_mode = 0
+offset_left = 104.0
+offset_top = 4.0
+offset_right = 180.0
+offset_bottom = 66.0
+texture = ExtResource("12_rp")
+expand_mode = 1
+stretch_mode = 6
+
+[node name="EventsBtn" type="Button" parent="HUDLayer/HUD/RightPromos"]
+layout_mode = 0
+offset_left = 408.0
+offset_top = 286.0
+offset_right = 668.0
+offset_bottom = 344.0
+theme_override_colors/font_color = Color(0.1, 0.11, 0.14, 1)
+theme_override_font_sizes/font_size = 22
+theme_override_styles/normal = SubResource("StyleBoxFlat_white_bar")
+theme_override_styles/hover = SubResource("StyleBoxFlat_white_bar")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_white_bar")
+text = "События"
+alignment = 0
+
+[node name="Dot" type="Panel" parent="HUDLayer/HUD/RightPromos/EventsBtn"]
+layout_mode = 0
+offset_left = 224.0
+offset_top = 18.0
+offset_right = 244.0
+offset_bottom = 38.0
+theme_override_styles/panel = SubResource("StyleBoxFlat_red_badge")
+
+[node name="BottomLeft" type="Control" parent="HUDLayer/HUD"]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 72.0
+offset_top = -342.0
+offset_right = 620.0
+offset_bottom = -12.0
+grow_vertical = 0
+mouse_filter = 2
+
+[node name="LangBtn" type="Button" parent="HUDLayer/HUD/BottomLeft"]
+layout_mode = 0
+offset_top = 4.0
+offset_right = 312.0
+offset_bottom = 44.0
+theme_override_colors/font_color = Color(0.95, 0.95, 0.95, 0.95)
+theme_override_font_sizes/font_size = 18
+theme_override_styles/normal = SubResource("StyleBoxFlat_dark")
+theme_override_styles/hover = SubResource("StyleBoxFlat_dark")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_dark")
+text = "■  Согласно языку        >"
+
+[node name="ModeCard" type="Button" parent="HUDLayer/HUD/BottomLeft"]
+layout_mode = 0
+offset_top = 52.0
+offset_right = 312.0
+offset_bottom = 178.0
+theme_override_styles/normal = SubResource("StyleBoxFlat_dark")
+theme_override_styles/hover = SubResource("StyleBoxFlat_dark")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_dark")
+
+[node name="Thumb" type="TextureRect" parent="HUDLayer/HUD/BottomLeft/ModeCard"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 2.0
+offset_top = 2.0
+offset_right = -2.0
+offset_bottom = -2.0
+texture = ExtResource("14_erangel")
+expand_mode = 1
+stretch_mode = 6
+
+[node name="StartBtn" type="Button" parent="HUDLayer/HUD/BottomLeft"]
+clip_children = 2
+layout_mode = 0
+offset_top = 186.0
+offset_right = 312.0
+offset_bottom = 294.0
+theme_override_colors/font_color = Color(0.08, 0.08, 0.08, 1)
+theme_override_font_sizes/font_size = 44
+theme_override_styles/normal = SubResource("StyleBoxFlat_gold_btn")
+theme_override_styles/hover = SubResource("StyleBoxFlat_gold_btn")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_gold_btn")
+text = "НАЧАТЬ"
+
+[node name="Shimmer" type="ColorRect" parent="HUDLayer/HUD/BottomLeft/StartBtn"]
+layout_mode = 0
+offset_left = -80.0
+offset_top = -10.0
+offset_right = -10.0
+offset_bottom = 120.0
+mouse_filter = 2
+color = Color(1, 1, 1, 0.32)
+
+[node name="SubStrip" type="Label" parent="HUDLayer/HUD/BottomLeft/StartBtn"]
+layout_mode = 1
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -24.0
+offset_bottom = -2.0
+theme_override_colors/font_color = Color(0.96, 0.96, 0.96, 0.96)
+theme_override_font_sizes/font_size = 13
+text = "Гарантированные очки в первом матче!"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="GiftIcon" type="Label" parent="HUDLayer/HUD/BottomLeft"]
+layout_mode = 0
+offset_left = 324.0
+offset_top = 200.0
+offset_right = 372.0
+offset_bottom = 242.0
+theme_override_colors/font_color = Color(1, 1, 1, 0.9)
+theme_override_font_sizes/font_size = 28
+text = "🎁"
+horizontal_alignment = 1
+
+[node name="ShieldIcon" type="Label" parent="HUDLayer/HUD/BottomLeft"]
+layout_mode = 0
+offset_left = 324.0
+offset_top = 250.0
+offset_right = 372.0
+offset_bottom = 290.0
+theme_override_colors/font_color = Color(0.9, 0.96, 1, 0.9)
+theme_override_font_sizes/font_size = 26
+text = "🛡"
+horizontal_alignment = 1
+
+[node name="StatusLine" type="Label" parent="HUDLayer/HUD/BottomLeft"]
+layout_mode = 0
+offset_top = 298.0
+offset_right = 560.0
+offset_bottom = 324.0
+theme_override_colors/font_color = Color(0.88, 0.92, 0.9, 0.85)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.85)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_font_sizes/font_size = 14
+text = "Европа | HD | 4.7.0.21832 2026/12/25 15:33 (UTC+0)"
+
+[node name="BottomRight" type="Control" parent="HUDLayer/HUD"]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -840.0
+offset_top = -150.0
+offset_right = -68.0
+offset_bottom = -16.0
+grow_horizontal = 0
+grow_vertical = 0
+mouse_filter = 2
+
+[node name="WorldChat" type="Panel" parent="HUDLayer/HUD/BottomRight"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 14.0
+offset_right = 576.0
+offset_bottom = 52.0
+theme_override_styles/panel = SubResource("StyleBoxFlat_dark")
+
+[node name="ChatText" type="Label" parent="HUDLayer/HUD/BottomRight/WorldChat"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 12.0
+offset_right = -12.0
+theme_override_colors/font_color = Color(0.95, 0.95, 0.95, 0.92)
+theme_override_font_sizes/font_size = 15
+text = "Объединиться в команду [ Vvvvvvvvvvvv ]: [Вербовка]Ultimate Royale"
+vertical_alignment = 1
+clip_text = true
+
+[node name="QuickIcons" type="HBoxContainer" parent="HUDLayer/HUD/BottomRight"]
+layout_mode = 0
+offset_left = 602.0
+offset_top = 8.0
+offset_right = 766.0
+offset_bottom = 54.0
+theme_override_constants/separation = 10
+alignment = 2
+
+[node name="EmoteBtn" type="Button" parent="HUDLayer/HUD/BottomRight/QuickIcons"]
+custom_minimum_size = Vector2(46, 44)
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+theme_override_styles/normal = SubResource("StyleBoxFlat_dark")
+theme_override_styles/hover = SubResource("StyleBoxFlat_dark")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_dark")
+text = "✨"
+
+[node name="EmojiBtn" type="Button" parent="HUDLayer/HUD/BottomRight/QuickIcons"]
+custom_minimum_size = Vector2(46, 44)
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+theme_override_styles/normal = SubResource("StyleBoxFlat_dark")
+theme_override_styles/hover = SubResource("StyleBoxFlat_dark")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_dark")
+text = "☺"
+
+[node name="ExpandBtn" type="Button" parent="HUDLayer/HUD/BottomRight/QuickIcons"]
+custom_minimum_size = Vector2(46, 44)
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+theme_override_styles/normal = SubResource("StyleBoxFlat_dark")
+theme_override_styles/hover = SubResource("StyleBoxFlat_dark")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_dark")
+text = "⛶"
+
+[node name="NavBar" type="HBoxContainer" parent="HUDLayer/HUD/BottomRight"]
+layout_mode = 0
+offset_left = 108.0
+offset_top = 66.0
+offset_right = 768.0
+offset_bottom = 118.0
+theme_override_constants/separation = 18
+alignment = 2
+
+[node name="ClanBtn" type="Button" parent="HUDLayer/HUD/BottomRight/NavBar"]
+custom_minimum_size = Vector2(106, 48)
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 0.95)
+theme_override_font_sizes/font_size = 20
+flat = true
+text = "КЛАН"
+
+[node name="SeasonBtn" type="Button" parent="HUDLayer/HUD/BottomRight/NavBar"]
+custom_minimum_size = Vector2(146, 48)
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 0.95)
+theme_override_font_sizes/font_size = 20
+flat = true
+text = "S33/СЕЗОН"
+
+[node name="MapsBtn" type="Button" parent="HUDLayer/HUD/BottomRight/NavBar"]
+custom_minimum_size = Vector2(108, 48)
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 0.95)
+theme_override_font_sizes/font_size = 20
+flat = true
+text = "КАРТЫ"
+
+[node name="InventoryBtn" type="Button" parent="HUDLayer/HUD/BottomRight/NavBar"]
+custom_minimum_size = Vector2(148, 48)
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 0.95)
+theme_override_font_sizes/font_size = 20
+flat = true
+text = "ИНВЕНТАРЬ"
+
+[node name="MailBtn" type="Button" parent="HUDLayer/HUD/BottomRight/NavBar"]
+custom_minimum_size = Vector2(56, 46)
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 24
+theme_override_styles/normal = SubResource("StyleBoxFlat_orange")
+theme_override_styles/hover = SubResource("StyleBoxFlat_orange")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_orange")
+text = "✉"
+
+[node name="ToastPanel" type="PanelContainer" parent="HUDLayer/HUD"]
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -260.0
+offset_top = 112.0
+offset_right = 260.0
+offset_bottom = 160.0
+grow_horizontal = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_toast")
+
+[node name="ToastLabel" type="Label" parent="HUDLayer/HUD/ToastPanel"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.95, 0.8, 0.98)
+theme_override_font_sizes/font_size = 18
+text = "Уведомление"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="FadeOverlay" type="ColorRect" parent="HUDLayer/HUD"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0, 0, 0, 1)

@@ -144,14 +144,12 @@ func _load_raptor_model() -> void:
 	add_child(_body_pivot)
 
 	var packed: PackedScene = load(model_path) as PackedScene
+	if packed == null and ResourceLoader.exists("res://assets/models/ford_f150_raptor_police.glb"):
+		packed = load("res://assets/models/ford_f150_raptor_police.glb") as PackedScene
 	if packed == null:
-		# Fallback-заглушка кузова, если GLB ещё не скопирован в assets/models/
-		var fallback := MeshInstance3D.new()
-		var b := BoxMesh.new()
-		b.size = Vector3(2.1, 1.4, 5.4)
-		fallback.mesh = b
-		fallback.position = Vector3(0.0, 1.05, 0.0)
-		_body_pivot.add_child(fallback)
+		push_warning("RaptorVehicle: модель не найдена по пути " + model_path + " — скрываем заглушку.")
+		visible = false
+		set_physics_process(false)
 		return
 
 	_model_root = packed.instantiate() as Node3D

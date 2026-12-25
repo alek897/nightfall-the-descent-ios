@@ -1,34 +1,25 @@
 ; Engine configuration file.
+; Configured for Godot 4.3-stable Mobile renderer & iOS IPA export.
+
 config_version=5
 
 [application]
 
-config/name="New York Crimes"
-run/main_scene="res://scenes/KingStarSplash.tscn"
+config/name="Kristaliya"
+config/description="Kristaliya Mobile Lobby & Loading Flow (Godot 4.3)"
+run/main_scene="res://scenes/splash_level_infinite.tscn"
 config/features=PackedStringArray("4.3", "Mobile")
-config/icon="res://assets/textures/app_icon.png"
-boot_splash/bg_color=Color(0, 0, 0, 1)
-boot_splash/show_image=true
-boot_splash/image="res://assets/textures/kingstar_logo.jpg"
-boot_splash/fullsize=false
-boot_splash/use_filter=false
-
-[audio]
-
-general/text_to_speech=true
+config/icon="res://icon.png"
 
 [autoload]
 
-GameSettings="*res://scripts/game_settings.gd"
-WeatherManager="*res://scripts/weather_manager.gd"
-PhoneManager="*res://scripts/phone/phone_manager.gd"
-WantedSystem="*res://police/wanted_system.gd"
-VoiceManager="*res://police/voice_manager.gd"
+GameState="*res://scripts/game_state.gd"
 
 [display]
 
-window/size/viewport_width=960
-window/size/viewport_height=540
+window/size/viewport_width=1920
+window/size/viewport_height=889
+window/size/mode=3
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=4
@@ -41,10 +32,6 @@ pointing/emulate_touch_from_mouse=true
 
 renderer/rendering_method="mobile"
 renderer/rendering_method.mobile="mobile"
-anti_aliasing/quality/msaa_3d=0
 textures/vram_compression/import_etc2_astc=true
-
-[debug]
-
-file_logging/enable_file_logging=true
-file_logging/log_path="user://logs/godot.log"
+environment/defaults/default_clear_color=Color(0.03, 0.04, 0.07, 1)
+anti_aliasing/quality/msaa_3d=1

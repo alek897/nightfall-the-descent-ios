@@ -67,6 +67,10 @@ func _process(delta: float) -> void:
 	if player == null or player.is_dead:
 		return
 
+	if player.wanted_stars == 0 and _omon_dispatched:
+		_omon_dispatched = false
+		_cleanup_omon()
+
 	if player.wanted_stars >= 5 and not _omon_dispatched:
 		_omon_dispatched = true
 		_dispatch_omon_squad()
@@ -134,7 +138,21 @@ func _setup_omon_ai_manager() -> void:
 			touch_controls.call("_show_toast", "ОМОН: " + phrase)
 	)
 
+# убираем прошлый отряд и грузовик, чтобы они не копились и не тормозили iPhone
+func _cleanup_omon() -> void:
+	if _omon_squad_manager != null:
+		for sq in _omon_squad_manager.active_squads:
+			if is_instance_valid(sq):
+				sq.queue_free()
+		_omon_squad_manager.active_squads.clear()
+	for n in get_tree().get_nodes_in_group("omon"):
+		n.queue_free()
+	for n in get_children():
+		if n is OMONRaptorVehicle and player.vehicle != n:
+			n.queue_free()
+
 func _dispatch_omon_squad() -> void:
+	_cleanup_omon()
 	var omon_script := load("res://scripts/omon_officer.gd") as GDScript
 	if omon_script == null:
 		return

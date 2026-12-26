@@ -600,7 +600,7 @@ func _trigger_button(btn_id: String) -> void:
 			for v in car_list:
 				if v == null or not (v is Node3D):
 					continue
-				if v.has_method("try_exit") and int(v.get("drive_state")) == 2:
+				if v.has_method("try_exit") and int(v.get("drive_state")) == 2 and v.get("_driver_node") != null:
 					v.call("try_exit")
 					handled_car = true
 					break

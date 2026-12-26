@@ -456,6 +456,9 @@ func _build_fade_in() -> void:
 	tw.tween_property(_fade_overlay, "modulate:a", 0.0, 0.22)
 
 func _on_play_pressed() -> void:
+	if _fade_overlay.mouse_filter == Control.MOUSE_FILTER_STOP:
+		return
+	_fade_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	AudioManager.play_ui_apply()
 	var tw := create_tween()
 	tw.tween_property(_fade_overlay, "modulate:a", 1.0, 0.18)
@@ -464,6 +467,9 @@ func _on_play_pressed() -> void:
 	)
 
 func _on_shop_pressed() -> void:
+	if _fade_overlay.mouse_filter == Control.MOUSE_FILTER_STOP:
+		return
+	_fade_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	AudioManager.play_ui_apply(-1.5, 1.08)
 	var tw := create_tween()
 	tw.tween_property(_fade_overlay, "modulate:a", 1.0, 0.16)
@@ -472,6 +478,9 @@ func _on_shop_pressed() -> void:
 	)
 
 func _on_settings_pressed() -> void:
+	if _fade_overlay.mouse_filter == Control.MOUSE_FILTER_STOP:
+		return
+	_fade_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	AudioManager.play_ui_apply(-2.0, 1.06)
 	var tw := create_tween()
 	tw.tween_property(_fade_overlay, "modulate:a", 1.0, 0.16)

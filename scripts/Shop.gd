@@ -469,7 +469,7 @@ func _on_action_pressed() -> void:
 			_show_toast("ХУДИ КУПЛЕНА И НАДЕТА!")
 		else:
 			AudioManager.play_ui_back()
-			_show_toast("Недостаточно средств!")
+			_show_toast("Не хватает ₽ " + _fmt_money(HOODY_PRICE - SettingsManager.player_money))
 	elif not SettingsManager.equipped_hoody:
 		SettingsManager.equipped_hoody = true
 		SettingsManager.save_settings()

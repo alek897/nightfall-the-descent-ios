@@ -473,7 +473,7 @@ func _physics_process(delta: float) -> void:
 	var p_dir: Vector3 = (to_p / p_dist) if p_dist > 0.01 else Vector3.FORWARD
 
 	# Ближний бой: пинок ногой
-	if p_dist <= melee_range:
+	if p_dist <= melee_range and target_player.vehicle == null:
 		_face_direction(p_dir, delta)
 		velocity.x = lerpf(velocity.x, 0.0, 1.0 - exp(-12.0 * delta))
 		velocity.z = lerpf(velocity.z, 0.0, 1.0 - exp(-12.0 * delta))
@@ -492,7 +492,7 @@ func _physics_process(delta: float) -> void:
 		to_tac.y = 0.0
 		var tac_dist: float = to_tac.length()
 		if tac_dist > 0.85 and p_dist > 7.5:
-			var tdir: Vector3 = to_tac / tac_dist
+			var tdir: Vector3 = _steer(to_tac / tac_dist)
 			var spd: float = sprint_speed if tac_dist > 6.5 else walk_speed
 			velocity.x = tdir.x * spd
 			velocity.z = tdir.z * spd
@@ -504,16 +504,19 @@ func _physics_process(delta: float) -> void:
 			_play_anim("crouch_enter" if _is_crouched else "pistol_idle", 0.14, 1.0)
 	else:
 		_face_direction(p_dir, delta)
-		if p_dist > 18.0:
-			velocity.x = p_dir.x * walk_speed
-			velocity.z = p_dir.z * walk_speed
+		var los: bool = _has_los()
+		if p_dist > 18.0 or not los:
+			var move: Vector3 = _steer(p_dir)
+			velocity.x = move.x * walk_speed
+			velocity.z = move.z * walk_speed
+			_face_direction(move, delta)
 			_play_anim("crouch_fwd" if _is_crouched else "walk", 0.16, 1.0)
 		else:
 			velocity.x = lerpf(velocity.x, 0.0, 1.0 - exp(-10.0 * delta))
 			velocity.z = lerpf(velocity.z, 0.0, 1.0 - exp(-10.0 * delta))
 			_play_anim("pistol_idle", 0.16, 1.0)
 
-		if _attack_timer <= 0.0:
+		if _attack_timer <= 0.0 and los:
 			if _burst_left <= 0:
 				_burst_left = randi_range(2, 3)
 			_fire_ak74()
@@ -521,6 +524,19 @@ func _physics_process(delta: float) -> void:
 			_attack_timer = 0.24 if _burst_left > 0 else (shoot_cooldown + randf_range(0.25, 0.75))
 
 	_apply_gravity_and_move(delta)
+
+func _has_los() -> bool:
+	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 1.45, target_player.global_position + Vector3.UP * 1.2, 1)
+	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+func _steer(dir: Vector3) -> Vector3:
+	var from: Vector3 = global_position + Vector3.UP * 0.7
+	for ang in [0.0, 0.8, -0.8, 1.6, -1.6]:
+		var d: Vector3 = dir.rotated(Vector3.UP, ang)
+		var q := PhysicsRayQueryParameters3D.create(from, from + d * 1.6, 1)
+		if get_world_3d().direct_space_state.intersect_ray(q).is_empty():
+			return d
+	return dir
 
 func _fire_ak74() -> void:
 	_ak74_kick = 0.058

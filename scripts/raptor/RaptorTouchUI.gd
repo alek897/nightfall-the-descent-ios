@@ -7,6 +7,9 @@ extends CanvasLayer
 @export var vehicle: RaptorVehicle
 var _speed_lbl: Label
 var _gear_lbl: Label
+var _holds: Array = []
+var _taps: Array = []
+var _fingers: Dictionary = {}
 
 func _ready() -> void:
 	var root := Control.new()
@@ -67,6 +70,41 @@ func _ready() -> void:
 			_gear_lbl.text = g
 		)
 
+func _input(event: InputEvent) -> void:
+	if not visible:
+		_release_all()
+		return
+	if event is InputEventScreenTouch:
+		_set_finger(event.index, event.position if event.pressed else Vector2(-1, -1))
+		if event.pressed:
+			for t in _taps:
+				if t[0].get_global_rect().has_point(event.position):
+					t[1].call()
+	elif event is InputEventScreenDrag:
+		_set_finger(event.index, event.position)
+
+func _set_finger(idx: int, pos: Vector2) -> void:
+	var hit: Array = []
+	for h in _holds:
+		if h[0].get_global_rect().has_point(pos):
+			hit = h
+	var old: Array = _fingers.get(idx, [])
+	if old == hit:
+		return
+	if not old.is_empty():
+		old[1].call(false)
+		old[0].modulate = Color.WHITE
+	if hit.is_empty():
+		_fingers.erase(idx)
+	else:
+		_fingers[idx] = hit
+		hit[1].call(true)
+		hit[0].modulate = Color(1.5, 1.5, 1.5)
+
+func _release_all() -> void:
+	for idx in _fingers.keys():
+		_set_finger(idx, Vector2(-1, -1))
+
 func _make_hold_btn(parent: Control, txt: String, preset: int, off: Vector2, sz: Vector2, cb: Callable, bg: Color = Color(0.12, 0.08, 0.20, 0.78)) -> Button:
 	var b := Button.new()
 	b.text = txt
@@ -80,8 +118,8 @@ func _make_hold_btn(parent: Control, txt: String, preset: int, off: Vector2, sz:
 	b.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 1.0))
 	b.add_theme_stylebox_override("normal", _glass_style(bg, Color(0.84, 0.48, 1.0, 0.82), 18, 2))
 	b.add_theme_stylebox_override("pressed", _glass_style(bg.lightened(0.25), Color(1.0, 1.0, 1.0, 1.0), 18, 2))
-	b.button_down.connect(func(): cb.call(true))
-	b.button_up.connect(func(): cb.call(false))
+	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_holds.append([b, cb])
 	parent.add_child(b)
 	return b
 
@@ -97,7 +135,8 @@ func _make_tap_btn(parent: Control, txt: String, preset: int, off: Vector2, sz: 
 	b.add_theme_font_size_override("font_size", 16)
 	b.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 1.0))
 	b.add_theme_stylebox_override("normal", _glass_style(bg, Color(0.92, 0.72, 1.0, 0.90), 14, 2))
-	b.pressed.connect(cb)
+	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_taps.append([b, cb])
 	parent.add_child(b)
 	return b
 

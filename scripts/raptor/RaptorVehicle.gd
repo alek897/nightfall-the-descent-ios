@@ -249,7 +249,33 @@ func _build_seat_and_camera() -> void:
 	_cam.current = false
 	_cam_pivot.add_child(_cam)
 
+var _driver_layer: int = 2
+var _driver_mask: int = 5
+var _flip_time: float = 0.0
+
+func _safe_exit_position() -> Vector3:
+	var from: Vector3 = global_position + Vector3.UP
+	for off in [_exit_point.position, Vector3(1.95, 0.25, 0.35), Vector3(0.0, 0.25, -3.8)]:
+		var to: Vector3 = to_global(off)
+		var q := PhysicsRayQueryParameters3D.create(from, Vector3(to.x, from.y, to.z), 1)
+		if get_world_3d().direct_space_state.intersect_ray(q).is_empty():
+			return to
+	return global_position + Vector3.UP * 3.0
+
 func _physics_process(delta: float) -> void:
+	if drive_state == DriveState.DRIVING and is_instance_valid(_driver_node):
+		# водитель едет вместе с машиной: полиция и розыск видят настоящую позицию
+		_driver_node.global_position = global_position
+		if _driver_node is Player and _driver_node.is_dead:
+			linear_velocity *= 0.2
+			speed_kmh = 0.0
+			try_exit()
+	# перевернулись — ставим на колёса через 2 секунды
+	_flip_time = _flip_time + delta if global_basis.y.y < 0.3 and linear_velocity.length() < 2.0 else 0.0
+	if _flip_time > 2.0:
+		_flip_time = 0.0
+		global_transform = Transform3D(Basis(Vector3.UP, global_rotation.y), global_position + Vector3.UP * 1.2)
+		angular_velocity = Vector3.ZERO
 	var speed_ms: float = linear_velocity.length()
 	var fwd_sign: float = 1.0 if linear_velocity.dot(global_transform.basis.z) >= 0.0 else -1.0
 	speed_kmh = speed_ms * 3.6
@@ -282,6 +308,11 @@ func _physics_process(delta: float) -> void:
 	_current_steer = move_toward(_current_steer, steer_input * max_steer_rad, delta * steer_response)
 	steering = _current_steer
 
+	var forward_speed: float = linear_velocity.dot(global_transform.basis.z)
+	if current_gear == Gear.D and brake_input > 0.5 and throttle_input < 0.1 and forward_speed < 0.8:
+		current_gear = Gear.R
+	elif current_gear == Gear.R and throttle_input > 0.1 and forward_speed > -0.8:
+		current_gear = Gear.D
 	if current_gear == Gear.D:
 		auto_gear_index = clampi(int(speed_kmh / 28.0), 0, gear_ratios.size() - 1)
 		var g_ratio: float = gear_ratios[auto_gear_index]
@@ -292,7 +323,7 @@ func _physics_process(delta: float) -> void:
 		engine_force = eff_force
 		rpm = lerpf(rpm, clampf(idle_rpm + (speed_kmh * g_ratio * 22.0) + throttle_input * 950.0, idle_rpm, max_rpm), delta * 6.5)
 	elif current_gear == Gear.R:
-		engine_force = -throttle_input * max_engine_force * 0.60
+		engine_force = -brake_input * max_engine_force * 0.60 if speed_kmh < 30.0 else 0.0
 		rpm = lerpf(rpm, clampf(idle_rpm + speed_kmh * 85.0 + throttle_input * 700.0, idle_rpm, max_rpm), delta * 6.5)
 	else:
 		engine_force = 0.0
@@ -300,6 +331,8 @@ func _physics_process(delta: float) -> void:
 
 	if handbrake_input:
 		brake = max_handbrake_force
+	elif current_gear == Gear.R:
+		brake = throttle_input * max_brake_force
 	elif brake_input > 0.05:
 		brake = brake_input * max_brake_force
 	else:
@@ -366,10 +399,23 @@ func try_enter(driver: Node3D) -> bool:
 		return false
 	_driver_node = driver
 	drive_state = DriveState.ENTERING
+	if driver is Player:
+		driver.vehicle = self
+		driver.is_fire_held = false
+		driver.is_aiming = false
+		driver.is_crouching = false
+		driver.stick_input = Vector2.ZERO
+		driver.velocity = Vector3.ZERO
+		driver.camera_rig.is_aiming = false
+		driver.camera_rig.is_crouching = false
 	toggle_driver_door(true)
 	await get_tree().create_timer(0.42).timeout
 	driver.visible = false
 	driver.set_physics_process(false)
+	_driver_layer = driver.collision_layer
+	_driver_mask = driver.collision_mask
+	driver.collision_layer = 0
+	driver.collision_mask = 0
 	toggle_driver_door(false)
 	await get_tree().create_timer(0.32).timeout
 	drive_state = DriveState.DRIVING
@@ -384,10 +430,19 @@ func try_exit() -> bool:
 		return false
 	drive_state = DriveState.EXITING
 	current_gear = Gear.P
+	throttle_input = 0.0
+	brake_input = 0.0
+	steer_input = 0.0
+	handbrake_input = false
 	toggle_driver_door(true)
 	await get_tree().create_timer(0.42).timeout
 	if is_instance_valid(_driver_node):
-		_driver_node.global_position = _exit_point.global_position
+		_driver_node.global_position = _safe_exit_position()
+		_driver_node.collision_layer = _driver_layer
+		_driver_node.collision_mask = _driver_mask
+		if _driver_node is Player:
+			_driver_node.vehicle = null
+			_driver_node.camera_rig.camera.current = true
 		_driver_node.visible = true
 		_driver_node.set_physics_process(true)
 	toggle_driver_door(false)

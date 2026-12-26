@@ -94,7 +94,7 @@ surface_material_override/0 = SubResource("StandardMaterial3D_grass")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -72.12, 4.34, 153.72)
 
 [node name="Player" type="CharacterBody3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.25, 16.5)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.25, 20.5)
 script = ExtResource("1_pc")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Player"]
@@ -109,13 +109,13 @@ transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 0)
 [node name="CameraPivot" type="Node3D" parent="Player"]
 
 [node name="SpringArm3D" type="SpringArm3D" parent="Player/CameraPivot"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.35, 1.56, 0)
-spring_length = 3.9
-margin = 0.25
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.10, 1.48, 0)
+spring_length = 2.45
+margin = 0.22
 
 [node name="Camera3D" type="Camera3D" parent="Player/CameraPivot/SpringArm3D"]
 current = true
-fov = 62.0
+fov = 66.0
 
 [node name="HUDLayer" type="CanvasLayer" parent="."]
 

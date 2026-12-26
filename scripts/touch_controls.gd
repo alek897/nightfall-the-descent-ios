@@ -151,9 +151,6 @@ func _open_corpse_loot_ui(cop: Node3D) -> void:
 		var add_a: int = int(it.get("ammo", 0))
 		if add_m > 0:
 			player.money += add_m
-			if SettingsManager != null:
-				SettingsManager.player_money = player.money
-				SettingsManager.save_settings()
 		if add_a > 0:
 			player.ammo_reserve += add_a
 		if String(it.get("id", "")) == "ak74":
@@ -433,7 +430,8 @@ func _input(event: InputEvent) -> void:
 	if _pause_open:
 		return
 	if player != null and player.is_dead:
-		if event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed:
+		if event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed and _death_t > 2.0:
+			_fade_t = 1.0
 			player.respawn()
 		return
 
@@ -673,7 +671,9 @@ func _on_draw_hud() -> void:
 	if player != null and not player.is_dead and (player.is_aiming or player.equipped_weapon == "ak74"):
 		_draw_crosshair()
 	if player != null and player.is_dead:
-		_draw_wasted_overlay(font, h)
+		_draw_death(font)
+	if player != null:
+		_draw_hit_fx(font)
 	if _ctx_mode != "":
 		var lbl: String = "ОБЫСКАТЬ" if _ctx_mode == "loot" else _door_label
 		var rim := Color(1.0, 0.72, 0.34, 0.96) if _ctx_mode == "loot" else Color(0.32, 0.90, 1.0, 0.96)
@@ -873,7 +873,7 @@ func _draw_top_right_hud(font: Font, h: float) -> void:
 	# Плашка денег
 	var m_rc := Rect2(rx - h * 0.285, ty + h * 0.258, h * 0.235, h * 0.056)
 	_draw_round_rect(m_rc, 8.0, Color(0.11, 0.12, 0.18, 0.72), Color(1, 1, 1, 0.20), 1.2)
-	var money_val: int = player.money if player != null else 2450800
+	var money_val: int = player.money if player != null else 0
 	_draw_centered_text(font, m_rc.get_center() + Vector2(0, 5.5), "₽ " + _format_money(money_val), 17, Color(0.97, 0.99, 1.0, 0.98))
 
 # ==================== ОТРИСОВКА КРУГОВОГО МЕНЮ ОРУЖИЯ 1в1 ====================
@@ -1312,7 +1312,8 @@ func _draw_map_rect_world(mc: Vector2, r: float, ppos: Vector3, yaw: float, sc: 
 		_world_to_minimap(Vector3(rect_xz.end.x, 0, rect_xz.end.y), ppos, yaw, sc, mc, r * 0.92),
 		_world_to_minimap(Vector3(rect_xz.position.x, 0, rect_xz.end.y), ppos, yaw, sc, mc, r * 0.92),
 	])
-	_draw_layer.draw_colored_polygon(pts, col)
+	if not Geometry2D.triangulate_polygon(pts).is_empty():
+		_draw_layer.draw_colored_polygon(pts, col)
 
 func _draw_round_rect(rc: Rect2, rad: float, fill: Color, border: Color, bw: float) -> void:
 	var sb := StyleBoxFlat.new()
@@ -1475,3 +1476,38 @@ func _load_camera_cfg() -> void:
 	camera_rig.sensitivity_x = float(cfg.get_value("camera", "sens_x", 1.0))
 	camera_rig.sensitivity_y = float(cfg.get_value("camera", "sens_y", 1.0))
 	camera_rig.invert_y = bool(cfg.get_value("camera", "invert_y", false))
+
+var _death_t: float = 0.0
+var _fade_t: float = 0.0
+
+func _physics_process(delta: float) -> void:
+	_death_t = _death_t + delta if player != null and player.is_dead else 0.0
+	_fade_t = maxf(0.0, _fade_t - delta * 0.8)
+
+func _draw_death(font: Font) -> void:
+	var size: Vector2 = _draw_layer.size
+	var c: Vector2 = size * 0.5
+	var k := clampf(_death_t / 1.2, 0.0, 1.0)
+	_draw_layer.draw_rect(Rect2(Vector2.ZERO, size), Color(0.08, 0.0, 0.02, 0.72 * k))
+	var band := 90.0 * k
+	_draw_layer.draw_rect(Rect2(0, c.y - band * 0.5, size.x, band), Color(0, 0, 0, 0.6 * k))
+	var a := clampf((_death_t - 0.6) * 2.0, 0.0, 1.0)
+	if a > 0.0:
+		_draw_centered_text(font, c + Vector2(0, 18), "ПОТРАЧЕНО", int(52 + 22 * (1.0 - a)), Color(0.95, 0.22, 0.30, a))
+	if _death_t > 2.0:
+		var pulse := 0.6 + 0.4 * sin(_death_t * 4.0)
+		_draw_centered_text(font, c + Vector2(0, 90), "Коснитесь, чтобы возродиться", 18, Color(1, 1, 1, pulse))
+
+func _draw_hit_fx(font: Font) -> void:
+	var size: Vector2 = _draw_layer.size
+	var c: Vector2 = size * 0.5
+	if player.hit_time > 0.0 or player.kill_time > 0.55:
+		var col := Color(1.0, 0.2, 0.2) if player.kill_time > 0.55 else Color.WHITE
+		for d in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+			_draw_layer.draw_line(c + d * 7.0, c + d * 17.0, col, 3.0, true)
+	if player.kill_time > 0.0:
+		var a: float = minf(1.0, player.kill_time * 2.0)
+		_draw_centered_text(font, c + Vector2(0, 52 - (0.9 - player.kill_time) * 20.0), "УСТРАНЁН  +" + _format_money(player.kill_reward) + " ₽", 18, Color(1.0, 0.85, 0.35, a))
+		_draw_layer.draw_rect(Rect2(Vector2.ZERO, size), Color(1.0, 0.1, 0.2, maxf(0.0, player.kill_time - 0.7)))
+	if _fade_t > 0.0:
+		_draw_layer.draw_rect(Rect2(Vector2.ZERO, size), Color(1, 1, 1, _fade_t))

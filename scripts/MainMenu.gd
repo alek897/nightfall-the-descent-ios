@@ -1,428 +1,439 @@
 extends Control
 
-## Главное меню CRIMINAL RUSSIAN X MOBILE 1в1 по референсу.
-## Каждая картинка под текстом игровых режимов вынесена в ОТДЕЛЬНЫЙ файл и ОТДЕЛЬНЫЙ TextureRect,
-## чтобы в будущем её можно было заменить простым перезаписыванием файла в assets/textures/menu_cards/.
-
 const SETTINGS_SCENE := "res://scenes/Settings.tscn"
 const SHOP_SCENE := "res://scenes/Shop.tscn"
-const GAME_SCENE := "res://scenes/Game.tscn"
-const CITY_SCENE := "res://scenes/City.tscn"
-
 const MENU_BG_PATH := "res://assets/textures/menu_bg.jpg"
-
-# Отдельные пути к картинкам-объектам режимов (заменяй любые файлы без правки кода)
-const CARD_STORY_TEX := "res://assets/textures/menu_cards/card_story.jpg"
-const CARD_APOCALYPSE_TEX := "res://assets/textures/menu_cards/card_apocalypse.jpg"
-const CARD_ACTIVITIES_TEX := "res://assets/textures/menu_cards/card_activities.jpg"
-const CARD_LOAD_TEX := "res://assets/textures/menu_cards/card_load.jpg"
-const CARD_SETTINGS_TEX := "res://assets/textures/menu_cards/card_settings.jpg"
 
 var _fade_overlay: ColorRect
 var _toast_panel: PanelContainer
 var _toast_label: Label
 var _toast_tween: Tween
-var _clock_lbl: Label
+var _play_button: Button
+var _shop_button: Button
+var _settings_button: Button
+var _exit_button: Button
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_background()
-	_build_dark_vignette()
-	_build_top_bar()
-	_build_cards_grid()
-	_build_bottom_nav()
+	_build_top_right_hud()
+	_build_left_menu()
+	_build_bottom_left_footer()
 	_build_toast()
 	_build_fade_in()
-
-func _process(_delta: float) -> void:
-	if _clock_lbl != null:
-		var t := Time.get_time_dict_from_system()
-		_clock_lbl.text = "%02d:%02d" % [int(t["hour"]), int(t["minute"])]
 
 func _build_background() -> void:
 	var bg := ParallaxBackgroundController.new()
 	bg.name = "ParallaxBackground"
 	bg.background_texture = load(MENU_BG_PATH) as Texture2D
 	bg.is_settings_mode = false
-	bg.max_shift_px = 18.0
-	bg.idle_drift_px = 6.0
+	bg.max_shift_px = 26.0
+	bg.idle_drift_px = 8.0
 	add_child(bg)
 
-func _build_dark_vignette() -> void:
-	var vig := ColorRect.new()
-	vig.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	vig.color = Color(0.05, 0.05, 0.09, 0.42)
-	vig.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(vig)
+func _build_top_right_hud() -> void:
+	var bar := HBoxContainer.new()
+	bar.name = "TopRightHUD"
+	bar.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	bar.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	bar.offset_left = -490
+	bar.offset_right = -28
+	bar.offset_top = 24
+	bar.offset_bottom = 72
+	bar.alignment = BoxContainer.ALIGNMENT_END
+	bar.add_theme_constant_override("separation", 10)
+	add_child(bar)
 
-func _build_top_bar() -> void:
-	# Верхняя строка: логотип слева, табы по центру, статус-бар и настройки справа
-	var top := Control.new()
-	top.name = "TopHeader"
-	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	top.offset_bottom = 148
-	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(top)
+	# Level Pill (Уровень 22)
+	var level_pill := _make_glass_pill(190, 44)
+	bar.add_child(level_pill)
 
-	# --- ЛОГОТИП CRIMINAL RUSSIAN X MOBILE ---
-	var logo_wrap := HBoxContainer.new()
-	logo_wrap.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	logo_wrap.offset_left = 44
-	logo_wrap.offset_top = 18
-	logo_wrap.add_theme_constant_override("separation", 6)
-	logo_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top.add_child(logo_wrap)
+	var lv_row := HBoxContainer.new()
+	lv_row.add_theme_constant_override("separation", 8)
+	lv_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	level_pill.add_child(lv_row)
 
-	var text_col := VBoxContainer.new()
-	text_col.alignment = BoxContainer.ALIGNMENT_CENTER
-	text_col.add_theme_constant_override("separation", -8)
-	logo_wrap.add_child(text_col)
+	var badge := _make_level_circle("22")
+	lv_row.add_child(badge)
 
-	var crim_lbl := Label.new()
-	crim_lbl.text = "CRIMINAL"
-	crim_lbl.add_theme_font_size_override("font_size", 32)
-	crim_lbl.add_theme_color_override("font_color", Color(0.98, 0.98, 1.0, 1.0))
-	crim_lbl.add_theme_color_override("font_outline_color", Color(0.10, 0.04, 0.14, 1.0))
-	crim_lbl.add_theme_constant_override("outline_size", 6)
-	text_col.add_child(crim_lbl)
+	var lv_col := VBoxContainer.new()
+	lv_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	lv_col.add_theme_constant_override("separation", 4)
+	lv_row.add_child(lv_col)
 
-	var rus_lbl := Label.new()
-	rus_lbl.text = "RUSSIAN"
-	rus_lbl.add_theme_font_size_override("font_size", 36)
-	rus_lbl.add_theme_color_override("font_color", Color(0.96, 0.78, 0.42, 1.0))
-	rus_lbl.add_theme_color_override("font_outline_color", Color(0.14, 0.05, 0.10, 1.0))
-	rus_lbl.add_theme_constant_override("outline_size", 6)
-	text_col.add_child(rus_lbl)
+	var lv_lbl := Label.new()
+	lv_lbl.text = "Уровень"
+	lv_lbl.add_theme_font_size_override("font_size", 13)
+	lv_lbl.add_theme_color_override("font_color", Color(0.95, 0.96, 0.99, 0.95))
+	lv_col.add_child(lv_lbl)
 
-	var mob_panel := PanelContainer.new()
-	mob_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
-	mob_panel.add_theme_stylebox_override("panel", _make_box(Color(0.12, 0.08, 0.06, 0.90), Color(0.96, 0.72, 0.30, 0.95), 4, 1, 8, 2))
-	var mob_lbl := Label.new()
-	mob_lbl.text = "MOBILE"
-	mob_lbl.add_theme_font_size_override("font_size", 11)
-	mob_lbl.add_theme_color_override("font_color", Color(0.98, 0.88, 0.62, 1.0))
-	mob_panel.add_child(mob_lbl)
-	text_col.add_child(mob_panel)
+	var pb_bg := PanelContainer.new()
+	pb_bg.custom_minimum_size = Vector2(96, 6)
+	var pb_sb := StyleBoxFlat.new()
+	pb_sb.bg_color = Color(0.08, 0.09, 0.14, 0.72)
+	pb_sb.set_corner_radius_all(3)
+	pb_bg.add_theme_stylebox_override("panel", pb_sb)
+	lv_col.add_child(pb_bg)
 
-	var x_lbl := Label.new()
-	x_lbl.text = "X"
-	x_lbl.add_theme_font_size_override("font_size", 94)
-	x_lbl.add_theme_color_override("font_color", Color(0.98, 0.24, 0.36, 1.0))
-	x_lbl.add_theme_color_override("font_outline_color", Color(1.0, 0.72, 0.46, 0.95))
-	x_lbl.add_theme_constant_override("outline_size", 5)
-	x_lbl.add_theme_color_override("font_shadow_color", Color(0.95, 0.14, 0.34, 0.85))
-	x_lbl.add_theme_constant_override("shadow_outline_size", 12)
-	logo_wrap.add_child(x_lbl)
+	var pb_fill := ColorRect.new()
+	pb_fill.color = Color(1.0, 0.64, 0.36, 0.96)
+	pb_fill.custom_minimum_size = Vector2(46, 6)
+	pb_fill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	pb_bg.add_child(pb_fill)
 
-	# --- Табы вверху рядом с логотипом: STORY | APOCALYPSE | SETTINGS ---
-	var top_tabs := HBoxContainer.new()
-	top_tabs.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	top_tabs.offset_left = 416
-	top_tabs.offset_top = 104
-	top_tabs.add_theme_constant_override("separation", 18)
-	top.add_child(top_tabs)
+	# Money Pill (₽ 2,450,800)
+	var money_pill := _make_glass_pill(148, 44)
+	bar.add_child(money_pill)
 
-	top_tabs.add_child(_make_top_tab("STORY", true, func(): _fade_to(GAME_SCENE)))
-	top_tabs.add_child(_make_pipe())
-	top_tabs.add_child(_make_top_tab("APOCALYPSE", false, func(): _fade_to(CITY_SCENE)))
-	top_tabs.add_child(_make_pipe())
-	top_tabs.add_child(_make_top_tab("SETTINGS", false, func(): _fade_to(SETTINGS_SCENE)))
+	var money_row := HBoxContainer.new()
+	money_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	money_row.add_theme_constant_override("separation", 8)
+	money_pill.add_child(money_row)
 
-	# --- Правый верхний статус-бар ---
-	var sys := HBoxContainer.new()
-	sys.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	sys.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	sys.offset_right = -34
-	sys.offset_top = 24
-	sys.add_theme_constant_override("separation", 12)
-	top.add_child(sys)
+	var money_lbl := Label.new()
+	money_lbl.text = SettingsManager.format_rubles(SettingsManager.player_money)
+	money_lbl.add_theme_font_size_override("font_size", 14)
+	money_lbl.add_theme_color_override("font_color", Color(0.97, 0.98, 1.0, 0.96))
+	money_row.add_child(money_lbl)
 
-	var bat := VectorIcon.new()
-	bat.icon_type = VectorIcon.IconType.BATTERY
-	bat.custom_minimum_size = Vector2(24, 18)
-	bat.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	sys.add_child(bat)
+	var coin := VectorIcon.new()
+	coin.icon_type = VectorIcon.IconType.COIN
+	coin.custom_minimum_size = Vector2(20, 20)
+	money_row.add_child(coin)
+
+	# Signal + Battery pill
+	var sys_pill := _make_glass_pill(72, 44)
+	bar.add_child(sys_pill)
+
+	var sys_row := HBoxContainer.new()
+	sys_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	sys_row.add_theme_constant_override("separation", 6)
+	sys_pill.add_child(sys_row)
 
 	var sig := VectorIcon.new()
 	sig.icon_type = VectorIcon.IconType.SIGNAL
-	sig.custom_minimum_size = Vector2(20, 18)
-	sig.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	sys.add_child(sig)
+	sig.custom_minimum_size = Vector2(20, 20)
+	sys_row.add_child(sig)
 
-	_clock_lbl = Label.new()
-	_clock_lbl.text = "12:45"
-	_clock_lbl.add_theme_font_size_override("font_size", 18)
-	_clock_lbl.add_theme_color_override("font_color", Color(0.98, 0.98, 1.0, 0.95))
-	sys.add_child(_clock_lbl)
+	var bat := VectorIcon.new()
+	bat.icon_type = VectorIcon.IconType.BATTERY
+	bat.icon_color = Color(0.95, 0.96, 1.0, 0.92)
+	bat.custom_minimum_size = Vector2(24, 20)
+	sys_row.add_child(bat)
 
+	# Quick settings gear button
 	var gear_btn := Button.new()
-	gear_btn.custom_minimum_size = Vector2(38, 38)
+	gear_btn.custom_minimum_size = Vector2(44, 44)
 	gear_btn.focus_mode = Control.FOCUS_NONE
-	gear_btn.add_theme_stylebox_override("normal", _make_box(Color(0.14, 0.14, 0.20, 0.72), Color(1, 1, 1, 0.22), 19, 1, 0, 0))
-	gear_btn.pressed.connect(func(): _fade_to(SETTINGS_SCENE))
-	sys.add_child(gear_btn)
-	var gear_ic := VectorIcon.new()
-	gear_ic.icon_type = VectorIcon.IconType.GEAR
-	gear_ic.custom_minimum_size = Vector2(20, 20)
-	gear_ic.position = Vector2(9, 9)
-	gear_btn.add_child(gear_ic)
+	gear_btn.add_theme_stylebox_override("normal", _make_pill_style(Color(0.14, 0.14, 0.20, 0.62), Color(1, 1, 1, 0.18), 10))
+	gear_btn.add_theme_stylebox_override("hover", _make_pill_style(Color(0.22, 0.20, 0.30, 0.78), Color(1.0, 0.62, 0.80, 0.55), 10))
+	gear_btn.add_theme_stylebox_override("pressed", _make_pill_style(Color(0.28, 0.22, 0.36, 0.88), Color(0.25, 0.90, 0.92, 0.85), 10))
+	gear_btn.pressed.connect(_on_settings_pressed)
+	bar.add_child(gear_btn)
 
-	# Жёлтый бейдж R★ справа под статус-баром
-	var r_badge := PanelContainer.new()
-	r_badge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	r_badge.offset_right = -36
-	r_badge.offset_left = -82
-	r_badge.offset_top = 86
-	r_badge.offset_bottom = 132
-	r_badge.add_theme_stylebox_override("panel", _make_box(Color(1.0, 0.74, 0.12, 1.0), Color(1.0, 0.92, 0.56, 0.95), 8, 2, 0, 0))
-	top.add_child(r_badge)
-	var r_lbl := Label.new()
-	r_lbl.text = "R★"
-	r_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	r_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	r_lbl.add_theme_font_size_override("font_size", 22)
-	r_lbl.add_theme_color_override("font_color", Color(0.08, 0.06, 0.04, 1.0))
-	r_badge.add_child(r_lbl)
+	var gear_icon := VectorIcon.new()
+	gear_icon.icon_type = VectorIcon.IconType.GEAR
+	gear_icon.icon_color = Color(0.95, 0.96, 1.0, 0.92)
+	gear_icon.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	gear_icon.custom_minimum_size = Vector2(22, 22)
+	gear_icon.position = Vector2(11, 11)
+	gear_btn.add_child(gear_icon)
 
-func _build_cards_grid() -> void:
-	var grid := HBoxContainer.new()
-	grid.name = "ModeCardsGrid"
-	grid.set_anchors_preset(Control.PRESET_FULL_RECT)
-	grid.offset_left = 40
-	grid.offset_right = -36
-	grid.offset_top = 156
-	grid.offset_bottom = -84
-	grid.add_theme_constant_override("separation", 16)
-	add_child(grid)
+func _build_left_menu() -> void:
+	var panel := VBoxContainer.new()
+	panel.name = "LeftMenuColumn"
+	panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	panel.offset_left = 54
+	panel.offset_top = 56
+	panel.offset_right = 368
+	panel.offset_bottom = 640
+	panel.add_theme_constant_override("separation", 18)
+	add_child(panel)
 
-	# --- КОЛОНКА 1: Большая карточка STORY MODE ---
-	var story_card := _make_mode_card(
-		"Card_Story", "CardImage_Story", CARD_STORY_TEX,
-		"STORY MODE", "", true,
-		func(): _fade_to(GAME_SCENE),
-		"CONTINUE STORY"
-	)
-	story_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	story_card.size_flags_stretch_ratio = 1.85
-	grid.add_child(story_card)
+	# Stylized РОССИЯ X logo block
+	var logo_box := VBoxContainer.new()
+	logo_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	logo_box.add_theme_constant_override("separation", 2)
+	panel.add_child(logo_box)
 
-	# --- КОЛОНКА 2: APOCALYPSE + ACTIVITIES & CHALLENGES ---
-	var col2 := VBoxContainer.new()
-	col2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col2.size_flags_stretch_ratio = 1.0
-	col2.add_theme_constant_override("separation", 14)
-	grid.add_child(col2)
+	var title_lbl := Label.new()
+	title_lbl.text = "РОССИЯ"
+	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title_lbl.add_theme_font_size_override("font_size", 58)
+	title_lbl.add_theme_color_override("font_color", Color(1.0, 0.82, 0.52, 1.0))
+	title_lbl.add_theme_color_override("font_outline_color", Color(0.18, 0.06, 0.24, 1.0))
+	title_lbl.add_theme_constant_override("outline_size", 10)
+	title_lbl.add_theme_color_override("font_shadow_color", Color(0.88, 0.20, 0.58, 0.65))
+	title_lbl.add_theme_constant_override("shadow_offset_y", 5)
+	title_lbl.add_theme_constant_override("shadow_outline_size", 6)
+	logo_box.add_child(title_lbl)
 
-	var apoc_card := _make_mode_card(
-		"Card_Apocalypse", "CardImage_Apocalypse", CARD_APOCALYPSE_TEX,
-		"APOCALYPSE", "PLAY APOCALYPSE", false,
-		func(): _fade_to(CITY_SCENE)
-	)
-	apoc_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	apoc_card.size_flags_stretch_ratio = 1.5
-	col2.add_child(apoc_card)
+	var x_row := HBoxContainer.new()
+	x_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	x_row.add_theme_constant_override("separation", 12)
+	logo_box.add_child(x_row)
 
-	var act_card := _make_mode_card(
-		"Card_Activities", "CardImage_Activities", CARD_ACTIVITIES_TEX,
-		"ACTIVITIES & CHALLENGES", "", false,
-		func(): _show_toast("Задания и испытания скоро будут доступны")
-	)
-	act_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	act_card.size_flags_stretch_ratio = 1.0
-	col2.add_child(act_card)
+	var left_line := ColorRect.new()
+	left_line.color = Color(0.95, 0.36, 0.72, 0.90)
+	left_line.custom_minimum_size = Vector2(72, 3)
+	left_line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	x_row.add_child(left_line)
 
-	# --- КОЛОНКА 3: LOAD GAME / PROGRESS + SETTINGS & CONTROLS ---
-	var col3 := VBoxContainer.new()
-	col3.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col3.size_flags_stretch_ratio = 0.92
-	col3.add_theme_constant_override("separation", 14)
-	grid.add_child(col3)
+	var x_lbl := Label.new()
+	x_lbl.text = "X"
+	x_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	x_lbl.add_theme_font_size_override("font_size", 64)
+	x_lbl.add_theme_color_override("font_color", Color(1.0, 0.44, 0.78, 1.0))
+	x_lbl.add_theme_color_override("font_outline_color", Color(0.18, 0.05, 0.24, 1.0))
+	x_lbl.add_theme_constant_override("outline_size", 10)
+	x_lbl.add_theme_color_override("font_shadow_color", Color(0.98, 0.62, 0.30, 0.65))
+	x_lbl.add_theme_constant_override("shadow_offset_y", 4)
+	x_row.add_child(x_lbl)
 
-	var load_card := _make_mode_card(
-		"Card_Load", "CardImage_Load", CARD_LOAD_TEX,
-		"LOAD GAME / PROGRESS", "", false,
-		func(): _show_toast("Сохранение: " + SettingsManager.format_rubles(SettingsManager.player_money))
-	)
-	load_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	load_card.size_flags_stretch_ratio = 0.9
-	col3.add_child(load_card)
+	var right_line := ColorRect.new()
+	right_line.color = Color(1.0, 0.72, 0.36, 0.90)
+	right_line.custom_minimum_size = Vector2(72, 3)
+	right_line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	x_row.add_child(right_line)
 
-	var set_card := _make_mode_card(
-		"Card_Settings", "CardImage_Settings", CARD_SETTINGS_TEX,
-		"SETTINGS & CONTROLS", "", false,
-		func(): _fade_to(SETTINGS_SCENE)
-	)
-	set_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	set_card.size_flags_stretch_ratio = 1.25
-	col3.add_child(set_card)
+	var sub_lbl := Label.new()
+	sub_lbl.text = "M O B I L E"
+	sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub_lbl.add_theme_font_size_override("font_size", 16)
+	sub_lbl.add_theme_color_override("font_color", Color(0.96, 0.94, 0.98, 0.88))
+	sub_lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.55))
+	sub_lbl.add_theme_constant_override("shadow_offset_y", 2)
+	logo_box.add_child(sub_lbl)
 
-## Создаёт карточку режима с ОТДЕЛЬНЫМ объектом TextureRect под текстом для лёгкой замены картинки.
-func _make_mode_card(
-	card_name: String, img_node_name: String, tex_path: String,
-	title_text: String, sub_text: String, is_featured: bool,
-	on_press: Callable, cta_text: String = ""
-) -> Control:
-	var frame := PanelContainer.new()
-	frame.name = card_name
-	frame.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
-	var border_col := Color(0.98, 0.78, 0.36, 0.98) if is_featured else Color(1.0, 1.0, 1.0, 0.24)
-	frame.add_theme_stylebox_override("panel", _make_box(Color(0.08, 0.08, 0.12, 0.88), border_col, 14, 3 if is_featured else 1, 0, 0))
+	# Vertical spacer between logo and buttons
+	var sp := Control.new()
+	sp.custom_minimum_size = Vector2(0, 26)
+	panel.add_child(sp)
 
-	# Отдельный объект картинки-фона под текстом
-	var img := TextureRect.new()
-	img.name = img_node_name
-	img.texture = load(tex_path) as Texture2D
-	img.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	img.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	frame.add_child(img)
+	# Menu buttons container: ИГРАТЬ, МАГАЗИН, НАСТРОЙКИ, ВЫХОД
+	var btn_col := VBoxContainer.new()
+	btn_col.name = "ButtonsList"
+	btn_col.add_theme_constant_override("separation", 12)
+	panel.add_child(btn_col)
 
-	# Мягкий тёмный низ под читаемость текста
-	var shade := ColorRect.new()
-	shade.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	shade.offset_top = -125 if is_featured else -74
-	shade.color = Color(0.03, 0.03, 0.06, 0.56)
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	frame.add_child(shade)
+	_play_button = _make_primary_play_button("ИГРАТЬ")
+	_play_button.pressed.connect(_on_play_pressed)
+	btn_col.add_child(_play_button)
 
-	# Текст и кнопка поверх отдельной картинки
-	var text_box := VBoxContainer.new()
-	text_box.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	text_box.offset_left = 18
-	text_box.offset_right = -18
-	text_box.offset_bottom = -16
-	text_box.offset_top = -108 if is_featured else -64
-	text_box.alignment = BoxContainer.ALIGNMENT_END
-	text_box.add_theme_constant_override("separation", 6)
-	text_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	frame.add_child(text_box)
+	_shop_button = _make_secondary_button("МАГАЗИН", VectorIcon.IconType.COIN, Color(0.88, 0.44, 1.0, 1.0))
+	_shop_button.pressed.connect(_on_shop_pressed)
+	btn_col.add_child(_shop_button)
 
-	var t_lbl := Label.new()
-	t_lbl.text = title_text
-	t_lbl.add_theme_font_size_override("font_size", 24 if is_featured else 16)
-	t_lbl.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 1.0))
-	t_lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.85))
-	t_lbl.add_theme_constant_override("shadow_offset_y", 2)
-	text_box.add_child(t_lbl)
+	_settings_button = _make_secondary_button("НАСТРОЙКИ", VectorIcon.IconType.GEAR, Color(0.45, 0.82, 0.98, 1.0))
+	_settings_button.pressed.connect(_on_settings_pressed)
+	btn_col.add_child(_settings_button)
 
-	if sub_text != "":
-		var s_lbl := Label.new()
-		s_lbl.text = sub_text
-		s_lbl.add_theme_font_size_override("font_size", 12)
-		s_lbl.add_theme_color_override("font_color", Color(0.98, 0.78, 0.34, 0.96))
-		text_box.add_child(s_lbl)
+	_exit_button = _make_secondary_button("ВЫХОД", VectorIcon.IconType.EXIT, Color(1.0, 0.52, 0.58, 1.0))
+	_exit_button.pressed.connect(_on_exit_pressed)
+	btn_col.add_child(_exit_button)
 
-	if cta_text != "":
-		var cta := PanelContainer.new()
-		cta.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		cta.add_theme_stylebox_override("panel", _make_box(Color(0.94, 0.74, 0.32, 1.0), Color(1.0, 0.90, 0.62, 0.95), 8, 1, 18, 8))
-		var cl := Label.new()
-		cl.text = cta_text
-		cl.add_theme_font_size_override("font_size", 14)
-		cl.add_theme_color_override("font_color", Color(0.08, 0.06, 0.04, 1.0))
-		cta.add_child(cl)
-		text_box.add_child(cta)
+func _build_bottom_left_footer() -> void:
+	var footer := HBoxContainer.new()
+	footer.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	footer.offset_left = 56
+	footer.offset_bottom = -22
+	footer.offset_top = -50
+	footer.offset_right = 440
+	footer.add_theme_constant_override("separation", 14)
+	footer.alignment = BoxContainer.ALIGNMENT_BEGIN
+	add_child(footer)
 
-	# Прозрачная кнопка-хитбокс на всю карточку
-	var hit := Button.new()
-	hit.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	hit.focus_mode = Control.FOCUS_NONE
-	hit.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
-	hit.add_theme_stylebox_override("hover", _make_box(Color(1, 1, 1, 0.08), Color(1, 0.85, 0.45, 0.65), 14, 2, 0, 0))
-	hit.add_theme_stylebox_override("pressed", _make_box(Color(0, 0, 0, 0.16), Color(1, 0.85, 0.45, 0.95), 14, 2, 0, 0))
-	hit.pressed.connect(on_press)
-	frame.add_child(hit)
+	var ver := Label.new()
+	ver.text = "ВЕРСИЯ 1.0 (BETA)"
+	ver.add_theme_font_size_override("font_size", 12)
+	ver.add_theme_color_override("font_color", Color(0.92, 0.94, 0.98, 0.65))
+	footer.add_child(ver)
 
-	return frame
+	var badge_icon := VectorIcon.new()
+	badge_icon.icon_type = VectorIcon.IconType.BADGE
+	badge_icon.icon_color = Color(0.92, 0.94, 0.98, 0.65)
+	badge_icon.custom_minimum_size = Vector2(20, 16)
+	badge_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	footer.add_child(badge_icon)
 
-func _build_bottom_nav() -> void:
-	var bar_bg := PanelContainer.new()
-	bar_bg.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	bar_bg.offset_top = -62
-	bar_bg.add_theme_stylebox_override("panel", _make_box(Color(0.06, 0.06, 0.10, 0.90), Color(1, 1, 1, 0.12), 0, 1, 0, 0))
-	add_child(bar_bg)
+	var hint := Label.new()
+	hint.text = "РОССИЯ X • iOS"
+	hint.add_theme_font_size_override("font_size", 12)
+	hint.add_theme_color_override("font_color", Color(0.92, 0.94, 0.98, 0.65))
+	footer.add_child(hint)
+
+func _make_primary_play_button(label_text: String) -> Button:
+	var btn := Button.new()
+	btn.custom_minimum_size = Vector2(304, 62)
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	btn.add_theme_stylebox_override("hover", StyleBoxEmpty.new())
+	btn.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
+
+	# Glowing gradient neon border layer
+	var glow := ColorRect.new()
+	glow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sh := load("res://shaders/neon_border.gdshader") as Shader
+	if sh:
+		var mat := ShaderMaterial.new()
+		mat.shader = sh
+		mat.set_shader_parameter("color_left", Color(0.20, 0.92, 0.94, 1.0))
+		mat.set_shader_parameter("color_mid", Color(0.96, 0.36, 0.72, 1.0))
+		mat.set_shader_parameter("color_right", Color(1.00, 0.70, 0.36, 1.0))
+		mat.set_shader_parameter("fill_left", Color(0.18, 0.44, 0.50, 0.68))
+		mat.set_shader_parameter("fill_right", Color(0.46, 0.25, 0.32, 0.56))
+		mat.set_shader_parameter("border_width", 0.048)
+		mat.set_shader_parameter("corner_radius", 0.16)
+		glow.material = mat
+	btn.add_child(glow)
 
 	var row := HBoxContainer.new()
 	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	row.offset_left = 24
-	row.offset_right = -24
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 28)
-	bar_bg.add_child(row)
+	row.offset_left = 20
+	row.offset_right = -20
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 16)
+	row.alignment = BoxContainer.ALIGNMENT_BEGIN
+	btn.add_child(row)
 
-	row.add_child(_make_nav_btn("STORY", true, func(): _fade_to(GAME_SCENE)))
-	row.add_child(_make_nav_btn("APOCALYPSE", false, func(): _fade_to(CITY_SCENE)))
-	row.add_child(_make_nav_btn("STORE", false, func(): _fade_to(SHOP_SCENE)))
-	row.add_child(_make_nav_btn("SOCIAL CLUB", false, func(): _show_toast("Профиль: " + SettingsManager.format_rubles(SettingsManager.player_money))))
-	row.add_child(_make_nav_btn("OPTIONS", false, func(): _fade_to(SETTINGS_SCENE)))
+	var ic := VectorIcon.new()
+	ic.icon_type = VectorIcon.IconType.PLAY
+	ic.icon_color = Color(0.98, 0.99, 1.0, 1.0)
+	ic.custom_minimum_size = Vector2(24, 24)
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(ic)
 
-	var sp := Control.new()
-	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(sp)
+	var lbl := Label.new()
+	lbl.text = label_text
+	lbl.add_theme_font_size_override("font_size", 21)
+	lbl.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.98))
+	lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.45))
+	lbl.add_theme_constant_override("shadow_offset_y", 2)
+	lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(lbl)
 
-	row.add_child(_make_nav_btn("TAP TO PLAY", false, func(): _fade_to(GAME_SCENE)))
+	btn.mouse_entered.connect(func():
+		var tw := create_tween()
+		tw.tween_property(btn, "scale", Vector2(1.02, 1.02), 0.12)
+	)
+	btn.mouse_exited.connect(func():
+		var tw := create_tween()
+		tw.tween_property(btn, "scale", Vector2.ONE, 0.12)
+	)
+	btn.pivot_offset = Vector2(152, 31)
+	return btn
 
-func _make_nav_btn(txt: String, active: bool, cb: Callable) -> Button:
-	var b := Button.new()
-	b.text = txt
-	b.custom_minimum_size = Vector2(118, 56)
-	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_size_override("font_size", 15)
-	b.add_theme_color_override("font_color", Color(1, 1, 1, 1) if active else Color(0.76, 0.78, 0.86, 0.82))
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.95, 0.74, 0.30, 0.18) if active else Color(0, 0, 0, 0)
-	sb.border_color = Color(0.98, 0.78, 0.34, 1.0)
-	sb.border_width_top = 3 if active else 0
-	b.add_theme_stylebox_override("normal", sb)
-	b.add_theme_stylebox_override("hover", _make_box(Color(1, 1, 1, 0.10), Color(0.98, 0.78, 0.34, 0.7), 6, 1, 0, 0))
-	b.pressed.connect(cb)
-	return b
+func _make_secondary_button(label_text: String, icon_type: VectorIcon.IconType, icon_col: Color) -> Button:
+	var btn := Button.new()
+	btn.custom_minimum_size = Vector2(304, 58)
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.add_theme_stylebox_override("normal", _make_pill_style(Color(0.15, 0.14, 0.21, 0.62), Color(1.0, 1.0, 1.0, 0.18), 11))
+	btn.add_theme_stylebox_override("hover", _make_pill_style(Color(0.24, 0.21, 0.32, 0.78), Color(0.95, 0.42, 0.74, 0.68), 11))
+	btn.add_theme_stylebox_override("pressed", _make_pill_style(Color(0.20, 0.26, 0.36, 0.86), Color(0.20, 0.92, 0.94, 0.88), 11))
 
-func _make_top_tab(txt: String, active: bool, cb: Callable) -> Button:
-	var b := Button.new()
-	b.text = txt
-	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_size_override("font_size", 16)
-	b.add_theme_color_override("font_color", Color(1, 1, 1, 1) if active else Color(0.78, 0.80, 0.88, 0.72))
-	b.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
-	b.add_theme_stylebox_override("hover", StyleBoxEmpty.new())
-	b.pressed.connect(cb)
-	return b
+	var row := HBoxContainer.new()
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	row.offset_left = 20
+	row.offset_right = -20
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 16)
+	row.alignment = BoxContainer.ALIGNMENT_BEGIN
+	btn.add_child(row)
 
-func _make_pipe() -> Label:
-	var l := Label.new()
-	l.text = "|"
-	l.add_theme_font_size_override("font_size", 16)
-	l.add_theme_color_override("font_color", Color(1, 1, 1, 0.30))
-	return l
+	var ic := VectorIcon.new()
+	ic.icon_type = icon_type
+	ic.icon_color = icon_col
+	ic.custom_minimum_size = Vector2(24, 24)
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(ic)
 
-func _make_box(bg: Color, border: Color, radius: int, bw: int, pad_x: int, pad_y: int) -> StyleBoxFlat:
+	var lbl := Label.new()
+	lbl.text = label_text
+	lbl.add_theme_font_size_override("font_size", 19)
+	lbl.add_theme_color_override("font_color", Color(0.96, 0.97, 1.0, 0.96))
+	lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.45))
+	lbl.add_theme_constant_override("shadow_offset_y", 2)
+	lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(lbl)
+
+	btn.pivot_offset = Vector2(152, 29)
+	btn.mouse_entered.connect(func():
+		var tw := create_tween()
+		tw.tween_property(btn, "scale", Vector2(1.015, 1.015), 0.12)
+	)
+	btn.mouse_exited.connect(func():
+		var tw := create_tween()
+		tw.tween_property(btn, "scale", Vector2.ONE, 0.12)
+	)
+	return btn
+
+func _make_glass_pill(w: float, h: float) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.custom_minimum_size = Vector2(w, h)
+	p.add_theme_stylebox_override("panel", _make_pill_style(Color(0.14, 0.14, 0.20, 0.62), Color(1.0, 1.0, 1.0, 0.18), 10))
+	return p
+
+func _make_pill_style(bg: Color, border: Color, radius: int) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border
-	sb.set_border_width_all(bw)
+	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(radius)
-	sb.content_margin_left = pad_x
-	sb.content_margin_right = pad_x
-	sb.content_margin_top = pad_y
-	sb.content_margin_bottom = pad_y
+	sb.content_margin_left = 10
+	sb.content_margin_right = 10
+	sb.content_margin_top = 4
+	sb.content_margin_bottom = 4
 	return sb
+
+func _make_level_circle(num_text: String) -> Control:
+	var holder := Control.new()
+	holder.custom_minimum_size = Vector2(36, 36)
+	holder.draw.connect(func():
+		var c := holder.size * 0.5
+		holder.draw_circle(c, 17.0, Color(0.10, 0.10, 0.15, 0.85))
+		holder.draw_arc(c, 17.0, -PI * 0.5, TAU * 0.72 - PI * 0.5, 32, Color(1.0, 0.64, 0.36, 0.95), 2.5, true)
+		holder.draw_arc(c, 17.0, TAU * 0.72 - PI * 0.5, TAU * 1.0 - PI * 0.5, 16, Color(1.0, 1.0, 1.0, 0.16), 2.0, true)
+	)
+
+	var v := VBoxContainer.new()
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", -4)
+	holder.add_child(v)
+
+	var cap := Label.new()
+	cap.text = "УР."
+	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cap.add_theme_font_size_override("font_size", 7)
+	cap.add_theme_color_override("font_color", Color(0.86, 0.88, 0.94, 0.82))
+	v.add_child(cap)
+
+	var n := Label.new()
+	n.text = num_text
+	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	n.add_theme_font_size_override("font_size", 13)
+	n.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.98))
+	v.add_child(n)
+	return holder
 
 func _build_toast() -> void:
 	_toast_panel = PanelContainer.new()
 	_toast_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_toast_panel.offset_right = -28
+	_toast_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_toast_panel.offset_right = -32
 	_toast_panel.offset_left = -380
-	_toast_panel.offset_bottom = -76
-	_toast_panel.offset_top = -124
+	_toast_panel.offset_bottom = -28
+	_toast_panel.offset_top = -78
 	_toast_panel.modulate.a = 0.0
-	_toast_panel.add_theme_stylebox_override("panel", _make_box(Color(0.10, 0.10, 0.16, 0.90), Color(0.96, 0.76, 0.36, 0.85), 10, 1, 12, 6))
+	_toast_panel.add_theme_stylebox_override("panel", _make_pill_style(Color(0.10, 0.11, 0.17, 0.88), Color(0.22, 0.90, 0.94, 0.72), 10))
 	add_child(_toast_panel)
+
 	_toast_label = Label.new()
 	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_toast_label.add_theme_font_size_override("font_size", 14)
+	_toast_label.add_theme_color_override("font_color", Color(0.96, 0.98, 1.0, 0.98))
 	_toast_panel.add_child(_toast_label)
 
 func _show_toast(msg: String) -> void:
@@ -431,22 +442,46 @@ func _show_toast(msg: String) -> void:
 	if _toast_tween and _toast_tween.is_valid():
 		_toast_tween.kill()
 	_toast_tween = create_tween()
-	_toast_tween.tween_property(_toast_panel, "modulate:a", 1.0, 0.16)
+	_toast_tween.tween_property(_toast_panel, "modulate:a", 1.0, 0.18)
 	_toast_tween.tween_interval(2.0)
-	_toast_tween.tween_property(_toast_panel, "modulate:a", 0.0, 0.32)
+	_toast_tween.tween_property(_toast_panel, "modulate:a", 0.0, 0.35)
 
 func _build_fade_in() -> void:
 	_fade_overlay = ColorRect.new()
 	_fade_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_fade_overlay.color = Color(0.05, 0.05, 0.09, 1.0)
+	_fade_overlay.color = Color(0.06, 0.06, 0.10, 1.0)
 	_fade_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_fade_overlay)
-	create_tween().tween_property(_fade_overlay, "modulate:a", 0.0, 0.22)
+	var tw := create_tween()
+	tw.tween_property(_fade_overlay, "modulate:a", 0.0, 0.22)
 
-func _fade_to(scene_path: String) -> void:
+func _on_play_pressed() -> void:
 	AudioManager.play_ui_apply()
+	var tw := create_tween()
+	tw.tween_property(_fade_overlay, "modulate:a", 1.0, 0.18)
+	tw.tween_callback(func():
+		get_tree().change_scene_to_file("res://scenes/Game.tscn")
+	)
+
+func _on_shop_pressed() -> void:
+	AudioManager.play_ui_apply(-1.5, 1.08)
 	var tw := create_tween()
 	tw.tween_property(_fade_overlay, "modulate:a", 1.0, 0.16)
 	tw.tween_callback(func():
-		get_tree().change_scene_to_file(scene_path)
+		get_tree().change_scene_to_file(SHOP_SCENE)
 	)
+
+func _on_settings_pressed() -> void:
+	AudioManager.play_ui_apply(-2.0, 1.06)
+	var tw := create_tween()
+	tw.tween_property(_fade_overlay, "modulate:a", 1.0, 0.16)
+	tw.tween_callback(func():
+		get_tree().change_scene_to_file(SETTINGS_SCENE)
+	)
+
+func _on_exit_pressed() -> void:
+	AudioManager.play_ui_back()
+	if OS.has_feature("ios"):
+		_show_toast("На iOS сверните приложение жестом «Домой»")
+	else:
+		get_tree().quit()

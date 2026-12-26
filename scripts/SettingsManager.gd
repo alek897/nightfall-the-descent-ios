@@ -15,7 +15,7 @@ const DEFAULT_CONTROL_SCHEME := 0       # 0=Сенсор, 1=Геймпад
 const DEFAULT_AUTO_AIM := true
 
 # Default Shop & Wardrobe state
-const DEFAULT_PLAYER_MONEY := 2450800
+const DEFAULT_PLAYER_MONEY := 0
 const DEFAULT_OWNS_HOODY := false
 const DEFAULT_EQUIPPED_HOODY := false
 
@@ -78,6 +78,7 @@ func save_settings() -> void:
 	cfg.set_value("controls", "auto_aim", auto_aim)
 
 	cfg.set_value("shop", "player_money", player_money)
+	cfg.set_value("shop", "money_version", 2)
 	cfg.set_value("shop", "owns_hoody", owns_hoody)
 	cfg.set_value("shop", "equipped_hoody", equipped_hoody)
 
@@ -100,6 +101,9 @@ func load_settings() -> void:
 	player_money = int(cfg.get_value("shop", "player_money", DEFAULT_PLAYER_MONEY))
 	owns_hoody = bool(cfg.get_value("shop", "owns_hoody", DEFAULT_OWNS_HOODY))
 	equipped_hoody = bool(cfg.get_value("shop", "equipped_hoody", DEFAULT_EQUIPPED_HOODY))
+	if int(cfg.get_value("shop", "money_version", 1)) < 2:
+		player_money = DEFAULT_PLAYER_MONEY  # разовый сброс старого стартового баланса
+		save_settings()
 	if not owns_hoody:
 		equipped_hoody = false
 

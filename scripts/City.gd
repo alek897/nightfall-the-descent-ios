@@ -33,6 +33,8 @@ var _city_spawn_points: Array[Vector3] = [
 	Vector3(48.0, 0.05, 22.0),
 ]
 
+var _sun: DirectionalLight3D
+
 func _ready() -> void:
 	_build_gta6_environment()
 	_build_ground_and_road()
@@ -53,6 +55,13 @@ func _ready() -> void:
 	_setup_omon_ai_manager()
 	_spawn_player_raptor()
 	_spawn_initial_police()
+	var cycle: Node3D = preload("res://scripts/WorldCycle.gd").new()
+	cycle.sun = _sun
+	cycle.player = player
+	for n in get_children():
+		if n is WorldEnvironment:
+			cycle.env = n.environment
+	add_child(cycle)
 
 func _process(delta: float) -> void:
 	if player == null or player.is_dead:
@@ -584,6 +593,7 @@ func _build_gta6_lighting() -> void:
 	sun.shadow_bias = 0.05
 	sun.directional_shadow_max_distance = 65.0
 	add_child(sun)
+	_sun = sun
 
 	var rim := DirectionalLight3D.new()
 	rim.rotation_degrees = Vector3(-28.0, 128.0, 0.0)

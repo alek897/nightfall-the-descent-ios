@@ -57,7 +57,15 @@ var hp: float = 100.0
 var max_hp: float = 100.0
 var armor: float = 78.0
 var max_armor: float = 100.0
-var money: int = 2450800
+var money: int:
+	get:
+		return SettingsManager.player_money
+	set(value):
+		SettingsManager.player_money = maxi(0, value)
+		SettingsManager.save_settings()
+var hit_time: float = 0.0
+var kill_time: float = 0.0
+var kill_reward: int = 0
 var wanted_stars: int = 0
 var equipped_weapon: String = "fist" # "ak74" или "fist"
 var ammo_mag: int = 30
@@ -116,8 +124,6 @@ func _ready() -> void:
 	floor_constant_speed = true
 
 	global_position = spawn_position
-	if SettingsManager != null:
-		money = SettingsManager.player_money
 	_load_player_model()
 	_setup_animations()
 	_update_weapon_visibility()
@@ -241,9 +247,15 @@ func _attach_ak74_to_hand(char_root: Node3D) -> void:
 	_muzzle_light.visible = false
 	_ak74_pivot.add_child(_muzzle_light)
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	hit_time = maxf(0.0, hit_time - delta)
+	kill_time = maxf(0.0, kill_time - delta)
+	var want_aim := is_aiming or is_fire_held or _ak74_kick > 0.001
+	_aim_blend = move_toward(_aim_blend, 1.0 if want_aim else 0.0, delta * 7.0)
 	_update_ak74_two_hand_pose()
 	_update_hoody_pose()
+
+var _aim_blend: float = 0.0
 
 func _update_ak74_two_hand_pose() -> void:
 	if _skel == null:
@@ -266,7 +278,10 @@ func _update_ak74_two_hand_pose() -> void:
 	if (is_aiming or is_fire_held) and camera_rig != null:
 		pitch_off = clampf(camera_rig.pitch_rad * 0.55, deg_to_rad(-22.0), deg_to_rad(22.0))
 	var aim_dir: Vector3 = (fwd + Vector3.UP * sin(pitch_off)).normalized()
-	var z_axis: Vector3 = aim_dir
+	var run: float = clampf(Vector2(velocity.x, velocity.z).length() / 5.0, 0.0, 1.0)
+	var sway: float = sin(Time.get_ticks_msec() * 0.012) * run * (1.0 - _aim_blend)
+	var low_dir: Vector3 = (fwd * 0.62 - char_right * 0.55 - Vector3.UP * (0.5 - sway * 0.08)).normalized()
+	var z_axis: Vector3 = low_dir.slerp(aim_dir, _aim_blend).normalized()
 	var up_proj: Vector3 = Vector3.UP - z_axis * Vector3.UP.dot(z_axis)
 	var y_axis: Vector3 = up_proj.normalized() if up_proj.length_squared() > 0.001 else Vector3.UP
 	var x_axis: Vector3 = y_axis.cross(z_axis).normalized()
@@ -282,6 +297,7 @@ func _update_ak74_two_hand_pose() -> void:
 		+ char_right * (-0.012)
 		+ fwd * (0.045 - _ak74_kick * 0.55)
 	)
+	butt_world += (Vector3.UP * (-0.14 + sway * 0.02) + fwd * 0.07 + char_right * 0.02) * (1.0 - _aim_blend)
 	# В локальных координатах AK74Pivot (до scale) тыльник приклада находится в (0, -0.037, -0.451)
 	var local_butt := Vector3(0.0, -0.037, -0.451) * sc
 	var pivot_origin: Vector3 = butt_world - (basis * local_butt)
@@ -294,12 +310,12 @@ func _update_ak74_two_hand_pose() -> void:
 
 	# 3. Двухкостная IK для ОБЕИХ рук: правая на рукоять, левая под цевьё (1в1 как на фото)
 	var r_pole_world: Vector3 = p_r_shoulder + Vector3.DOWN * 0.45 + char_right * 0.50 - fwd * 0.25
-	_solve_two_bone_ik(_r_upper_idx, _r_fore_idx, _r_hand_idx, right_grip_world, r_pole_world)
+	_solve_two_bone_ik(_r_upper_idx, _r_fore_idx, _r_hand_idx, right_grip_world - z_axis * 0.055, r_pole_world)
 
 	if _l_upper_idx != -1 and _l_fore_idx != -1 and _l_hand_idx != -1:
 		var p_l_shoulder: Vector3 = _skel.to_global(_skel.get_bone_global_pose(_l_upper_idx).origin)
 		var l_pole_world: Vector3 = p_l_shoulder + Vector3.DOWN * 0.50 - char_right * 0.30 - fwd * 0.18
-		_solve_two_bone_ik(_l_upper_idx, _l_fore_idx, _l_hand_idx, left_handguard_world, l_pole_world)
+		_solve_two_bone_ik(_l_upper_idx, _l_fore_idx, _l_hand_idx, left_handguard_world - y_axis * 0.035 - x_axis * 0.02, l_pole_world)
 
 func _solve_two_bone_ik(upper_idx: int, fore_idx: int, hand_idx: int, target_world: Vector3, pole_world: Vector3) -> void:
 	var t_up: Transform3D = _skel.get_bone_global_pose(upper_idx)
@@ -578,7 +594,12 @@ func melee_attack() -> void:
 		if cop != null and cop.has_method("take_damage"):
 			var d: float = global_position.distance_to(cop.global_position)
 			if d <= 2.15:
+				var alive: bool = cop.get("hp") > 0.0
 				cop.take_damage(20.0, false)
+				if alive:
+					hit_time = 0.18
+					if cop.get("hp") <= 0.0:
+						_on_kill(cop)
 				CombatVFX.spawn_blood_burst(get_parent(), cop.global_position + Vector3(0.0, 1.2, 0.0), (global_position - cop.global_position).normalized())
 
 func fire_weapon() -> bool:
@@ -622,10 +643,13 @@ func fire_weapon() -> bool:
 			hit_end = res["position"]
 			var hit_n: Vector3 = res["normal"]
 			var col: Object = res["collider"]
-			if col != null and col.is_in_group("police") and col.has_method("take_damage"):
+			if col != null and col.is_in_group("police") and col.has_method("take_damage") and col.get("hp") > 0.0:
 				hit_cop = true
 				var is_head: bool = (hit_end.y - (col as Node3D).global_position.y) >= 1.48
 				col.call("take_damage", 25.0, is_head)
+				hit_time = 0.18
+				if col.get("hp") <= 0.0:
+					_on_kill(col)
 				CombatVFX.spawn_blood_burst(vfx_root, hit_end, hit_n)
 			else:
 				CombatVFX.spawn_bullet_hole(vfx_root, hit_end, hit_n)
@@ -648,6 +672,12 @@ func reload_weapon() -> bool:
 	_reload_timer = ak74_reload_time
 	AudioManager.play_rifle_reload()
 	return true
+
+func _on_kill(victim: Object) -> void:
+	kill_reward = 25000 if (victim as Node).is_in_group("omon") else 15000
+	kill_time = 0.9
+	Engine.time_scale = 0.35
+	get_tree().create_timer(0.3, true, false, true).timeout.connect(func(): Engine.time_scale = 1.0)
 
 func take_damage(amount: float) -> void:
 	if is_dead:
@@ -742,6 +772,10 @@ func _update_footsteps(delta: float, h_speed: float) -> void:
 
 func respawn() -> void:
 	is_dead = false
+	Engine.time_scale = 1.0
+	is_aiming = false
+	is_on_phone = false
+	kill_time = 0.0
 	hp = max_hp
 	armor = max_armor * 0.78
 	wanted_stars = 0

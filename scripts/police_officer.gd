@@ -243,6 +243,9 @@ func take_damage(amount: float, from_head: bool = false) -> void:
 	_hit_count += 1
 	if hp <= 0.0:
 		state = State.DEFEATED
+		if target_player != null:
+			var to_shooter: Vector3 = target_player.global_position - global_position
+			_model_pivot.rotation.y = atan2(to_shooter.x, to_shooter.z) + randf_range(-0.5, 0.5)
 		_weapon_visible = false
 		if _ak74_pivot != null:
 			_ak74_pivot.visible = false
@@ -267,7 +270,7 @@ func take_damage(amount: float, from_head: bool = false) -> void:
 				_corpse_vel = away.normalized() * 1.65
 				_corpse_spin = randf_range(-0.6, 0.6)
 
-		_play_anim("fall", 0.14, 1.0, true)
+		_play_anim("fall", 0.14, 1.35 if from_head else randf_range(0.9, 1.15), true)
 		AudioManager.play_crouch()
 		if target_player != null:
 			target_player.money += 15000

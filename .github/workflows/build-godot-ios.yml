@@ -43,6 +43,7 @@ jobs:
           rm -rf templates.tpz templates_tmp
 
           test -f "$TARGET_DIR/ios.zip"
+          ls -lh "$TARGET_DIR/" | grep -E "ios\.zip|version\.txt"
           godot --version
 
       - name: Import project resources

@@ -50,6 +50,9 @@ func _ready() -> void:
 	player.spawn_position = spawn
 	player.global_position = spawn
 	player.set_physics_process(true)
+	var door: Vector3 = world.ground(-7.0, 86.0)
+	touch_controls.set_door_zone(door, "ВОЙТИ В ДОМ", "res://scenes/Game.tscn")
+	world._ring(door, "МОЙ ДОМ")
 	touch_controls.setup(player, player.camera_rig)
 	_setup_omon_ai_manager()
 	preload("res://scripts/TokyoWorld.gd").mark("машина Raptor")
@@ -79,7 +82,7 @@ func _process(delta: float) -> void:
 		_omon_dispatched = false
 		_cleanup_omon()
 
-	if player.wanted_stars >= 5 and not _omon_dispatched:
+	if player.wanted_stars >= 4 and not _omon_dispatched:
 		_omon_dispatched = true
 		_dispatch_omon_squad()
 
@@ -164,44 +167,21 @@ func _dispatch_omon_squad() -> void:
 	var omon_script := load("res://scripts/omon_officer.gd") as GDScript
 	if omon_script == null:
 		return
-	# Спавним новый полицейский Ford F-150 Raptor ОМОН далеко по бульвару
-	# точки на дорогах Токио: берём ту, что примерно в 55 м от игрока
-	var spawn_pos := Vector3(-1.0, 0.8, 55.0)
-	for road in [Vector3(-55.0, 0.8, -4.0), Vector3(55.0, 0.8, -4.0), Vector3(-1.0, 0.8, -55.0), Vector3(-90.0, 0.8, -4.0), Vector3(115.0, 0.8, -4.0)]:
-		if absf(road.distance_to(player.global_position) - 55.0) < absf(spawn_pos.distance_to(player.global_position) - 55.0):
-			spawn_pos = road
-	var to_player: Vector3 = player.global_position - spawn_pos
-
-	var omon_car := OMONRaptorVehicle.new()
-	omon_car.name = "OmonRaptorTruck"
-	omon_car.position = spawn_pos
-	omon_car.rotation.y = atan2(to_player.x, to_player.z)
-	add_child(omon_car)
-
+	var at: Vector3 = _pick_realistic_spawn_point(get_tree().get_nodes_in_group("police"))
+	if at == Vector3.INF:
+		_omon_dispatched = false # нет места — повторим в следующем кадре
+		return
 	var squad: Array[Node3D] = []
-	for i in 5:
+	for i in 4:
 		var trooper: Node3D = omon_script.new() as Node3D
-		trooper.position = spawn_pos
+		trooper.position = at + Vector3((i % 2) * 1.2, 0.1, int(i / 2) * 1.2)
 		add_child(trooper)
-		if trooper.has_method("setup"):
-			trooper.call("setup", player)
-		if trooper.has_method("set_in_vehicle"):
-			trooper.call("set_in_vehicle")
+		trooper.call("setup", player)
 		squad.append(trooper)
-
 	if _omon_squad_manager != null:
 		_omon_squad_manager.create_squad(self, squad)
 		_omon_squad_manager.on_wanted_level_changed(player.wanted_stars)
-
-	var ai := OMONRaptorAI.new()
-	ai.vehicle = omon_car
-	ai.target = player
-	ai.squad_units = squad
-	omon_car.add_child(ai)
-
-	omon_car.start_pursuit(player)
-	if touch_controls != null and touch_controls.has_method("_show_toast"):
-		touch_controls.call("_show_toast", "5★ ВЫЕХАЛ FORD RAPTOR ОМОНА")
+	touch_controls.call("_show_toast", "★★★★ В ГОРОДЕ ОМОН")
 
 func _update_wanted_evasion(delta: float) -> void:
 	var seen: bool = false

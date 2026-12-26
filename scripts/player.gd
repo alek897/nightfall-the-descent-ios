@@ -270,9 +270,12 @@ func _update_ak74_two_hand_pose() -> void:
 	# Всегда сбрасываем прошлый оверрайд, чтобы не накапливалась ошибка IK
 	_skel.clear_bones_global_pose_override()
 
-	if _ak74_pivot == null or not _ak74_pivot.visible or equipped_weapon != "ak74":
+	if _ak74_pivot == null or _r_upper_idx == -1 or _r_fore_idx == -1 or _r_hand_idx == -1 or _l_upper_idx == -1:
 		return
-	if _r_upper_idx == -1 or _r_fore_idx == -1 or _r_hand_idx == -1:
+	if equipped_weapon != "ak74":
+		_ak_on_back()
+		if equipped_weapon == "pm":
+			_pose_pistol()
 		return
 
 	# 1. Привязываем приклад AK-74M точно к правому плечу (как на обоих фото)
@@ -374,8 +377,61 @@ func _solve_two_bone_ik(upper_idx: int, fore_idx: int, hand_idx: int, target_wor
 	var new_t_ha := Transform3D(Basis(q_fo) * t_ha.basis, new_hand)
 	_skel.set_bone_global_pose_override(hand_idx, new_t_ha, 1.0, true)
 
+static var has_pm: bool = false
+var _pm_pivot: Node3D = null
+var _stash: Array[int] = [8, 32, 8] # запас второго оружия: магазин, резерв, размер
+
+func pick_up_pm() -> void:
+	has_pm = true
+	equip_weapon("pm")
+
+func _swap_ammo() -> void:
+	var t: Array[int] = [ammo_mag, ammo_reserve, ammo_mag_size]
+	ammo_mag = _stash[0]
+	ammo_reserve = _stash[1]
+	ammo_mag_size = _stash[2]
+	_stash = t
+
+func _pose_pistol() -> void:
+	if _pm_pivot == null:
+		_pm_pivot = Node3D.new()
+		add_child(_pm_pivot)
+		var gun: Node3D = (load("res://assets/models/makarov_pm.glb") as PackedScene).instantiate()
+		var b := Basis(Vector3.UP, PI * 0.5).scaled(Vector3.ONE * 0.068)
+		gun.transform = Transform3D(b, -(b * Vector3(0.45, -0.6, 0.0)))
+		_pm_pivot.add_child(gun)
+	_pm_pivot.visible = true
+	var fwd: Vector3 = model_pivot.global_basis.z.normalized()
+	var right: Vector3 = fwd.cross(Vector3.UP).normalized()
+	var sh: Vector3 = _skel.to_global(_skel.get_bone_global_pose(_r_upper_idx).origin)
+	var pitch: float = 0.0
+	if camera_rig != null:
+		pitch = clampf(camera_rig.pitch_rad * 0.55, -0.4, 0.4) * _aim_blend
+	var z: Vector3 = (fwd + Vector3.UP * lerpf(-0.9, sin(pitch), _aim_blend)).normalized()
+	var x: Vector3 = Vector3.UP.cross(z).normalized()
+	var grip: Vector3 = sh + fwd * lerpf(0.22, 0.46, _aim_blend) - right * 0.13 + Vector3.UP * lerpf(-0.38, -0.02, _aim_blend)
+	_pm_pivot.global_transform = Transform3D(Basis(x, z.cross(x), z), grip)
+	_solve_two_bone_ik(_r_upper_idx, _r_fore_idx, _r_hand_idx, grip - z * 0.05, sh + Vector3.DOWN * 0.5 + right * 0.4)
+	if _l_upper_idx != -1:
+		var ls: Vector3 = _skel.to_global(_skel.get_bone_global_pose(_l_upper_idx).origin)
+		_solve_two_bone_ik(_l_upper_idx, _l_fore_idx, _l_hand_idx, grip - z * 0.04 - x * -0.04 + Vector3.DOWN * 0.04, ls + Vector3.DOWN * 0.5 - right * 0.4)
+
+func _ak_on_back() -> void:
+	var fwd: Vector3 = model_pivot.global_basis.z.normalized()
+	var right: Vector3 = fwd.cross(Vector3.UP).normalized()
+	var a: Vector3 = _skel.to_global(_skel.get_bone_global_pose(_r_upper_idx).origin)
+	var c: Vector3 = _skel.to_global(_skel.get_bone_global_pose(_l_upper_idx).origin)
+	var z: Vector3 = (Vector3.UP * 0.8 - right * 0.6).normalized() # ствол вверх к левому плечу
+	var y: Vector3 = -fwd
+	var b := Basis(y.cross(z).normalized(), y, z).orthonormalized()
+	_ak74_pivot.global_transform = Transform3D(b.scaled(Vector3.ONE * 0.92), (a + c) * 0.5 - fwd * 0.17 + Vector3.DOWN * 0.22)
+
 func equip_weapon(weapon_id: String) -> void:
-	if weapon_id != "ak74" and weapon_id != "fist":
+	if weapon_id == "ak74" and equipped_weapon == "ak74" and has_pm:
+		weapon_id = "pm" # повторный выбор АК достаёт пистолет
+	if (weapon_id == "pm") != (equipped_weapon == "pm") and (weapon_id == "pm" or weapon_id == "ak74" or weapon_id == "fist"):
+		_swap_ammo()
+	if weapon_id != "ak74" and weapon_id != "fist" and weapon_id != "pm":
 		return
 	equipped_weapon = weapon_id
 	is_reloading = false
@@ -388,8 +444,10 @@ func equip_weapon(weapon_id: String) -> void:
 
 func _update_weapon_visibility() -> void:
 	if _ak74_pivot != null:
-		_ak74_pivot.visible = (equipped_weapon == "ak74")
-	if equipped_weapon != "ak74" and _skel != null:
+		_ak74_pivot.visible = true
+	if _pm_pivot != null:
+		_pm_pivot.visible = (equipped_weapon == "pm")
+	if equipped_weapon == "fist" and _skel != null:
 		_skel.clear_bones_global_pose_override()
 
 
@@ -648,7 +706,7 @@ func fire_weapon() -> bool:
 
 	is_on_phone = false
 	ammo_mag -= 1
-	_fire_cooldown = ak74_fire_rate
+	_fire_cooldown = 0.28 if equipped_weapon == "pm" else ak74_fire_rate
 	_ak74_kick = 0.065
 	_muzzle_timer = 0.045
 	if _muzzle_light != null:
@@ -660,6 +718,9 @@ func fire_weapon() -> bool:
 	# GTA 6 стрельба: рейкаст строго из центра перекрестия, трассер — из дула АК-74М
 	var vfx_root: Node = get_parent()
 	var muzzle_pos: Vector3 = _muzzle_light.global_position if _muzzle_light != null else (global_position + Vector3(0.0, 1.35, 0.0))
+	if equipped_weapon == "pm" and _pm_pivot != null:
+		muzzle_pos = _pm_pivot.to_global(Vector3(0.0, 0.062, 0.128))
+	wanted_stars = maxi(wanted_stars, 2) # стрельба в городе = розыск
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
 	var hit_end: Vector3 = muzzle_pos + model_pivot.global_basis.z.normalized() * 35.0
@@ -728,6 +789,7 @@ func _on_kill(victim: Object) -> void:
 	get_tree().create_timer(0.3, true, false, true).timeout.connect(func(): Engine.time_scale = 1.0)
 
 func take_damage(amount: float) -> void:
+	amount *= 0.75 # баланс боя: урон по игроку -25%
 	if is_dead:
 		return
 	if armor > 0.0:

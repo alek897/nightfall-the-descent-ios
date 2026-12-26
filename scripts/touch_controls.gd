@@ -151,6 +151,8 @@ func _open_corpse_loot_ui(cop: Node3D) -> void:
 		var add_a: int = int(it.get("ammo", 0))
 		if add_m > 0:
 			player.money += add_m
+		if String(it.get("id", "")) == "pm":
+			player.pick_up_pm()
 		if add_a > 0:
 			player.ammo_reserve += add_a
 		if String(it.get("id", "")) == "ak74":
@@ -283,6 +285,22 @@ func _recompute_layout() -> void:
 		"id": "pause", "shape": "rect",
 		"rect": Rect2(rx - h * 0.118, ty + h * 0.032, h * 0.068, h * 0.068)
 	})
+	# Звёзды розыска под патронами, как в видео
+	var stars: int = player.wanted_stars if player != null else 0
+	if stars > 0:
+		var evading: bool = player.has_meta("wanted_evading") and bool(player.get_meta("wanted_evading"))
+		var dim: bool = evading and int(Time.get_ticks_msec() / 280) % 2 == 0
+		for i in 5:
+			_draw_star_icon(Vector2(rx - h * 0.245 + i * h * 0.046, ty + h * 0.277), h * 0.02, i >= 5 - stars, Color(1, 1, 1, 0.35 if dim else 1.0))
+		# Отсветы мигалок по краям экрана
+		if not evading:
+			var blue: bool = int(Time.get_ticks_msec() / 220) % 2 == 0
+			var vs: Vector2 = _draw_layer.get_viewport_rect().size
+			var c := Color(0.15, 0.4, 1.0) if blue else Color(1.0, 0.1, 0.15)
+			for i in 6:
+				c.a = 0.07 * (1.0 - i / 6.0)
+				_draw_layer.draw_rect(Rect2(0.0 if blue else vs.x - (i + 1) * 14.0, 0.0, (i + 1) * 14.0, vs.y), c)
+
 	# Карточка оружия справа сверху — открывает круговое меню выбора оружия
 	_buttons.append({
 		"id": "weapon_card", "shape": "rect",
@@ -671,7 +689,7 @@ func _on_draw_hud() -> void:
 	_draw_top_right_hud(font, h)
 	_draw_joystick(h)
 	_draw_all_buttons(font, h)
-	if player != null and not player.is_dead and (player.is_aiming or player.equipped_weapon == "ak74"):
+	if player != null and not player.is_dead and (player.is_aiming or player.equipped_weapon != "fist"):
 		_draw_crosshair()
 	if player != null and player.is_dead:
 		_draw_death(font)
@@ -693,7 +711,7 @@ func _draw_minimap_and_stats(font: Font, h: float) -> void:
 
 	# Тень и тёмная основа миникарты
 	_draw_layer.draw_circle(mc + Vector2(0, 3), r + 4.0, Color(0.0, 0.0, 0.0, 0.45))
-	_draw_layer.draw_circle(mc, r, Color(0.11, 0.14, 0.18, 0.90))
+	_draw_layer.draw_circle(mc, r, Color(0.32, 0.09, 0.14, 0.92) if player != null and player.wanted_stars > 0 else Color(0.11, 0.14, 0.18, 0.90))
 
 	_ensure_minimap_scene_cache()
 	var yaw: float = camera_rig.get_yaw_rad() if camera_rig != null else 0.0
@@ -817,21 +835,6 @@ func _draw_minimap_and_stats(font: Font, h: float) -> void:
 	_draw_round_rect(Rect2(bar_x, card_y + card_h * 0.62, maxf(8.0, bar_w * ar_ratio), 8.0), 4.0, Color(0.28, 0.82, 0.99, 1.0), Color(0, 0, 0, 0), 0.0)
 	_draw_layer.draw_string(font, Vector2(bar_x + bar_w + 8.0, card_y + card_h * 0.75), "БРОНЯ", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.95, 0.96, 0.99, 0.92))
 
-	# Звёзды розыска
-	var st_y: float = card_y + card_h + h * 0.015
-	var st_w: float = h * 0.255
-	var st_h: float = h * 0.054
-	_draw_round_rect(Rect2(card_x, st_y, st_w, st_h), 8.0, Color(0.10, 0.11, 0.16, 0.72), Color(1.0, 0.68, 0.42, 0.55), 1.3)
-	var stars: int = player.wanted_stars if player != null else 3
-	var is_evading: bool = player != null and player.has_meta("wanted_evading") and bool(player.get_meta("wanted_evading"))
-	var blink_dim: bool = is_evading and (int(Time.get_ticks_msec() / 280) % 2 == 0)
-	var star_col := Color(0.70, 0.84, 1.0, 0.45) if blink_dim else Color(1.0, 0.68, 0.36, 1.0)
-	for i in 5:
-		var sx: float = card_x + 20.0 + float(i) * 26.0
-		var sy: float = st_y + st_h * 0.5
-		_draw_star_icon(Vector2(sx, sy), 9.0, i < stars, star_col)
-	_draw_shield_icon(Vector2(card_x + st_w - 20.0, st_y + st_h * 0.5), 8.5, Color(1.0, 0.68, 0.44, 0.95))
-
 func _draw_top_right_hud(font: Font, h: float) -> void:
 	var rx: float = _safe_rect.end.x
 	var ty: float = _safe_rect.position.y
@@ -856,7 +859,7 @@ func _draw_top_right_hud(font: Font, h: float) -> void:
 	_draw_round_rect(w_rc, 9.0, w_fill, w_border, 1.4)
 
 	var eq: String = player.equipped_weapon if player != null else "ak74"
-	if eq == "ak74":
+	if eq != "fist":
 		_draw_ak_silhouette(w_rc.position + Vector2(18, 22), w_rc.size.x - 36.0, Color(0.95, 0.97, 1.0, 0.92))
 		var mag: int = player.ammo_mag if player != null else 30
 		var resv: int = player.ammo_reserve if player != null else 120

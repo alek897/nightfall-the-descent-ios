@@ -71,6 +71,7 @@ func push(p: Vector3, vel: Vector3) -> void:
 func step(dt: float) -> void:
 	if sleeping or dt <= 0.0:
 		return
+	dt = minf(dt, 1.0 / 30.0) # без «взрыва» тел при подвисании iPhone
 	var space: PhysicsDirectSpaceState3D = world.direct_space_state
 	var moved: float = 0.0
 	for i in pos.size():

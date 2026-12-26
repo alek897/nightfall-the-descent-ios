@@ -72,6 +72,9 @@ static func spawn_tracer(root: Node, start_pos: Vector3, end_pos: Vector3) -> vo
 		return
 	_burst(root, start_pos, diff.normalized(), _puff_mesh(0.16), Color(0.75, 0.75, 0.75, 0.3), 5, 0.9, 0.5, Vector3(0, 0.5, 0), 14.0)
 
+	_muzzle_flash(root, start_pos, diff.normalized())
+	_eject_casing(root, start_pos, diff.normalized())
+
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(0.014, 0.014, minf(dist, 14.0))
@@ -101,11 +104,38 @@ static func spawn_bullet_hole(root: Node, pos: Vector3, normal: Vector3) -> void
 	mi.mesh = _hole_mesh
 	mi.material_override = _hole_mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(mi)
+	var car: Node3D = _car_at(root, pos, n)
+	if car != null:
+		car.add_child(mi)
+	else:
+		root.add_child(mi)
 	mi.global_position = pos + n * 0.008
 	var up_ref: Vector3 = Vector3.UP if absf(n.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
 	mi.look_at(pos + n * 1.0, up_ref)
 	mi.rotate_object_local(Vector3.FORWARD, randf() * TAU)
+
+	# Выше 1.05 м от низа машины считаем стеклом: трещины и осколки
+	if car != null and pos.y - car.global_position.y > 1.05:
+		var crack := ImmediateMesh.new()
+		crack.surface_begin(Mesh.PRIMITIVE_LINES)
+		for i in 11:
+			var a: float = TAU * i / 11.0 + randf() * 0.4
+			var p := Vector3(cos(a), sin(a), 0.0) * randf_range(0.09, 0.24)
+			var m: Vector3 = p * 0.55 + Vector3(randf() - 0.5, randf() - 0.5, 0.0) * 0.04
+			for v in [Vector3.ZERO, m, m, p]:
+				crack.surface_add_vertex(v)
+		crack.surface_end()
+		var cm := MeshInstance3D.new()
+		cm.mesh = crack
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_color = Color(0.85, 0.93, 1.0)
+		cm.material_override = mat
+		mi.add_child(cm)
+		var shard := PrismMesh.new()
+		shard.size = Vector3(0.04, 0.06, 0.004)
+		_burst(root, pos, n, shard, Color(0.75, 0.9, 1.0, 0.7), 16, 0.9, 3.0, Vector3(0, -11, 0), 55.0)
+		play_sfx(root, "hit_glass", pos)
 
 	# Ограничиваем количество отверстий на стенах (36 шт) для 60 FPS на iPhone
 	_hole_pool.append(mi)
@@ -260,3 +290,65 @@ static func shout(root: Node, kind: String, pos: Vector3) -> void:
 		sound = "police_%s_1" % kind
 	if ResourceLoader.exists("res://assets/audio/%s.wav" % sound):
 		play_sfx(root, sound, pos)
+
+static func _car_at(root: Node, pos: Vector3, n: Vector3) -> Node3D:
+	var q := PhysicsRayQueryParameters3D.create(pos + n * 0.05, pos - n * 0.05)
+	var hit: Dictionary = root.get_viewport().find_world_3d().direct_space_state.intersect_ray(q)
+	var c: Node = null
+	if not hit.is_empty():
+		c = hit["collider"] as Node
+	while c != null:
+		if c.is_in_group("vehicles"):
+			return c as Node3D
+		c = c.get_parent()
+	return null
+
+static func _muzzle_flash(root: Node, pos: Vector3, dir: Vector3) -> void:
+	var q := _puff_mesh(randf_range(0.22, 0.34))
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	var g := GradientTexture2D.new()
+	g.fill = GradientTexture2D.FILL_RADIAL
+	g.fill_from = Vector2(0.5, 0.5)
+	g.fill_to = Vector2(1.0, 0.5)
+	g.gradient = Gradient.new()
+	g.gradient.colors = PackedColorArray([Color(1.0, 0.95, 0.7, 1.0), Color(1.0, 0.45, 0.05, 0.0)])
+	mat.albedo_texture = g
+	var mi := MeshInstance3D.new()
+	mi.mesh = q
+	mi.material_override = mat
+	root.add_child(mi)
+	mi.global_position = pos + dir * 0.08
+	var tw: Tween = mi.create_tween()
+	tw.tween_interval(0.045)
+	tw.tween_callback(mi.queue_free)
+
+static func _eject_casing(root: Node, muzzle: Vector3, dir: Vector3) -> void:
+	var side: Vector3 = dir.cross(Vector3.UP).normalized()
+	var m := CylinderMesh.new()
+	m.top_radius = 0.008
+	m.bottom_radius = 0.008
+	m.height = 0.04
+	m.radial_segments = 6
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.85, 0.65, 0.25)
+	mat.metallic = 0.8
+	mat.roughness = 0.3
+	var mi := MeshInstance3D.new()
+	mi.mesh = m
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi)
+	var start: Vector3 = muzzle - dir * 0.45
+	mi.global_position = start
+	var end: Vector3 = start + side * randf_range(0.6, 1.0)
+	end.y = start.y - 1.3
+	var tw: Tween = mi.create_tween()
+	tw.tween_method(func(t: float) -> void:
+		mi.global_position = start.lerp(end, t) + Vector3.UP * sin(t * PI) * 0.45
+		mi.rotation = Vector3(t * 14.0, t * 9.0, PI * 0.5), 0.0, 1.0, 0.5)
+	tw.tween_interval(3.0)
+	tw.tween_callback(mi.queue_free)

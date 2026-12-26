@@ -369,6 +369,34 @@ func _update_weapon_visibility() -> void:
 	if equipped_weapon != "ak74" and _skel != null:
 		_skel.clear_bones_global_pose_override()
 
+
+func _try_load_custom_walk_anim() -> void:
+	if _anim_player == null:
+		return
+	if not ResourceLoader.exists("res://assets/animations/walk_custom.fbx"):
+		return
+	var packed := load("res://assets/animations/walk_custom.fbx") as PackedScene
+	if packed == null:
+		return
+	var inst := packed.instantiate()
+	var ext_ap := _find_animation_player(inst)
+	if ext_ap != null:
+		var ext_list := ext_ap.get_animation_list()
+		if ext_list.size() > 0:
+			var anim := ext_ap.get_animation(ext_list[0])
+			if anim != null:
+				var dup := anim.duplicate() as Animation
+				dup.loop_mode = Animation.LOOP_LINEAR
+				var lib: AnimationLibrary = _anim_player.get_animation_library("")
+				if lib == null:
+					lib = AnimationLibrary.new()
+					_anim_player.add_animation_library("", lib)
+				if lib.has_animation("walk_custom"):
+					lib.remove_animation("walk_custom")
+				lib.add_animation("walk_custom", dup)
+				_anim_names["walk"] = "walk_custom"
+	inst.queue_free()
+
 func _setup_animations() -> void:
 	if anim_tree != null:
 		anim_tree.active = false
@@ -395,6 +423,7 @@ func _setup_animations() -> void:
 		"defeat": _pick_exact(avail, ["defeat_03", "defeat"], ""),
 	}
 
+	_try_load_custom_walk_anim()
 	if _anim_names["walk"] == "" and avail.size() > 0:
 		_anim_names["walk"] = avail[0]
 	if _anim_names["idle"] == "":

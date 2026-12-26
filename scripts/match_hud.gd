@@ -95,13 +95,20 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var ev := event as InputEventScreenTouch
 		if ev.pressed:
+			# Ignore touches that hit action buttons (Jump / Crouch / Prone / Exit)
+			var on_btn := (
+				jump_btn.get_global_rect().has_point(ev.position)
+				or crouch_btn.get_global_rect().has_point(ev.position)
+				or prone_btn.get_global_rect().has_point(ev.position)
+				or exit_btn.get_global_rect().has_point(ev.position)
+			)
 			# Left half -> Virtual Joystick
-			if ev.position.x < size.x * 0.44 and ev.position.y > size.y * 0.28 and _joy_touch_id == -1:
+			if not on_btn and ev.position.x < size.x * 0.42 and ev.position.y > size.y * 0.28 and _joy_touch_id == -1:
 				_joy_touch_id = ev.index
 				_joy_center = joy_base.global_position + joy_base.size * 0.5
 				_update_joystick(ev.position)
-			# Right side -> Camera drag look
-			elif ev.position.x >= size.x * 0.44 and _cam_touch_id == -1:
+			# Right side (away from buttons) -> Camera drag look
+			elif not on_btn and ev.position.x >= size.x * 0.42 and _cam_touch_id == -1:
 				_cam_touch_id = ev.index
 		else:
 			if ev.index == _joy_touch_id:

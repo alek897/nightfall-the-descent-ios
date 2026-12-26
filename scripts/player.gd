@@ -1,6 +1,10 @@
 class_name Player
 extends CharacterBody3D
 
+const Ragdoll = preload("res://scripts/Ragdoll.gd")
+var _ragdoll: Ragdoll = null
+var _hoody_was: bool = false
+
 const MODEL_PATH: String = "res://characters/player.glb"
 const AK74_MODEL_PATH: String = "res://assets/models/ak74.glb"
 const HOODY_MODEL_PATH: String = "res://assets/models/hoody.glb"
@@ -259,6 +263,8 @@ func _process(delta: float) -> void:
 var _aim_blend: float = 0.0
 
 func _update_ak74_two_hand_pose() -> void:
+	if is_dead:
+		return
 	if _skel == null:
 		return
 	# Всегда сбрасываем прошлый оверрайд, чтобы не накапливалась ошибка IK
@@ -591,17 +597,43 @@ func melee_attack() -> void:
 	_action_lock_timer = minf(_get_anim_duration(keys[idx], 0.72), 0.82)
 	_play_anim(keys[idx], 0.12, 1.2, true)
 	AudioManager.play_ui_back(-2.0, 0.82 + float(idx) * 0.08)
+	var target: Node3D = null
+	var best: float = 2.8
 	for cop in get_tree().get_nodes_in_group("police"):
-		if cop != null and cop.has_method("take_damage"):
-			var d: float = global_position.distance_to(cop.global_position)
-			if d <= 2.15:
-				var alive: bool = cop.get("hp") > 0.0
-				cop.take_damage(20.0, false)
-				if alive:
-					hit_time = 0.18
-					if cop.get("hp") <= 0.0:
-						_on_kill(cop)
-				CombatVFX.spawn_blood_burst(get_parent(), cop.global_position + Vector3(0.0, 1.2, 0.0), (global_position - cop.global_position).normalized())
+		if float(cop.get("hp")) > 0.0 and global_position.distance_to(cop.global_position) < best:
+			best = global_position.distance_to(cop.global_position)
+			target = cop
+	if target == null:
+		return
+	var to: Vector3 = target.global_position - global_position
+	to.y = 0.0
+	model_pivot.rotation.y = atan2(to.x, to.z)
+	camera_rig.melee_time = 2.0
+	var step: Vector3 = to.normalized() * maxf(0.0, best - 0.95)
+	for i in 10:
+		move_and_collide(step / 10.0)
+		await get_tree().physics_frame
+	if is_dead or not is_instance_valid(target) or float(target.get("hp")) <= 0.0 or global_position.distance_to(target.global_position) > 1.8:
+		return
+	var finisher: bool = idx == 2
+	var hit_pos: Vector3 = target.global_position + Vector3(0.0, 1.45, 0.0)
+	target.call("take_damage", 40.0 if finisher else 20.0, idx != 1)
+	target.call("knockback", to.normalized() * (4.0 if finisher else 1.5))
+	hit_time = 0.18
+	CombatVFX.play_sfx(get_parent(), "punch", hit_pos, 3.0)
+	camera_rig.punch(finisher)
+	if float(target.get("hp")) <= 0.0:
+		CombatVFX.spawn_blood_burst(get_parent(), hit_pos, -to.normalized())
+		_on_kill(target)
+	else:
+		CombatVFX.slowmo(get_tree(), 0.08, 0.08 if finisher else 0.045)
+
+func flinch() -> void:
+	if is_dead:
+		return
+	_action_lock_timer = 0.25
+	_play_anim("hit_1", 0.06, 1.4, true)
+	camera_rig.punch(false)
 
 func fire_weapon() -> bool:
 	if equipped_weapon == "fist":
@@ -710,7 +742,18 @@ func take_damage(amount: float) -> void:
 		if camera_rig != null:
 			camera_rig.is_aiming = false
 		_action_lock_timer = 99.0
-		_play_anim("defeat", 0.15, 1.0, true)
+		var rd: Ragdoll = Ragdoll.new()
+		if _skel != null:
+			_skel.clear_bones_global_pose_override()
+		if vehicle == null and _skel != null and rd.setup(_skel, get_world_3d(), global_position.y, -model_pivot.global_basis.z.normalized() * 2.2, false):
+			_ragdoll = rd
+			if _anim_player != null:
+				_anim_player.stop(true)
+			if _hoody_pivot != null:
+				_hoody_was = _hoody_pivot.visible
+				_hoody_pivot.visible = false
+		else:
+			_play_anim("defeat", 0.15, 1.0, true)
 		AudioManager.play_crouch()
 	else:
 		_action_lock_timer = 0.35
@@ -807,6 +850,12 @@ func respawn() -> void:
 	_action_lock_timer = 0.0
 	global_position = spawn_position
 	velocity = Vector3.ZERO
+	if _ragdoll != null:
+		_ragdoll = null
+		_skel.reset_bone_poses()
+		_current_anim = ""
+		if _hoody_pivot != null:
+			_hoody_pivot.visible = _hoody_was
 	_play_anim("idle", 0.1, 1.0, true)
 	for cop in get_tree().get_nodes_in_group("police"):
 		if cop != null and cop.has_method("reset_peaceful"):
@@ -814,6 +863,10 @@ func respawn() -> void:
 
 func _physics_process(delta: float) -> void:
 	if is_dead:
+		if _ragdoll != null and not _ragdoll.sleeping:
+			_ragdoll.step(delta)
+			global_position = Vector3(_ragdoll.pos[0].x, global_position.y, _ragdoll.pos[0].z)
+			_ragdoll.apply()
 		velocity.x = lerpf(velocity.x, 0.0, 1.0 - exp(-10.0 * delta))
 		velocity.z = lerpf(velocity.z, 0.0, 1.0 - exp(-10.0 * delta))
 		if not is_on_floor():

@@ -16,6 +16,7 @@ var _exit_button: Button
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_background()
+	_show_boot_log.call_deferred()
 	_build_top_right_hud()
 	_build_left_menu()
 	_build_bottom_left_footer()
@@ -463,6 +464,7 @@ func _on_play_pressed() -> void:
 	var tw := create_tween()
 	tw.tween_property(_fade_overlay, "modulate:a", 1.0, 0.18)
 	tw.tween_callback(func():
+		preload("res://scripts/TokyoWorld.gd").mark("сцена города и игрок")
 		get_tree().change_scene_to_file("res://scenes/City.tscn")
 	)
 
@@ -494,3 +496,14 @@ func _on_exit_pressed() -> void:
 		_show_toast("На iOS сверните приложение жестом «Домой»")
 	else:
 		get_tree().quit()
+
+func _show_boot_log() -> void:
+	var s: String = FileAccess.get_file_as_string("user://boot.txt")
+	if s == "" or s == "OK":
+		return
+	var l := Label.new()
+	l.text = "Прошлый вылет на этапе: " + s
+	l.position = Vector2(40, 140)
+	l.add_theme_font_size_override("font_size", 30)
+	l.add_theme_color_override("font_color", Color.YELLOW)
+	add_child(l)

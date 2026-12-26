@@ -3,10 +3,10 @@ extends Node3D
 
 ## Камера 3-го лица 1в1 как на втором видео: всегда чётко за игроком, не дёргается и не убегает
 @export_group("Presets")
-@export var preset_distances: PackedFloat32Array = PackedFloat32Array([1.55, 1.95, 2.55])
+@export var preset_distances: PackedFloat32Array = PackedFloat32Array([1.65, 1.94, 2.4])
 @export var preset_shoulders: PackedFloat32Array = PackedFloat32Array([0.38, 0.35, 0.25])
-@export var preset_heights: PackedFloat32Array = PackedFloat32Array([1.46, 1.54, 1.66])
-@export var preset_default_pitches_deg: PackedFloat32Array = PackedFloat32Array([-5.0, -7.5, -12.0])
+@export var preset_heights: PackedFloat32Array = PackedFloat32Array([1.6, 1.65, 1.75])
+@export var preset_default_pitches_deg: PackedFloat32Array = PackedFloat32Array([-4.0, -6.0, -11.0])
 @export_range(0, 2, 1) var default_preset_index: int = 1
 
 @export_group("Rotation & Limits")
@@ -17,13 +17,13 @@ extends Node3D
 @export var invert_y: bool = false
 
 @export_group("FOV & Aim")
-@export var fov_idle_walk: float = 47.0
-@export var fov_jog: float = 50.0
+@export var fov_idle_walk: float = 50.0
+@export var fov_jog: float = 51.0
 @export var fov_sprint: float = 54.0
-@export var fov_aim: float = 35.0
+@export var fov_aim: float = 40.0
 @export var fov_transition_time: float = 0.25
 @export var sprint_extra_distance: float = 0.28
-@export var aim_distance: float = 1.42
+@export var aim_distance: float = 1.7
 @export var aim_shoulder: float = 0.56
 @export var crouch_height_offset: float = -0.44
 
@@ -56,6 +56,10 @@ extends Node3D
 @onready var spring_arm: SpringArm3D = $Yaw/Pitch/Shoulder/SpringArm3D
 @onready var camera: Camera3D = $Yaw/Pitch/Shoulder/Camera3D
 
+## Позиция персонажа на экране (доля ширины слева), одинакова на любом айфоне
+@export var screen_x_normal: float = 0.37
+@export var screen_x_aim: float = 0.24
+var melee_time: float = 0.0
 var current_preset: int = 1
 var yaw_rad: float = 0.0
 var pitch_rad: float = deg_to_rad(-7.5)
@@ -113,6 +117,11 @@ func setup(player_body: CharacterBody3D) -> void:
 
 func add_recoil(amount_deg: float = 0.85) -> void:
 	_recoil_pitch = clampf(_recoil_pitch + deg_to_rad(amount_deg), 0.0, deg_to_rad(4.5))
+	yaw_rad += deg_to_rad(randf_range(-0.22, 0.22))
+
+func punch(heavy: bool) -> void:
+	add_recoil(3.0 if heavy else 1.5)
+	_current_fov -= 5.0 if heavy else 2.5
 
 func queue_look_delta_deg(delta_deg: Vector2) -> void:
 	var sm_sens: float = clampf(SettingsManager.look_sensitivity / 60.0, 0.35, 2.2)
@@ -185,7 +194,7 @@ func step_camera(
 	_current_crouch_y = lerpf(_current_crouch_y, target_crouch_y, 1.0 - exp(-12.0 * delta))
 
 	# 2. Жёстко-плавная привязка точки опоры к игроку (персонаж НИКОГДА не убегает от камеры)
-	var desired_pivot: Vector3 = _target_player.global_position + Vector3(0.0, _get_target_height() + _current_crouch_y, 0.0)
+	var desired_pivot: Vector3 = _target_player.global_position + Vector3(0.0, (1.55 if is_aiming else _get_target_height()) + _current_crouch_y, 0.0)
 	_current_pivot_pos.x = lerpf(_current_pivot_pos.x, desired_pivot.x, 1.0 - exp(-follow_k_horizontal * delta))
 	_current_pivot_pos.z = lerpf(_current_pivot_pos.z, desired_pivot.z, 1.0 - exp(-follow_k_horizontal * delta))
 	_current_pivot_pos.y = lerpf(_current_pivot_pos.y, desired_pivot.y, 1.0 - exp(-follow_k_vertical * delta))
@@ -229,12 +238,18 @@ func step_camera(
 	yaw_node.rotation = Vector3(0.0, yaw_rad, 0.0)
 	pitch_node.rotation = Vector3(pitch_rad + _recoil_pitch, 0.0, 0.0)
 
-	var desired_shoulder: float = aim_shoulder if is_aiming else _get_target_shoulder()
+	var desired_dist: float = aim_distance if is_aiming else _get_target_distance(gait_mode == 2 and horizontal_speed > 0.2)
+	if melee_time > 0.0:
+		melee_time -= delta
+		desired_dist = 2.6
+		pitch_rad = lerpf(pitch_rad, deg_to_rad(-18.0), 1.0 - exp(-4.0 * delta))
+	var vp: Vector2 = get_viewport().get_visible_rect().size
+	var frac: float = screen_x_aim if is_aiming else screen_x_normal
+	var desired_shoulder: float = (0.5 - frac) * 2.0 * desired_dist * tan(deg_to_rad(camera.fov * 0.5)) * vp.x / vp.y
 	var safe_shoulder: float = _check_shoulder_raycast(desired_shoulder)
 	_current_shoulder_x = lerpf(_current_shoulder_x, safe_shoulder, 1.0 - exp(-16.0 * delta))
 	shoulder_node.position = Vector3(_current_shoulder_x, 0.0, 0.0)
 
-	var desired_dist: float = aim_distance if is_aiming else _get_target_distance(gait_mode == 2 and horizontal_speed > 0.2)
 	spring_arm.spring_length = desired_dist
 	spring_arm.force_update_transform()
 	var hit_len: float = maxf(spring_arm.get_hit_length(), 0.60)

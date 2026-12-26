@@ -1,6 +1,16 @@
 class_name PoliceOfficer
 extends CharacterBody3D
 
+const Ragdoll = preload("res://scripts/Ragdoll.gd")
+var _ragdoll: Ragdoll = null
+
+var _strafe_t: float = 1.0
+var _strafing: bool = false
+var _strafe_dir: float = 1.0
+var _cover_time: float = 0.0
+var _cover_pos: Vector3 = Vector3.ZERO
+var _used_cover: bool = false
+
 const MODEL_PATH: String = "res://assets/models/police_officer.glb"
 const AK74_MODEL_PATH: String = "res://assets/models/makarov_pm.glb"
 const CombatVFX = preload("res://scripts/CombatVFX.gd")
@@ -241,13 +251,35 @@ func take_damage(amount: float, from_head: bool = false) -> void:
 	if state == State.DEFEATED:
 		return
 	trigger_aggro(3)
+	if get_tree().get_nodes_in_group("siren").is_empty():
+		var siren := AudioStreamPlayer.new()
+		siren.stream = load("res://assets/audio/siren.wav")
+		siren.volume_db = -14.0
+		siren.add_to_group("siren")
+		siren.finished.connect(siren.queue_free)
+		get_parent().add_child(siren)
+		siren.play()
+		CombatVFX.shout(get_parent(), "shout", global_position + Vector3.UP * 1.6)
 	hp = maxf(0.0, hp - amount)
+	CombatVFX.shout(get_parent(), "pain" if hp > 0.0 else "death", global_position + Vector3.UP * 1.6)
+	if hp > 0.0 and hp <= 60.0 and not _used_cover and target_player != null:
+		var p: Vector3 = _find_cover()
+		if p != Vector3.INF:
+			_used_cover = true
+			_cover_pos = p
+			_cover_time = 2.5
 	_hit_count += 1
 	if hp <= 0.0:
 		state = State.DEFEATED
+		var last: bool = true
+		for o in get_tree().get_nodes_in_group("police"):
+			if o != self and float(o.get("hp")) > 0.0 and o.global_position.distance_to(global_position) < 25.0:
+				last = false
+		if last:
+			CombatVFX.slowmo(get_tree(), 0.35, 0.6)
 		if target_player != null:
 			var to_shooter: Vector3 = target_player.global_position - global_position
-			_model_pivot.rotation.y = atan2(to_shooter.x, to_shooter.z) + randf_range(-0.5, 0.5)
+			_model_pivot.rotation.y = atan2(to_shooter.x, to_shooter.z)
 		_weapon_visible = false
 		if _ak74_pivot != null:
 			_ak74_pivot.visible = false
@@ -269,18 +301,25 @@ func take_damage(amount: float, from_head: bool = false) -> void:
 			var away: Vector3 = global_position - target_player.global_position
 			away.y = 0.0
 			if away.length_squared() > 0.01:
-				_corpse_vel = away.normalized() * 1.65
-				_corpse_spin = randf_range(-0.6, 0.6)
+				_corpse_vel = away.normalized() * (1.2 if from_head else randf_range(2.6, 3.6))
+				_corpse_spin = randf_range(-2.2, 2.2)
 
-		_play_anim("fall", 0.14, 1.35 if from_head else randf_range(0.9, 1.15), true)
+		load("res://scripts/CombatVFX.gd").spawn_blood_pool(get_parent(), global_position)
+		var rd: Ragdoll = Ragdoll.new()
+		if _skel != null and rd.setup(_skel, get_world_3d(), global_position.y, _corpse_vel, from_head):
+			_ragdoll = rd
+			if _anim_player != null:
+				_anim_player.stop(true)
+		else:
+			_play_anim("fall", 0.14, 1.2, true)
 		AudioManager.play_crouch()
 		if target_player != null:
 			target_player.money += 15000
 			target_player.wanted_stars = mini(5, maxi(target_player.wanted_stars + 1, 3))
 		return
-	if _hit_count % 2 == 0:
+	if _hit_count > 0:
 		state = State.HIT_STUN
-		_action_lock_timer = 0.50
+		_action_lock_timer = 0.28
 		_play_anim("hit_head" if from_head else "hit_body", 0.08, 1.25, true)
 
 func _process(_delta: float) -> void:
@@ -402,7 +441,45 @@ func _physics_process(delta: float) -> void:
 
 	_apply_gravity_and_move(delta)
 
+func knockback(v: Vector3) -> void:
+	if _ragdoll != null:
+		_ragdoll.hit(v)
+		return
+	for i in 12:
+		move_and_collide(v * 0.03 * (1.0 - i / 12.0))
+		await get_tree().physics_frame
+
+func _land_melee() -> void:
+	await get_tree().create_timer(0.3).timeout
+	if hp <= 0.0 or state == State.HIT_STUN or target_player == null or target_player.is_dead:
+		return
+	if global_position.distance_to(target_player.global_position) > melee_range + 0.3:
+		return
+	target_player.take_damage(7.0)
+	target_player.flinch()
+	CombatVFX.play_sfx(get_parent(), "punch", target_player.global_position + Vector3.UP * 1.4)
+
+func _find_cover() -> Vector3:
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	var eye: Vector3 = Vector3.UP
+	for r in [2.5, 4.0]:
+		for i in 12:
+			var p: Vector3 = global_position + Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 12.0) * r
+			var path := PhysicsRayQueryParameters3D.create(global_position + eye, p + eye, 1)
+			var sight := PhysicsRayQueryParameters3D.create(target_player.global_position + eye * 1.4, p + eye, 1)
+			if space.intersect_ray(path).is_empty() and not space.intersect_ray(sight).is_empty():
+				return p
+	return Vector3.INF
+
 func _update_corpse_physics(delta: float) -> void:
+	if _ragdoll != null:
+		if target_player != null:
+			_ragdoll.push(target_player.global_position, target_player.velocity)
+		if not _ragdoll.sleeping:
+			_ragdoll.step(delta)
+			global_position = Vector3(_ragdoll.pos[0].x, global_position.y, _ragdoll.pos[0].z)
+			_ragdoll.apply()
+		return
 	if _corpse_kick_sfx_cd > 0.0:
 		_corpse_kick_sfx_cd -= delta
 
@@ -546,8 +623,7 @@ func _update_combat(delta: float) -> void:
 			_play_anim(mv, 0.10, 1.20, true)
 			_action_lock_timer = 0.72
 			_attack_timer = melee_cooldown
-			AudioManager.play_crouch()
-			target_player.take_damage(7.0)
+			_land_melee()
 		else:
 			_play_anim("idle", 0.16, 1.0)
 		return
@@ -555,6 +631,19 @@ func _update_combat(delta: float) -> void:
 	# Средняя и дальняя дистанция: AK-74M в обеих руках, тактическая дистанция
 	state = State.CHASE_SHOOT
 	_weapon_visible = true
+	if _cover_time > 0.0:
+		_cover_time -= delta
+		var d: Vector3 = _cover_pos - global_position
+		d.y = 0.0
+		var v: Vector3 = d.normalized() * chase_speed if d.length() > 0.3 else Vector3.ZERO
+		velocity.x = v.x
+		velocity.z = v.z
+		if v != Vector3.ZERO:
+			_face_direction(v.normalized(), delta)
+			_play_anim("run", 0.15, 1.1)
+		else:
+			_play_anim("idle", 0.2, 1.0)
+		return
 	var los: bool = _has_los()
 	if dist > shoot_preferred_dist or not los:
 		var move: Vector3 = _steer(dir)
@@ -563,6 +652,17 @@ func _update_combat(delta: float) -> void:
 		_face_direction(move, delta)
 		_play_anim("run", 0.16, 1.02)
 	else:
+		_strafe_t -= delta
+		if _strafe_t <= 0.0:
+			_strafing = not _strafing
+			_strafe_t = randf_range(0.4, 0.8) if _strafing else randf_range(1.0, 2.2)
+			_strafe_dir = 1.0 if randf() < 0.5 else -1.0
+		if _strafing:
+			var side: Vector3 = _steer(dir.cross(Vector3.UP) * _strafe_dir)
+			velocity.x = side.x * chase_speed * 0.8
+			velocity.z = side.z * chase_speed * 0.8
+			_play_anim("run", 0.15, 0.8)
+			return
 		velocity.x = lerpf(velocity.x, 0.0, 1.0 - exp(-10.0 * delta))
 		velocity.z = lerpf(velocity.z, 0.0, 1.0 - exp(-10.0 * delta))
 		_play_anim("idle", 0.16, 1.0)

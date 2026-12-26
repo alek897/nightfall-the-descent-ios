@@ -4,13 +4,31 @@ var _door := Vector3(-3.5, 1.0, 86.3)
 var _center := Vector3(3.0, 1.0, 3.0)
 var _cooldown := 2.0
 
+## Дальние районы грузятся только рядом с игроком, иначе iPhone не хватает памяти
+const FAR: Dictionary = {"prison_1": Vector3(127, 0.02, 20), "prison_2": Vector3(127, 0.02, 20), "military_base": Vector3(-110, 0.02, -4)}
+
+static func mark(s: String) -> void:
+	var f := FileAccess.open("user://boot.txt", FileAccess.WRITE)
+	if f != null:
+		f.store_string(s)
+		f.close()
+
+func _stream_far() -> void:
+	var focus: Node3D = player.vehicle if player.vehicle != null else player
+	for n in FAR:
+		var at: Vector3 = FAR[n]
+		var d: float = Vector2(focus.global_position.x - at.x, focus.global_position.z - at.z).length()
+		var node: Node = get_node_or_null(NodePath(n))
+		if node == null and d < 75.0:
+			_model(n, at, 0.0)
+			get_tree().create_timer(5.0).timeout.connect(func(): mark("OK"))
+		elif node != null and d > 100.0:
+			node.queue_free()
+
 func build() -> void:
 	_model("tokyo_1", Vector3(0, -1.39, 0), 0.0)
 	_model("tokyo_2", Vector3(0, -1.39, 0), 0.0)
 	_model("mansion", Vector3(0, 0.02, 90), PI)
-	_model("prison_1", Vector3(127, 0.02, 20), 0.0)
-	_model("prison_2", Vector3(127, 0.02, 20), 0.0)
-	_model("military_base", Vector3(-110, 0.02, -4), 0.0)
 	_slab(Vector3(20, -0.56, 5), Vector3(400, 1, 260), Color(0.22, 0.23, 0.22))
 	_slab(Vector3(-1, -0.035, 71), Vector3(8, 0.07, 18), Color(0.12, 0.12, 0.13))
 	_slab(Vector3(-77, -0.035, -4), Vector3(20, 0.07, 8), Color(0.12, 0.12, 0.13))
@@ -19,6 +37,7 @@ func build() -> void:
 	_ring(_center + Vector3(3, 0, 0), "ДОМОЙ")
 
 func _model(n: String, at: Vector3, rot: float) -> void:
+	mark("модель " + n)
 	var m: Node3D = load("res://assets/models/%s.glb" % n).instantiate()
 	m.name = n
 	m.position = at
@@ -70,6 +89,7 @@ func ground(x: float, z: float, from_y := 2.5) -> Vector3:
 
 func _physics_process(delta: float) -> void:
 	_cooldown -= delta
+	_stream_far()
 	if player.global_position.y < -8.0: # провалился — возвращаем
 		player.global_position = player.spawn_position
 		player.velocity = Vector3.ZERO

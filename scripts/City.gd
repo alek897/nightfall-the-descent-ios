@@ -52,7 +52,9 @@ func _ready() -> void:
 	player.set_physics_process(true)
 	touch_controls.setup(player, player.camera_rig)
 	_setup_omon_ai_manager()
+	preload("res://scripts/TokyoWorld.gd").mark("машина Raptor")
 	_spawn_player_raptor()
+	preload("res://scripts/TokyoWorld.gd").mark("копы")
 	_spawn_initial_police()
 	var cycle: Node3D = preload("res://scripts/WorldCycle.gd").new()
 	cycle.sun = _sun
@@ -66,6 +68,8 @@ func _ready() -> void:
 	map.touch = touch_controls
 	map.car = get_node_or_null("FordRaptor")
 	add_child(map)
+	preload("res://scripts/TokyoWorld.gd").mark("первые кадры игры")
+	get_tree().create_timer(10.0).timeout.connect(func(): preload("res://scripts/TokyoWorld.gd").mark("OK"))
 
 func _process(delta: float) -> void:
 	if player == null or player.is_dead:

@@ -70,6 +70,7 @@ static func spawn_tracer(root: Node, start_pos: Vector3, end_pos: Vector3) -> vo
 	var dist: float = diff.length()
 	if dist < 0.10:
 		return
+	_burst(root, start_pos, diff.normalized(), _puff_mesh(0.16), Color(0.75, 0.75, 0.75, 0.3), 5, 0.9, 0.5, Vector3(0, 0.5, 0), 14.0)
 
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
@@ -116,36 +117,109 @@ static func spawn_bullet_hole(root: Node, pos: Vector3, normal: Vector3) -> void
 static func spawn_impact_sparks(root: Node, pos: Vector3, normal: Vector3) -> void:
 	if root == null:
 		return
-	_ensure_resources()
 	var n: Vector3 = normal.normalized()
-	# Искры и пыль от попадания в стену / мебель
-	for i in 7:
-		var p := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		var is_smoke: bool = (i >= 4)
-		bm.size = Vector3.ONE * (0.045 if is_smoke else 0.022)
-		p.mesh = bm
-		p.material_override = _smoke_mat if is_smoke else _spark_mat
-		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(p)
-		p.global_position = pos + n * 0.02
+	var glass: bool = false
+	var q := PhysicsRayQueryParameters3D.create(pos + n * 0.05, pos - n * 0.05)
+	var hit: Dictionary = root.get_viewport().find_world_3d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty():
+		var c: Node = hit["collider"] as Node
+		if c != null:
+			var id: String = (str(c.name) + str(c.get_parent().name)).to_lower()
+			glass = c.is_in_group("glass") or id.contains("glass") or id.contains("window")
+	if glass:
+		var shard := PrismMesh.new()
+		shard.size = Vector3(0.05, 0.07, 0.004)
+		_burst(root, pos, n, shard, Color(0.75, 0.9, 1.0, 0.7), 24, 1.1, 3.5, Vector3(0, -11, 0), 60.0)
+		play_sfx(root, "hit_glass", pos)
+	else:
+		var chip := BoxMesh.new()
+		chip.size = Vector3(0.035, 0.025, 0.02)
+		_burst(root, pos, n, chip, Color(0.55, 0.52, 0.48), 14, 0.8, 3.0, Vector3(0, -12, 0), 45.0)
+		_burst(root, pos, n, _puff_mesh(0.3), Color(0.7, 0.66, 0.6, 0.5), 6, 0.7, 0.9, Vector3(0, 0.2, 0), 40.0)
+		play_sfx(root, "hit_wall", pos)
 
-		var spread := Vector3(randf_range(-1.0, 1.0), randf_range(-0.3, 1.0), randf_range(-1.0, 1.0)).normalized()
-		var dir: Vector3 = (n * 1.2 + spread).normalized()
-		var dist: float = randf_range(0.18, 0.45) if is_smoke else randf_range(0.28, 0.72)
-		var dur: float = randf_range(0.22, 0.36) if is_smoke else randf_range(0.10, 0.18)
+static func _puff_mesh(size: float) -> QuadMesh:
+	var g := Gradient.new()
+	g.colors = PackedColorArray([Color.WHITE, Color(1, 1, 1, 0)])
+	var tex := GradientTexture2D.new()
+	tex.gradient = g
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(1.0, 0.5)
+	var m := QuadMesh.new()
+	m.size = Vector2(size, size)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = tex
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat.particles_anim_h_frames = 1
+	mat.particles_anim_v_frames = 1
+	m.material = mat
+	return m
 
-		var tw: Tween = root.create_tween()
-		tw.set_parallel(true)
-		tw.tween_property(p, "global_position", pos + dir * dist, dur)
-		tw.tween_property(p, "scale", Vector3.ONE * (1.8 if is_smoke else 0.1), dur)
-		tw.chain().tween_callback(p.queue_free)
+static func _burst(root: Node, pos: Vector3, dir: Vector3, mesh: PrimitiveMesh, color: Color, amount: int, life: float, speed: float, grav: Vector3, spread: float) -> void:
+	var mat: StandardMaterial3D = mesh.material as StandardMaterial3D
+	if mat == null:
+		mat = StandardMaterial3D.new()
+		mesh.material = mat
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.vertex_color_use_as_albedo = true
+	var p := CPUParticles3D.new()
+	p.emitting = false
+	p.one_shot = true
+	p.explosiveness = 0.95
+	p.amount = amount
+	p.lifetime = life
+	p.mesh = mesh
+	p.direction = dir
+	p.spread = spread
+	p.initial_velocity_min = speed * 0.3
+	p.initial_velocity_max = speed
+	p.gravity = grav
+	p.scale_amount_min = 0.5
+	p.scale_amount_max = 1.3
+	var ramp := Gradient.new()
+	ramp.colors = PackedColorArray([color, Color(color.r, color.g, color.b, 0.0)])
+	p.color_ramp = ramp
+	root.add_child(p)
+	p.global_position = pos
+	p.emitting = true
+	root.get_tree().create_timer(life + 0.2).timeout.connect(p.queue_free)
+
+static func play_sfx(root: Node, sound: String, pos: Vector3, volume: float = 0.0) -> void:
+	var a := AudioStreamPlayer3D.new()
+	a.stream = load("res://assets/audio/%s.wav" % sound)
+	a.volume_db = volume
+	a.unit_size = 8.0
+	a.pitch_scale = randf_range(0.92, 1.08)
+	root.add_child(a)
+	a.global_position = pos
+	a.finished.connect(a.queue_free)
+	a.play()
+
+static func spawn_blood_pool(root: Node, pos: Vector3) -> void:
+	var mi := MeshInstance3D.new()
+	var disc := CylinderMesh.new()
+	disc.top_radius = 0.45
+	disc.bottom_radius = 0.45
+	disc.height = 0.004
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.22, 0.0, 0.01)
+	mat.roughness = 0.15
+	disc.material = mat
+	mi.mesh = disc
+	root.add_child(mi)
+	mi.global_position = pos + Vector3(0, 0.01, 0)
+	mi.scale = Vector3(0.1, 1, 0.1)
+	mi.create_tween().tween_property(mi, "scale", Vector3(1, 1, 0.8), 3.5).set_delay(0.6)
+	root.get_tree().create_timer(40.0).timeout.connect(mi.queue_free)
 
 static func spawn_blood_burst(root: Node, pos: Vector3, normal: Vector3) -> void:
 	if root == null:
 		return
 	_ensure_resources()
 	var n: Vector3 = normal.normalized()
+	play_sfx(root, "hit_body", pos)
 	for i in 10:
 		var drop := MeshInstance3D.new()
 		var sm := SphereMesh.new()
@@ -168,3 +242,21 @@ static func spawn_blood_burst(root: Node, pos: Vector3, normal: Vector3) -> void
 		tw.tween_property(drop, "global_position", target_pos, dur)
 		tw.tween_property(drop, "scale", Vector3.ONE * 0.15, dur)
 		tw.chain().tween_callback(drop.queue_free)
+
+static var _slow_id: int = 0
+
+static func slowmo(tree: SceneTree, scale: float, sec: float) -> void:
+	_slow_id += 1
+	var id: int = _slow_id
+	Engine.time_scale = scale
+	await tree.create_timer(sec, true, false, true).timeout
+	if id == _slow_id:
+		Engine.time_scale = 1.0
+
+## Крики: положи файлы police_shout_1.wav, police_pain_1..3, police_death_1..3 в assets/audio
+static func shout(root: Node, kind: String, pos: Vector3) -> void:
+	var sound: String = "police_%s_%d" % [kind, randi_range(1, 3)]
+	if not ResourceLoader.exists("res://assets/audio/%s.wav" % sound):
+		sound = "police_%s_1" % kind
+	if ResourceLoader.exists("res://assets/audio/%s.wav" % sound):
+		play_sfx(root, sound, pos)

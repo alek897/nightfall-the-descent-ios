@@ -1,6 +1,9 @@
 class_name OmonOfficer
 extends CharacterBody3D
 
+const Ragdoll = preload("res://scripts/Ragdoll.gd")
+var _ragdoll: Ragdoll = null
+
 const MODEL_PATH: String = "res://assets/models/omon.glb"
 const AK74_MODEL_PATH: String = "res://assets/models/ak74.glb"
 const CombatVFX = preload("res://scripts/CombatVFX.gd")
@@ -196,7 +199,7 @@ func take_damage(amount: float, from_head: bool = false) -> void:
 		state = State.DEFEATED
 		if target_player != null:
 			var to_shooter: Vector3 = target_player.global_position - global_position
-			_model_pivot.rotation.y = atan2(to_shooter.x, to_shooter.z) + randf_range(-0.5, 0.5)
+			_model_pivot.rotation.y = atan2(to_shooter.x, to_shooter.z)
 		_weapon_visible = false
 		if _ak74_pivot != null:
 			_ak74_pivot.visible = false
@@ -219,7 +222,13 @@ func take_damage(amount: float, from_head: bool = false) -> void:
 				_corpse_vel = away.normalized() * 1.45
 				_corpse_spin = randf_range(-0.45, 0.45)
 
-		_play_anim("death_1" if (_death_variant == 0 or from_head) else "death_2", 0.14, 1.0, true)
+		var rd: Ragdoll = Ragdoll.new()
+		if _skel != null and rd.setup(_skel, get_world_3d(), global_position.y, _corpse_vel * 2.0, from_head):
+			_ragdoll = rd
+			if _anim_player != null:
+				_anim_player.stop(true)
+		else:
+			_play_anim("death_1" if (_death_variant == 0 or from_head) else "death_2", 0.14, 1.0, true)
 		AudioManager.play_crouch()
 		if _comms != null:
 			_comms.broadcast(self, OMONComms.MsgType.DOWNED, OMONComms.Priority.HIGH, global_position)
@@ -586,7 +595,23 @@ func _fire_ak74() -> void:
 				CombatVFX.spawn_impact_sparks(vfx_root, hit_end, n)
 	CombatVFX.spawn_tracer(vfx_root, muzzle_pos, hit_end)
 
+func knockback(v: Vector3) -> void:
+	if _ragdoll != null:
+		_ragdoll.hit(v)
+		return
+	for i in 12:
+		move_and_collide(v * 0.03 * (1.0 - i / 12.0))
+		await get_tree().physics_frame
+
 func _update_corpse_physics(delta: float) -> void:
+	if _ragdoll != null:
+		if target_player != null:
+			_ragdoll.push(target_player.global_position, target_player.velocity)
+		if not _ragdoll.sleeping:
+			_ragdoll.step(delta)
+			global_position = Vector3(_ragdoll.pos[0].x, global_position.y, _ragdoll.pos[0].z)
+			_ragdoll.apply()
+		return
 	if _corpse_kick_sfx_cd > 0.0:
 		_corpse_kick_sfx_cd -= delta
 	if target_player != null and not target_player.is_dead:

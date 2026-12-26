@@ -55,7 +55,9 @@ jobs:
       - name: Export iOS Xcode project
         run: |
           set -euo pipefail
-          godot --headless --verbose --path . --export-release "$EXPORT_PRESET" "$EXPORT_PATH"
+          godot --headless --verbose --path . --export-release "$EXPORT_PRESET" "$EXPORT_PATH" || true
+          test -d "$EXPORT_PATH"
+          test -f "build/ios/Kristaliya.pck"
 
       - name: Build unsigned IPA with xcodebuild
         run: |

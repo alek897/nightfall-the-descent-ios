@@ -23,23 +23,29 @@ var stance: String = "stand" # "stand", "crouch", "prone"
 
 var _yaw: float = 0.0
 var _pitch: float = -0.10
-var _walk_phase: float = 0.0
-var _last_step_sign: float = 1.0
+var _anim_time: float = 0.0
+var _walk_blend: float = 0.0
+var _last_step_half: int = -1
 var _idle_time: float = 0.0
 
-# Audio players (clean, voice-free, buzz-free footsteps)
+# Audio players (clean, voice-free footsteps ONLY — no UI button clicks!)
 var _step_player_a: AudioStreamPlayer = null
 var _step_player_b: AudioStreamPlayer = null
 var _use_alt_step: bool = false
 
-# Mixamo skeleton & exact character-space FK rest bases
+# Mixamo skeleton + baked Walk 3.fbx animation data
 var _skel: Skeleton3D = null
-var _bones: Dictionary = {}
-var _g_rest: Dictionary = {}
+var _bone_map: Dictionary = {}      # short_lowercase_name -> bone_idx
+var _rest_rot: Dictionary = {}      # bone_idx -> rest Quaternion
+var _hips_idx: int = -1
 var _hips_rest_pos: Vector3 = Vector3.ZERO
-var _hips_unit_scale: float = 1.0 # Automatically detects cm (100.0) vs m (1.0)
+var _hips_unit_scale: float = 1.0   # 100.0 for Mixamo cm rigs, 1.0 for meters
 var _capsule: CapsuleShape3D = null
-var _cur_g: Dictionary = {} # Current frame global basis cache for exact parent->child FK
+
+var _walk_duration: float = 1.0
+var _walk_num_frames: int = 0
+var _walk_hips_y: Array = []
+var _walk_tracks: Dictionary = {}   # short_name -> Array[Quaternion]
 
 func _ready() -> void:
 	floor_max_angle = deg_to_rad(52.0)
@@ -49,19 +55,20 @@ func _ready() -> void:
 
 	_capsule = col_shape.shape as CapsuleShape3D
 
-	# Camera framing 1-to-1 with PUBG Mobile reference video (9CB976C9)
+	# Camera framing matching PUBG Mobile third-person view
 	spring_arm.add_excluded_object(get_rid())
 	var arm_shape := SphereShape3D.new()
 	arm_shape.radius = 0.22
 	spring_arm.shape = arm_shape
 	spring_arm.margin = 0.20
-	spring_arm.spring_length = 2.35
+	spring_arm.spring_length = 2.45
 	spring_arm.position = Vector3(0.08, 1.48, 0.0)
 
 	_setup_footstep_audio()
 	_build_house_collisions()
 	_setup_character_skeleton()
-	_update_animation(0.016, 0.0, false)
+	_load_walk_anim()
+	_reset_to_upright_rest(1.0)
 	yaw_changed.emit(rad_to_deg(_yaw))
 
 func _setup_footstep_audio() -> void:
@@ -122,44 +129,56 @@ func _add_trimesh_recursive(node: Node) -> int:
 		added += _add_trimesh_recursive(child)
 	return added
 
+func _normalize_bone_key(raw_name: String) -> String:
+	# Convert "mixamorigHips_01_18" or "mixamorig:LeftUpLeg" -> "hips" / "leftupleg"
+	var s := raw_name.to_lower()
+	s = s.replace("mixamorig:", "").replace("mixamorig", "")
+	var idx := s.find("_")
+	if idx > 0:
+		# Keep "headtop_end" intact, strip numeric suffixes like "_01_18"
+		var parts := s.split("_")
+		if parts.size() >= 2 and parts[1].is_valid_int():
+			s = parts[0]
+	return s
+
 func _setup_character_skeleton() -> void:
 	_skel = _find_skeleton(visual_root)
 	if _skel == null:
 		return
-	var targets := {
-		"hips": "hips",
-		"spine": "spine_02",
-		"spine1": "spine1",
-		"spine2": "spine2",
-		"neck": "neck",
-		"head": "head_06",
-		"l_shoulder": "leftshoulder",
-		"l_arm": "leftarm",
-		"l_fore": "leftforearm",
-		"l_hand": "lefthand",
-		"r_shoulder": "rightshoulder",
-		"r_arm": "rightarm",
-		"r_fore": "rightforearm",
-		"r_hand": "righthand",
-		"l_upleg": "leftupleg",
-		"l_leg": "leftleg",
-		"l_foot": "leftfoot",
-		"r_upleg": "rightupleg",
-		"r_leg": "rightleg",
-		"r_foot": "rightfoot",
-	}
 	for i in range(_skel.get_bone_count()):
-		var bname := _skel.get_bone_name(i).to_lower()
-		for key in targets.keys():
-			if _bones.has(key):
-				continue
-			if targets[key] in bname:
-				_bones[key] = i
-				_g_rest[i] = _skel.get_bone_global_rest(i).basis.orthonormalized()
-				if key == "hips":
-					_hips_rest_pos = _skel.get_bone_rest(i).origin
-					# Detect cm-scale Mixamo rig (hips ~102.16 in cm vs ~1.02 in m)
-					_hips_unit_scale = 100.0 if absf(_hips_rest_pos.y) > 10.0 else 1.0
+		var bname := _skel.get_bone_name(i)
+		var key := _normalize_bone_key(bname)
+		if not _bone_map.has(key):
+			_bone_map[key] = i
+		_rest_rot[i] = _skel.get_bone_rest(i).basis.get_rotation_quaternion()
+		if key == "hips":
+			_hips_idx = i
+			_hips_rest_pos = _skel.get_bone_rest(i).origin
+			_hips_unit_scale = 100.0 if absf(_hips_rest_pos.y) > 10.0 else 1.0
+
+func _load_walk_anim() -> void:
+	var f := FileAccess.open("res://assets/data/walk_anim.json", FileAccess.READ)
+	if f == null:
+		push_warning("walk_anim.json not found!")
+		return
+	var text := f.get_as_text()
+	f.close()
+	var parsed = JSON.parse_string(text)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return
+	_walk_duration = float(parsed.get("duration", 1.0))
+	_walk_num_frames = int(parsed.get("num_frames", 0))
+	_walk_hips_y = parsed.get("hips_y_m", [])
+	var raw_tracks: Dictionary = parsed.get("tracks", {})
+	for k in raw_tracks.keys():
+		var arr: Array = raw_tracks[k]
+		var qlist: Array[Quaternion] = []
+		for item in arr:
+			if typeof(item) == TYPE_ARRAY and item.size() == 4:
+				qlist.append(Quaternion(float(item[0]), float(item[1]), float(item[2]), float(item[3])).normalized())
+		if qlist.size() >= 2:
+			_walk_tracks[str(k).to_lower()] = qlist
+	print("Loaded Walk 3.fbx animation: %d tracks, %d frames, %.2fs" % [_walk_tracks.size(), _walk_num_frames, _walk_duration])
 
 func _find_skeleton(node: Node) -> Skeleton3D:
 	if node is Skeleton3D:
@@ -169,36 +188,6 @@ func _find_skeleton(node: Node) -> Skeleton3D:
 		if found != null:
 			return found
 	return null
-
-# ------------------------------------------------------------------
-# EXACT Forward Kinematics in glTF Character Space:
-#   +X = Character LEFT,  +Y = UP,  +Z = Character FRONT
-# Verified mathematically against character.glb's real bone matrices!
-# Must be called in parent-to-child order: hips -> spine -> arm -> fore, upleg -> leg.
-# ------------------------------------------------------------------
-func _set_char_pose(key: String, q_world: Quaternion) -> void:
-	if _skel == null or not _bones.has(key):
-		return
-	var idx: int = _bones[key]
-	var g_rest: Basis = _g_rest[idx]
-	var p_idx: int = _skel.get_bone_parent(idx)
-	var p_g: Basis = Basis.IDENTITY
-	if p_idx >= 0:
-		if _cur_g.has(p_idx):
-			p_g = _cur_g[p_idx]
-		else:
-			p_g = _skel.get_bone_global_rest(p_idx).basis.orthonormalized()
-	var new_g: Basis = (Basis(q_world.normalized()) * g_rest).orthonormalized()
-	var local_q: Quaternion = (p_g.inverse() * new_g).orthonormalized().get_rotation_quaternion()
-	_skel.set_bone_pose_rotation(idx, local_q)
-	_cur_g[idx] = new_g
-
-func _q_xyz(x_deg: float, y_deg: float, z_deg: float) -> Quaternion:
-	# Compose X * Z (or Z * X) cleanly in glTF character space
-	var qx := Quaternion(Vector3(1.0, 0.0, 0.0), deg_to_rad(x_deg))
-	var qy := Quaternion(Vector3(0.0, 1.0, 0.0), deg_to_rad(y_deg))
-	var qz := Quaternion(Vector3(0.0, 0.0, 1.0), deg_to_rad(z_deg))
-	return (qy * qx * qz).normalized()
 
 func add_camera_delta(dx: float, dy: float) -> void:
 	_yaw -= dx * 0.0052
@@ -231,17 +220,17 @@ func set_stance(new_stance: String) -> void:
 			_capsule.height = 1.76
 			col_shape.position.y = 0.88
 			spring_arm.position = Vector3(0.08, 1.48, 0.0)
-			spring_arm.spring_length = 2.35
+			spring_arm.spring_length = 2.45
 		elif stance == "crouch":
 			_capsule.height = 1.18
 			col_shape.position.y = 0.59
 			spring_arm.position = Vector3(0.08, 1.08, 0.0)
-			spring_arm.spring_length = 2.20
+			spring_arm.spring_length = 2.25
 		else:
 			_capsule.height = 0.62
 			col_shape.position.y = 0.31
 			spring_arm.position = Vector3(0.08, 0.68, 0.0)
-			spring_arm.spring_length = 2.00
+			spring_arm.spring_length = 2.05
 	stance_changed.emit(stance)
 
 func _physics_process(delta: float) -> void:
@@ -327,138 +316,85 @@ func _try_step_up(move_dir: Vector3) -> void:
 	if step_delta > 0.03 and step_delta <= STEP_HEIGHT:
 		global_position.y = lerpf(global_position.y, hit_down.position.y, 0.65)
 
+func _reset_to_upright_rest(weight: float) -> void:
+	if _skel == null:
+		return
+	for i in range(_skel.get_bone_count()):
+		var rq: Quaternion = _rest_rot[i]
+		if weight >= 0.99:
+			_skel.set_bone_pose_rotation(i, rq)
+		else:
+			var cur := _skel.get_bone_pose_rotation(i)
+			_skel.set_bone_pose_rotation(i, cur.slerp(rq, weight))
+	if _hips_idx >= 0:
+		var target_pos := _hips_rest_pos
+		if stance == "crouch":
+			target_pos += Vector3(0.0, -0.32 * _hips_unit_scale, 0.0)
+		_skel.set_bone_pose_position(_hips_idx, target_pos)
+
+func _apply_walk_fbx_frame(phase_norm: float, blend: float) -> void:
+	if _skel == null or _walk_num_frames < 2:
+		return
+	var f_pos: float = phase_norm * float(_walk_num_frames - 1)
+	var i0: int = clampi(int(floor(f_pos)), 0, _walk_num_frames - 1)
+	var i1: int = mini(i0 + 1, _walk_num_frames - 1)
+	var frac: float = f_pos - float(i0)
+
+	for key in _walk_tracks.keys():
+		if not _bone_map.has(key):
+			continue
+		var bidx: int = _bone_map[key]
+		var qlist: Array[Quaternion] = _walk_tracks[key]
+		var q_anim: Quaternion = qlist[i0].slerp(qlist[i1], frac).normalized()
+		var q_rest: Quaternion = _rest_rot[bidx]
+		var q_target: Quaternion = q_rest.slerp(q_anim, blend).normalized()
+		_skel.set_bone_pose_rotation(bidx, q_target)
+
+	# Keep character strictly upright on floor + gentle Walk 3.fbx vertical bob
+	if _hips_idx >= 0:
+		var bob_m: float = 0.0
+		if _walk_hips_y.size() >= _walk_num_frames:
+			bob_m = lerpf(float(_walk_hips_y[i0]), float(_walk_hips_y[i1]), frac) * blend
+		var crouch_m: float = -0.32 if stance == "crouch" else 0.0
+		_skel.set_bone_pose_position(_hips_idx, _hips_rest_pos + Vector3(0.0, (crouch_m + bob_m) * _hips_unit_scale, 0.0))
+
 func _update_animation(delta: float, horiz_speed: float, is_sprint: bool) -> void:
 	if _skel == null:
 		return
 	_idle_time += delta
-	_cur_g.clear()
-	var w := minf(1.0, delta * 12.0)
+	var w := minf(1.0, delta * 11.0)
 
-	# Helper to drop hips in real meters (auto-scaled for Mixamo cm rigs!)
-	var set_hip_y := func(drop_m: float):
-		if _bones.has("hips"):
-			_skel.set_bone_pose_position(_bones["hips"], _hips_rest_pos + Vector3(0.0, drop_m * _hips_unit_scale, 0.0))
-
-	# 1. Jump / Airborne pose
-	if not is_on_floor():
-		visual_root.rotation.x = lerpf(visual_root.rotation.x, 0.0, w)
-		set_hip_y.call(0.0)
-		_set_char_pose("hips", _q_xyz(0.0, 0.0, 0.0))
-		_set_char_pose("spine", _q_xyz(8.0, 0.0, 0.0))
-		_set_char_pose("spine1", _q_xyz(6.0, 0.0, 0.0))
-		_set_char_pose("spine2", _q_xyz(2.0, 0.0, 0.0))
-		_set_char_pose("l_arm", _q_xyz(-28.0, 0.0, -18.0))
-		_set_char_pose("l_fore", _q_xyz(-62.0, 0.0, -18.0))
-		_set_char_pose("r_arm", _q_xyz(-16.0, 0.0, 18.0))
-		_set_char_pose("r_fore", _q_xyz(-54.0, 0.0, 18.0))
-		_set_char_pose("l_upleg", _q_xyz(-42.0, 0.0, 0.0))
-		_set_char_pose("l_leg", _q_xyz(12.0, 0.0, 0.0))
-		_set_char_pose("r_upleg", _q_xyz(18.0, 0.0, 0.0))
-		_set_char_pose("r_leg", _q_xyz(52.0, 0.0, 0.0))
-		return
-
-	# 2. Prone posture
+	# Prone: smoothly pitch VisualRoot forward ONLY (never flip hips bone!)
 	if stance == "prone":
 		visual_root.rotation.x = lerpf(visual_root.rotation.x, deg_to_rad(-82.0), w)
-		set_hip_y.call(-0.08)
-		var crawl := 0.0
+		_walk_blend = lerpf(_walk_blend, 0.45 if horiz_speed > 0.25 else 0.0, w)
 		if horiz_speed > 0.25:
-			_walk_phase += delta * 5.2
-			crawl = sin(_walk_phase)
+			_anim_time = fmod(_anim_time + delta * 0.85, _walk_duration)
 			_trigger_step_if_needed(false)
-		_set_char_pose("hips", _q_xyz(0.0, 0.0, 0.0))
-		_set_char_pose("spine", _q_xyz(-10.0, crawl * 4.0, 0.0))
-		_set_char_pose("spine1", _q_xyz(-6.0, 0.0, 0.0))
-		_set_char_pose("l_arm", _q_xyz(-115.0 + crawl * 18.0, 0.0, -12.0))
-		_set_char_pose("l_fore", _q_xyz(-140.0 + crawl * 18.0, 0.0, -12.0))
-		_set_char_pose("r_arm", _q_xyz(-115.0 - crawl * 18.0, 0.0, 12.0))
-		_set_char_pose("r_fore", _q_xyz(-140.0 - crawl * 18.0, 0.0, 12.0))
-		_set_char_pose("l_upleg", _q_xyz(crawl * 10.0, 0.0, -6.0))
-		_set_char_pose("l_leg", _q_xyz(crawl * 10.0 + 10.0, 0.0, 0.0))
-		_set_char_pose("r_upleg", _q_xyz(-crawl * 10.0, 0.0, 6.0))
-		_set_char_pose("r_leg", _q_xyz(-crawl * 10.0 + 10.0, 0.0, 0.0))
+		_apply_walk_fbx_frame(_anim_time / maxf(0.01, _walk_duration), _walk_blend)
 		return
 	else:
 		visual_root.rotation.x = lerpf(visual_root.rotation.x, 0.0, w)
 
-	# 3. Walk / Run / Sprint cycle (EXACTLY matching 9CB976C9 reference video!)
-	if horiz_speed > 0.30:
-		var freq: float = 11.4 if is_sprint else (8.4 if stance == "stand" else 6.0)
-		_walk_phase += delta * freq
+	var is_moving := horiz_speed > 0.30 and is_on_floor()
+	var target_blend: float = 1.0 if is_moving else 0.0
+	_walk_blend = lerpf(_walk_blend, target_blend, minf(1.0, delta * 10.0))
+
+	if is_moving:
+		var speed_mul: float = 1.48 if is_sprint else (1.05 if stance == "stand" else 0.78)
+		_anim_time = fmod(_anim_time + delta * speed_mul, _walk_duration)
 		_trigger_step_if_needed(is_sprint)
-
-		var s := sin(_walk_phase) # +1 = Left leg FWD, Right arm FWD
-		var c := cos(_walk_phase)
-
-		var bob: float = absf(c) * (0.045 if is_sprint else 0.025)
-		var hip_drop: float = (-0.34 if stance == "crouch" else 0.0) + bob
-		set_hip_y.call(hip_drop)
-
-		# Hips & Spine: subtle forward lean + natural counter-twist
-		var lean: float = 9.0 if is_sprint else (15.0 if stance == "crouch" else 4.0)
-		_set_char_pose("hips", _q_xyz(0.0, -s * 5.0, 0.0))
-		_set_char_pose("spine", _q_xyz(lean, s * 5.5, 0.0))
-		_set_char_pose("spine1", _q_xyz(lean * 0.4, s * 4.5, 0.0))
-		_set_char_pose("spine2", _q_xyz(0.0, s * 2.5, 0.0))
-		_set_char_pose("head", _q_xyz(-lean * 0.6, -s * 4.0, 0.0))
-
-		# Arms: relaxed down beside torso (L_Z = -24, R_Z = +24) with bent elbows swinging forward/back!
-		var arm_amp: float = 34.0 if is_sprint else (24.0 if stance == "stand" else 16.0)
-		var fore_base: float = -64.0 if is_sprint else -46.0
-		var fore_amp: float = 22.0 if is_sprint else 14.0
-
-		# Left arm swings OPPOSITE left leg (so -s drives left arm forward!)
-		var l_arm_x: float = -4.0 + s * arm_amp
-		var l_fore_x: float = fore_base + s * fore_amp
-		_set_char_pose("l_arm", _q_xyz(l_arm_x, 0.0, -24.0))
-		_set_char_pose("l_fore", _q_xyz(l_fore_x, 0.0, -22.0))
-
-		# Right arm swings WITH left leg (so -s drives right arm forward!)
-		var r_arm_x: float = -4.0 - s * arm_amp
-		var r_fore_x: float = fore_base - s * fore_amp
-		_set_char_pose("r_arm", _q_xyz(r_arm_x, 0.0, 24.0))
-		_set_char_pose("r_fore", _q_xyz(r_fore_x, 0.0, 22.0))
-
-		# Legs: mathematically verified! -X = thigh FWD, +X = knee bends BACK!
-		var leg_amp: float = 38.0 if is_sprint else (28.0 if stance == "stand" else 20.0)
-		var crouch_bias: float = -28.0 if stance == "crouch" else 0.0
-		var crouch_knee: float = 42.0 if stance == "crouch" else 0.0
-
-		var l_thigh_x: float = crouch_bias - s * leg_amp
-		var l_knee_add: float = crouch_knee + (12.0 + maxf(0.0, c) * (44.0 if is_sprint else 30.0))
-		_set_char_pose("l_upleg", _q_xyz(l_thigh_x, 0.0, 0.0))
-		_set_char_pose("l_leg", _q_xyz(l_thigh_x + l_knee_add, 0.0, 0.0))
-
-		var r_thigh_x: float = crouch_bias + s * leg_amp
-		var r_knee_add: float = crouch_knee + (12.0 + maxf(0.0, -c) * (44.0 if is_sprint else 30.0))
-		_set_char_pose("r_upleg", _q_xyz(r_thigh_x, 0.0, 0.0))
-		_set_char_pose("r_leg", _q_xyz(r_thigh_x + r_knee_add, 0.0, 0.0))
+		_apply_walk_fbx_frame(_anim_time / maxf(0.01, _walk_duration), _walk_blend)
+	elif _walk_blend > 0.02:
+		_apply_walk_fbx_frame(_anim_time / maxf(0.01, _walk_duration), _walk_blend)
 	else:
-		# 4. Natural relaxed idle / crouch stance (arms DOWN beside hips, ZERO A-pose!)
-		var breath := sin(_idle_time * 2.0) * 1.4
-		var hip_drop := -0.34 if stance == "crouch" else 0.0
-		set_hip_y.call(hip_drop)
-
-		_set_char_pose("hips", _q_xyz(0.0, 0.0, 0.0))
-		_set_char_pose("spine", _q_xyz(14.0 if stance == "crouch" else breath, 0.0, 0.0))
-		_set_char_pose("spine1", _q_xyz(breath * 0.6, 0.0, 0.0))
-		_set_char_pose("spine2", _q_xyz(0.0, 0.0, 0.0))
-		_set_char_pose("head", _q_xyz(-breath * 0.5, 0.0, 0.0))
-
-		_set_char_pose("l_arm", _q_xyz(-4.0, 0.0, -25.0))
-		_set_char_pose("l_fore", _q_xyz(-24.0, 0.0, -24.0))
-		_set_char_pose("r_arm", _q_xyz(-4.0, 0.0, 25.0))
-		_set_char_pose("r_fore", _q_xyz(-24.0, 0.0, 24.0))
-
-		var crouch_bias := -28.0 if stance == "crouch" else 0.0
-		var crouch_knee := 42.0 if stance == "crouch" else 0.0
-		_set_char_pose("l_upleg", _q_xyz(crouch_bias, 0.0, 0.0))
-		_set_char_pose("l_leg", _q_xyz(crouch_bias + crouch_knee, 0.0, 0.0))
-		_set_char_pose("r_upleg", _q_xyz(crouch_bias, 0.0, 0.0))
-		_set_char_pose("r_leg", _q_xyz(crouch_bias + crouch_knee, 0.0, 0.0))
+		# Guaranteed upright idle pose!
+		_last_step_half = -1
+		_reset_to_upright_rest(w)
 
 func _trigger_step_if_needed(is_sprint: bool) -> void:
-	var cur_sign := signf(sin(_walk_phase))
-	if cur_sign != 0.0 and cur_sign != _last_step_sign:
-		_last_step_sign = cur_sign
+	# Walk 3.fbx has 2 footsteps per 1.0s loop (at phase ~0.0 and ~0.5)
+	var half: int = 0 if (_anim_time < _walk_duration * 0.5) else 1
+	if half != _last_step_half:
+		_last_step_half = half
 		_play_footstep(is_sprint)

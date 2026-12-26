@@ -21,19 +21,11 @@ var _joy_radius: float = 108.0
 var _joy_vec: Vector2 = Vector2.ZERO
 var _yaw_deg: float = 0.0
 var _leaving: bool = false
-var _sfx_click: AudioStreamPlayer = null
 
 func _ready() -> void:
 	fade_rect.color = Color(0.0, 0.0, 0.0, 1.0)
 	var tw := create_tween()
 	tw.tween_property(fade_rect, "color:a", 0.0, 0.45).set_trans(Tween.TRANS_SINE)
-
-	_sfx_click = AudioStreamPlayer.new()
-	_sfx_click.volume_db = 2.0
-	var s := load("res://assets/audio/btn_click.wav")
-	if s != null:
-		_sfx_click.stream = s
-	add_child(_sfx_click)
 
 	if not player_path.is_empty():
 		_player = get_node_or_null(player_path) as CharacterBody3D
@@ -45,17 +37,14 @@ func _ready() -> void:
 	compass.draw.connect(_draw_compass)
 
 	jump_btn.pressed.connect(func():
-		_play_click()
 		if _player != null:
 			_player.call("request_jump")
 	)
 	crouch_btn.pressed.connect(func():
-		_play_click()
 		if _player != null:
 			_player.call("toggle_crouch")
 	)
 	prone_btn.pressed.connect(func():
-		_play_click()
 		if _player != null:
 			_player.call("toggle_prone")
 	)
@@ -66,16 +55,10 @@ func _ready() -> void:
 	joy_base.queue_redraw()
 	compass.queue_redraw()
 
-func _play_click() -> void:
-	if GameState.audio_enabled and _sfx_click != null and _sfx_click.stream != null:
-		_sfx_click.stop()
-		_sfx_click.play()
-
 func _on_exit_pressed() -> void:
 	if _leaving:
 		return
 	_leaving = true
-	_play_click()
 	var tw := create_tween()
 	tw.tween_property(fade_rect, "color:a", 1.0, 0.35).set_trans(Tween.TRANS_SINE)
 	tw.tween_callback(func(): get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))

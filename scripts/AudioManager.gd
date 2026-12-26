@@ -114,6 +114,9 @@ func play_rifle_reload() -> void:
 func play_ak74_shot() -> void:
 	_play_2d(_stream_ak74_shot, 1.0, _rng.randf_range(0.95, 1.06))
 
+func play_pm_shot() -> void:
+	_play_2d(_stream_ak74_shot, 0.8, _rng.randf_range(1.4, 1.55))
+
 func play_car_door_start() -> void:
 	_play_2d(_stream_car_door_start, 0.5, 1.0)
 

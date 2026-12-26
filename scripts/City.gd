@@ -37,21 +37,20 @@ var _sun: DirectionalLight3D
 
 func _ready() -> void:
 	_build_gta6_environment()
-	_build_ground_and_road()
-	_build_city_geometry()
-	_build_military_base_and_road()
 	_build_gta6_lighting()
-	_build_neon_boulevard_lamps()
-	_build_house_door_marker()
-
-	if player != null:
-		player.spawn_position = SPAWN_POS
-		player.global_position = SPAWN_POS
-		player.rotation.y = 0.0
-		if touch_controls != null:
-			touch_controls.setup(player, player.camera_rig)
-			touch_controls.set_door_zone(HOUSE_DOOR_POS, "ВОЙТИ В ДОМ", "res://scenes/Game.tscn")
-
+	var world: Node3D = preload("res://scripts/TokyoWorld.gd").new()
+	world.player = player
+	add_child(world)
+	world.build()
+	# ждём, пока физика увидит новые коллизии
+	player.set_physics_process(false)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var spawn: Vector3 = world.ground(-5.2, 84.5)
+	player.spawn_position = spawn
+	player.global_position = spawn
+	player.set_physics_process(true)
+	touch_controls.setup(player, player.camera_rig)
 	_setup_omon_ai_manager()
 	_spawn_player_raptor()
 	_spawn_initial_police()
@@ -62,6 +61,11 @@ func _ready() -> void:
 		if n is WorldEnvironment:
 			cycle.env = n.environment
 	add_child(cycle)
+	var map: CanvasLayer = preload("res://scripts/CityMap.gd").new()
+	map.player = player
+	map.touch = touch_controls
+	map.car = get_node_or_null("FordRaptor")
+	add_child(map)
 
 func _process(delta: float) -> void:
 	if player == null or player.is_dead:
@@ -95,7 +99,7 @@ func _spawn_player_raptor() -> void:
 		return
 	var raptor := RaptorVehicle.new()
 	raptor.name = "FordRaptor"
-	raptor.position = RAPTOR_SPAWN_POS
+	raptor.position = Vector3(-1.0, 1.0, 72.0)
 	raptor.rotation_degrees = Vector3(0.0, 90.0, 0.0)
 	add_child(raptor)
 
@@ -157,14 +161,17 @@ func _dispatch_omon_squad() -> void:
 	if omon_script == null:
 		return
 	# Спавним новый полицейский Ford F-150 Raptor ОМОН далеко по бульвару
-	var side: float = -1.0 if player.global_position.x > 0.0 else 1.0
-	var spawn_x: float = clampf(player.global_position.x + side * 66.0, -105.0, 105.0)
-	var spawn_pos := Vector3(spawn_x, 0.25, 5.5)
+	# точки на дорогах Токио: берём ту, что примерно в 55 м от игрока
+	var spawn_pos := Vector3(-1.0, 0.8, 55.0)
+	for road in [Vector3(-55.0, 0.8, -4.0), Vector3(55.0, 0.8, -4.0), Vector3(-1.0, 0.8, -55.0), Vector3(-90.0, 0.8, -4.0), Vector3(115.0, 0.8, -4.0)]:
+		if absf(road.distance_to(player.global_position) - 55.0) < absf(spawn_pos.distance_to(player.global_position) - 55.0):
+			spawn_pos = road
+	var to_player: Vector3 = player.global_position - spawn_pos
 
 	var omon_car := OMONRaptorVehicle.new()
 	omon_car.name = "OmonRaptorTruck"
 	omon_car.position = spawn_pos
-	omon_car.rotation_degrees = Vector3(0.0, 90.0 if side < 0.0 else -90.0, 0.0)
+	omon_car.rotation.y = atan2(to_player.x, to_player.z)
 	add_child(omon_car)
 
 	var squad: Array[Node3D] = []
@@ -322,9 +329,10 @@ func _pick_realistic_spawn_point(existing_cops: Array) -> Vector3:
 func _spawn_initial_police() -> void:
 	# Спокойный патруль из 3 копов на безопасном расстоянии друг от друга
 	var routes: Array = [
-		[Vector3(-28.0, 0.02, 2.0), Vector3(14.0, 0.02, 2.0)],
-		[Vector3(38.0, 0.02, 10.5), Vector3(8.0, 0.02, 10.5)],
-		[Vector3(-46.0, 0.02, 14.0), Vector3(-16.0, 0.02, 14.0)],
+		[Vector3(-1.0, 0.1, 30.0), Vector3(-1.0, 0.1, 55.0)],
+		[Vector3(-60.0, 0.1, -4.0), Vector3(-25.0, 0.1, -4.0)],
+		[Vector3(-86.0, 0.2, -4.0), Vector3(-72.0, 0.2, -4.0)],
+		[Vector3(108.0, 0.1, -8.0), Vector3(122.0, 0.1, -8.0)],
 	]
 	for r in routes:
 		_spawn_cop(r[0], r)

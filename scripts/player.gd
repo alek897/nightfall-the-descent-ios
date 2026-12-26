@@ -674,6 +674,21 @@ func reload_weapon() -> bool:
 	AudioManager.play_rifle_reload()
 	return true
 
+# подъём на ступеньки до 45 см
+func _try_step_up(delta: float) -> void:
+	if not is_on_floor() or velocity.y > 0.0:
+		return
+	var motion := Vector3(velocity.x, 0.0, velocity.z) * delta
+	if motion.length() < 0.001 or not test_move(global_transform, motion):
+		return
+	var up := global_transform.translated(Vector3.UP * 0.45)
+	var ahead := motion.normalized() * maxf(motion.length(), 0.25)
+	if test_move(global_transform, Vector3.UP * 0.45) or test_move(up, ahead):
+		return
+	var down := KinematicCollision3D.new()
+	if test_move(up.translated(ahead), Vector3.DOWN * 0.45, down) and down.get_normal().y > 0.7:
+		global_position += Vector3.UP * (0.45 + down.get_travel().y + 0.02) + motion
+
 func _on_kill(victim: Object) -> void:
 	kill_reward = 25000 if (victim as Node).is_in_group("omon") else 15000
 	kill_time = 0.9
@@ -906,6 +921,7 @@ func _physics_process(delta: float) -> void:
 	elif velocity.y < 0.0:
 		velocity.y = -0.1
 
+	_try_step_up(delta)
 	move_and_slide()
 
 	var actual_h_speed: float = Vector2(velocity.x, velocity.z).length()

@@ -2,7 +2,7 @@ class_name PoliceOfficer
 extends CharacterBody3D
 
 const MODEL_PATH: String = "res://assets/models/police_officer.glb"
-const AK74_MODEL_PATH: String = "res://assets/models/ak74.glb"
+const AK74_MODEL_PATH: String = "res://assets/models/makarov_pm.glb"
 const CombatVFX = preload("res://scripts/CombatVFX.gd")
 
 enum State { PATROL, CHASE_SHOOT, MELEE, HIT_STUN, DEFEATED }
@@ -202,7 +202,7 @@ func _attach_ak74() -> void:
 	_ak74_pivot = Node3D.new()
 	_ak74_pivot.name = "CopAK74Pivot"
 	_ak74_pivot.top_level = true
-	_ak74_pivot.scale = Vector3.ONE * 0.92
+	_ak74_pivot.scale = Vector3.ONE
 	_ak74_pivot.visible = false
 	add_child(_ak74_pivot)
 
@@ -210,13 +210,15 @@ func _attach_ak74() -> void:
 	if packed != null:
 		var mesh: Node3D = packed.instantiate() as Node3D
 		mesh.name = "CopAK74Mesh"
-		mesh.position = Vector3(0.0, -0.195, 0.0)
-		mesh.rotation_degrees = Vector3(0.0, -90.0, 0.0)
+		var k := 0.18 / 2.485
+		var turn := Basis(Vector3.UP, PI * 0.5)
+		var grip_in_model := Vector3(0.65, -0.87, 0.0)
+		mesh.transform = Transform3D(turn * Basis.from_scale(Vector3.ONE * k), -(turn * grip_in_model) * k) * mesh.transform
 		_ak74_pivot.add_child(mesh)
 
 	_muzzle_light = OmniLight3D.new()
 	_muzzle_light.name = "CopMuzzleFlash"
-	_muzzle_light.position = Vector3(0.0, 0.022, 0.451)
+	_muzzle_light.position = Vector3(0.0, 0.085, 0.146)
 	_muzzle_light.light_color = Color(1.0, 0.72, 0.30, 1.0)
 	_muzzle_light.light_energy = 5.0
 	_muzzle_light.omni_range = 5.5
@@ -299,31 +301,37 @@ func _update_weapon_ik() -> void:
 	var p_r_shoulder: Vector3 = _skel.to_global(_skel.get_bone_global_pose(_r_upper_idx).origin)
 	var fwd: Vector3 = _model_pivot.global_basis.z.normalized()
 	var char_right: Vector3 = fwd.cross(Vector3.UP).normalized()
-	var z_axis: Vector3 = fwd
-	var y_axis: Vector3 = Vector3.UP
-	var x_axis: Vector3 = y_axis.cross(z_axis).normalized()
-	var basis := Basis(x_axis, y_axis, z_axis)
-	if _ak74_kick > 0.0005:
-		basis = basis * Basis(Vector3.RIGHT, -_ak74_kick * 0.95)
+	# стоя стреляет — руки вперёд на уровне глаз; на бегу — пистолет вниз (низкая готовность)
+	var moving: bool = Vector2(velocity.x, velocity.z).length() > 0.3 and _ak74_kick < 0.002
+	var z_axis: Vector3 = (fwd - Vector3.UP * 0.75).normalized() if moving else fwd
+	var x_axis: Vector3 = Vector3.UP.cross(z_axis).normalized()
+	var y_axis: Vector3 = z_axis.cross(x_axis).normalized()
+	var basis := Basis(x_axis, y_axis, z_axis) * Basis(Vector3.RIGHT, -_ak74_kick * 2.5)
 
-	var sc: float = 0.92
-	var butt_world: Vector3 = (
-		p_r_shoulder
-		+ Vector3.UP * (-0.068 + _ak74_kick * 0.08)
-		+ char_right * (-0.012)
-		+ fwd * (0.045 - _ak74_kick * 0.55)
-	)
-	var local_butt := Vector3(0.0, -0.037, -0.451) * sc
-	var pivot_origin: Vector3 = butt_world - (basis * local_butt)
-	var gun_xform := Transform3D(basis.scaled(Vector3.ONE * sc), pivot_origin)
-	_ak74_pivot.global_transform = gun_xform
+	var chest: Vector3 = p_r_shoulder
+	if _l_upper_idx != -1:
+		chest = p_r_shoulder.lerp(_skel.to_global(_skel.get_bone_global_pose(_l_upper_idx).origin), 0.5)
+	var grip: Vector3 = chest + fwd * (0.30 if moving else 0.47) + Vector3.UP * (-0.30 if moving else 0.0) + char_right * 0.03
+	grip += Vector3.UP * _ak74_kick * 0.25 - fwd * _ak74_kick * 0.3
+	_ak74_pivot.global_transform = Transform3D(basis, grip - basis.y * 0.035)  # рукоять в ладони
 
-	var right_grip: Vector3 = gun_xform * Vector3(0.0, -0.060, -0.175)
-	var left_handguard: Vector3 = gun_xform * Vector3(0.0, -0.018, 0.145)
-	_solve_two_bone_ik(_r_upper_idx, _r_fore_idx, _r_hand_idx, right_grip, p_r_shoulder + Vector3.DOWN * 0.45 + char_right * 0.50 - fwd * 0.25)
+	var right_wrist: Vector3 = grip - basis.z * 0.07 + char_right * 0.025
+	var left_wrist: Vector3 = grip - basis.z * 0.06 - char_right * 0.040 - basis.y * 0.025
+	_solve_two_bone_ik(_r_upper_idx, _r_fore_idx, _r_hand_idx, right_wrist, p_r_shoulder + Vector3.DOWN * 0.6 + char_right * 0.25)
+	_aim_hand(_r_fore_idx, _r_hand_idx, basis.z)
 	if _l_upper_idx != -1 and _l_fore_idx != -1 and _l_hand_idx != -1:
 		var p_l_shoulder: Vector3 = _skel.to_global(_skel.get_bone_global_pose(_l_upper_idx).origin)
-		_solve_two_bone_ik(_l_upper_idx, _l_fore_idx, _l_hand_idx, left_handguard, p_l_shoulder + Vector3.DOWN * 0.50 - char_right * 0.30 - fwd * 0.18)
+		_solve_two_bone_ik(_l_upper_idx, _l_fore_idx, _l_hand_idx, left_wrist, p_l_shoulder + Vector3.DOWN * 0.6 - char_right * 0.25)
+		_aim_hand(_l_fore_idx, _l_hand_idx, basis.z + basis.x * -0.35)
+
+# доворачиваем кисть, чтобы пальцы шли вдоль ствола и обхватывали рукоять
+func _aim_hand(fore_idx: int, hand_idx: int, dir_world: Vector3) -> void:
+	var rest_h: Transform3D = _skel.get_bone_global_rest(hand_idx)
+	var axis_local: Vector3 = rest_h.basis.inverse() * (rest_h.origin - _skel.get_bone_global_rest(fore_idx).origin)
+	var t: Transform3D = _skel.get_bone_global_pose(hand_idx)
+	var cur: Vector3 = (t.basis * axis_local).normalized()
+	var want: Vector3 = (_skel.global_basis.inverse() * dir_world).normalized()
+	_skel.set_bone_global_pose_override(hand_idx, Transform3D(Basis(Quaternion(cur, want)) * t.basis, t.origin), 1.0, true)
 
 func _solve_two_bone_ik(upper_idx: int, fore_idx: int, hand_idx: int, target_world: Vector3, pole_world: Vector3) -> void:
 	var t_up: Transform3D = _skel.get_bone_global_pose(upper_idx)
@@ -575,7 +583,7 @@ func _fire_ak74() -> void:
 	if _muzzle_light != null:
 		_muzzle_light.visible = true
 		_muzzle_timer = 0.06
-	AudioManager.play_ak74_shot()
+	AudioManager.play_pm_shot()
 	if target_player == null or target_player.is_dead:
 		return
 	var vfx_root: Node = get_parent()

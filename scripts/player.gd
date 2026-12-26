@@ -64,6 +64,7 @@ var money: int:
 		SettingsManager.player_money = maxi(0, value)
 		SettingsManager.save_settings()
 var hit_time: float = 0.0
+var vehicle: Node3D = null
 var kill_time: float = 0.0
 var kill_reward: int = 0
 var wanted_stars: int = 0
@@ -661,8 +662,8 @@ func fire_weapon() -> bool:
 
 	if not hit_cop:
 		for cop in get_tree().get_nodes_in_group("police"):
-			if cop != null and cop.has_method("trigger_aggro"):
-				cop.call("trigger_aggro", 4)
+			if cop != null and cop.has_method("trigger_aggro") and cop.global_position.distance_to(global_position) < 35.0:
+				cop.call("trigger_aggro", 2)
 	return true
 
 func reload_weapon() -> bool:
@@ -771,6 +772,11 @@ func _update_footsteps(delta: float, h_speed: float) -> void:
 		_footstep_timer = interval
 
 func respawn() -> void:
+	is_crouching = false
+	is_in_cover = false
+	if camera_rig != null:
+		camera_rig.is_crouching = false
+		camera_rig.is_aiming = false
 	is_dead = false
 	Engine.time_scale = 1.0
 	is_aiming = false
@@ -861,6 +867,9 @@ func _physics_process(delta: float) -> void:
 	elif gait_mode == GaitMode.SPRINT: max_spd = sprint_speed
 	elif stick_mag < 0.52: max_spd = walk_speed
 
+	if is_aiming or is_fire_held:
+		max_spd = minf(max_spd, walk_speed)
+
 	var desired_h_vel: Vector3 = Vector3.ZERO
 	if stick_mag > 0.01 and camera_rig != null:
 		var yaw_basis: Basis = Basis(Vector3.UP, camera_rig.get_yaw_rad())
@@ -918,8 +927,9 @@ func _update_locomotion_anim(h_speed: float) -> void:
 	if is_crouching:
 		_play_anim("sit", 0.2, 1.0)
 		return
-	if is_aiming:
-		_play_anim("idle", 0.16, 1.0)
+	if (is_aiming or is_fire_held) and h_speed >= 0.12:
+		var back: float = -1.0 if Vector3(velocity.x, 0.0, velocity.z).dot(model_pivot.global_basis.z) < -0.2 else 1.0
+		_play_anim("walk", 0.16, back * clampf(h_speed / maxf(walk_speed, 0.1), 0.7, 1.25))
 		return
 
 	if h_speed < 0.12:

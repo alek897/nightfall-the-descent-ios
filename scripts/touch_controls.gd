@@ -427,6 +427,9 @@ func _confirm_wheel_selection() -> void:
 
 # ==================== МУЛЬТИТАЧ ВВОД ====================
 func _input(event: InputEvent) -> void:
+	if not visible:
+		_reset_all_touches()
+		return
 	if _pause_open:
 		return
 	if player != null and player.is_dead:

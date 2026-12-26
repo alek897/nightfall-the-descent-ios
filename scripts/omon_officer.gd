@@ -552,14 +552,17 @@ func _fire_ak74() -> void:
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
 	var hit_end: Vector3 = aim_target
 	if space != null:
-		var q := PhysicsRayQueryParameters3D.create(muzzle_pos, aim_target + (aim_target - muzzle_pos).normalized() * 3.5, 1 | 2)
+		var q := PhysicsRayQueryParameters3D.create(muzzle_pos, aim_target + (aim_target - muzzle_pos).normalized() * 3.5, 1 | 2 | (4 if target_player.vehicle != null else 0))
 		q.exclude = [get_rid()]
 		var res: Dictionary = space.intersect_ray(q)
 		if not res.is_empty():
 			hit_end = res["position"]
 			var col: Object = res["collider"]
 			var n: Vector3 = res["normal"]
-			if col == target_player:
+			if col == target_player.vehicle and col != null:
+				target_player.take_damage(1.5)  # кузов гасит большую часть урона
+				CombatVFX.spawn_impact_sparks(vfx_root, hit_end, n)
+			elif col == target_player:
 				target_player.take_damage(5.5)
 				CombatVFX.spawn_blood_burst(vfx_root, hit_end, n)
 			else:

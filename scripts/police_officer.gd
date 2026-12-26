@@ -384,7 +384,7 @@ func _physics_process(delta: float) -> void:
 	# Агр только если игрок с оружием в зоне видимости (а не с другого конца города)
 	if target_player != null and not is_aggro:
 		var p_dist: float = global_position.distance_to(target_player.global_position)
-		if target_player.equipped_weapon == "ak74" and p_dist <= aggro_sight_dist:
+		if target_player.equipped_weapon == "ak74" and target_player.vehicle == null and p_dist <= aggro_sight_dist and _has_los():
 			trigger_aggro(2)
 
 	if not is_aggro:
@@ -497,8 +497,27 @@ func _update_patrol(delta: float) -> void:
 		AudioManager.play_footstep("wood", 0)
 		_footstep_timer = 0.62
 
+func _has_los() -> bool:
+	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 1.45, target_player.global_position + Vector3.UP * 1.2, 1)
+	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+# обход стен: пробуем прямо, затем всё сильнее вбок
+func _steer(dir: Vector3) -> Vector3:
+	var from: Vector3 = global_position + Vector3.UP * 0.7
+	for ang in [0.0, 0.8, -0.8, 1.6, -1.6]:
+		var d: Vector3 = dir.rotated(Vector3.UP, ang)
+		var q := PhysicsRayQueryParameters3D.create(from, from + d * 1.6, 1)
+		if get_world_3d().direct_space_state.intersect_ray(q).is_empty():
+			return d
+	return dir
+
 func _update_combat(delta: float) -> void:
 	if target_player == null:
+		return
+	if target_player.is_dead:
+		velocity.x = 0.0
+		velocity.z = 0.0
+		_play_anim("idle", 0.2, 1.0)
 		return
 	var to_p: Vector3 = target_player.global_position - global_position
 	to_p.y = 0.0
@@ -507,7 +526,7 @@ func _update_combat(delta: float) -> void:
 	_face_direction(dir, delta)
 
 	# Ближний бой: кулаки и пинок ногой (сбалансированный урон)
-	if dist <= melee_range:
+	if dist <= melee_range and target_player.vehicle == null:
 		state = State.MELEE
 		_weapon_visible = false
 		velocity.x = lerpf(velocity.x, 0.0, 1.0 - exp(-12.0 * delta))
@@ -528,16 +547,19 @@ func _update_combat(delta: float) -> void:
 	# Средняя и дальняя дистанция: AK-74M в обеих руках, тактическая дистанция
 	state = State.CHASE_SHOOT
 	_weapon_visible = true
-	if dist > shoot_preferred_dist:
-		velocity.x = dir.x * chase_speed
-		velocity.z = dir.z * chase_speed
+	var los: bool = _has_los()
+	if dist > shoot_preferred_dist or not los:
+		var move: Vector3 = _steer(dir)
+		velocity.x = move.x * chase_speed
+		velocity.z = move.z * chase_speed
+		_face_direction(move, delta)
 		_play_anim("run", 0.16, 1.02)
 	else:
 		velocity.x = lerpf(velocity.x, 0.0, 1.0 - exp(-10.0 * delta))
 		velocity.z = lerpf(velocity.z, 0.0, 1.0 - exp(-10.0 * delta))
 		_play_anim("idle", 0.16, 1.0)
 
-	if _attack_timer <= 0.0:
+	if _attack_timer <= 0.0 and los:
 		_fire_ak74()
 		_attack_timer = shoot_cooldown + randf_range(0.0, 0.55)
 
@@ -570,14 +592,17 @@ func _fire_ak74() -> void:
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
 	var hit_end: Vector3 = aim_target
 	if space != null:
-		var q := PhysicsRayQueryParameters3D.create(muzzle_pos, aim_target + (aim_target - muzzle_pos).normalized() * 3.5, 1 | 2)
+		var q := PhysicsRayQueryParameters3D.create(muzzle_pos, aim_target + (aim_target - muzzle_pos).normalized() * 3.5, 1 | 2 | (4 if target_player.vehicle != null else 0))
 		q.exclude = [get_rid()]
 		var res: Dictionary = space.intersect_ray(q)
 		if not res.is_empty():
 			hit_end = res["position"]
 			var col: Object = res["collider"]
 			var n: Vector3 = res["normal"]
-			if col == target_player:
+			if col == target_player.vehicle and col != null:
+				target_player.take_damage(1.5)  # кузов гасит большую часть урона
+				CombatVFX.spawn_impact_sparks(vfx_root, hit_end, n)
+			elif col == target_player:
 				target_player.take_damage(4.5)
 				CombatVFX.spawn_blood_burst(vfx_root, hit_end, n)
 			else:

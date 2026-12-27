@@ -183,7 +183,9 @@ func loot_body(p: Player) -> String:
 	parts.append("+%d ₽" % cash)
 	if randf() < 0.92:
 		var bullets: int = randi_range(25, 60)
-		p.ammo_reserve += bullets
+		p.add_ammo("ak74", bullets)
+		if SettingsManager.owns_pm:
+			p.add_ammo("pm", randi_range(6, 16))
 		parts.append("+%d ПАТР." % bullets)
 	if randf() < 0.65:
 		p.armor = minf(p.max_armor, p.armor + 40.0)
@@ -521,6 +523,7 @@ func _physics_process(delta: float) -> void:
 			if global_position.distance_to(target_player.global_position) <= 2.1:
 				AudioManager.play_at("punch", target_player.global_position + Vector3.UP, 3.0)
 				target_player.take_damage(8.0)
+				target_player.melee_from_cop(global_position)
 
 	if _attack_timer > 0.0:
 		_attack_timer -= delta

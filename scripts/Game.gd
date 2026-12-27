@@ -21,7 +21,30 @@ func _ready() -> void:
 			touch_controls.setup(player, player.camera_rig)
 			touch_controls.set_door_zone(CITY_DOOR_POS, "ВЫЙТИ В ГОРОД", "res://scenes/City.tscn")
 		_build_door_marker()
+		var sign := Label3D.new()
+		sign.text = "◎ ПОЛИГОН"
+		sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		sign.pixel_size = 0.003
+		sign.font_size = 64
+		sign.modulate = Color(0.3, 1.0, 0.8)
+		sign.position = RANGE_DOOR_POS + Vector3.UP * 0.6
+		add_child(sign)
 		_spawn_police_officer()
+
+const RANGE_DOOR_POS := Vector3(-1.5, 0.02, 2.4)
+var _range_on := false
+
+# вторая зона выхода: переключаем подпись на ближайшую дверь
+func _process(_d: float) -> void:
+	if player == null or touch_controls == null:
+		return
+	var near := player.global_position.distance_to(RANGE_DOOR_POS) < player.global_position.distance_to(CITY_DOOR_POS)
+	if near != _range_on:
+		_range_on = near
+		if near:
+			touch_controls.set_door_zone(RANGE_DOOR_POS, "НА ПОЛИГОН", "res://scenes/Polygon.tscn")
+		else:
+			touch_controls.set_door_zone(CITY_DOOR_POS, "ВЫЙТИ В ГОРОД", "res://scenes/City.tscn")
 
 func _spawn_police_officer() -> void:
 	var cop_script := load("res://scripts/police_officer.gd") as GDScript

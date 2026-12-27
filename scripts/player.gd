@@ -144,11 +144,18 @@ var _l_hand_idx: int = -1
 var _ak74_base_pos: Vector3 = Vector3.ZERO
 var _ak74_kick: float = 0.0
 var _muzzle_light: OmniLight3D = null
+var _ak_muzzle := Vector3.ZERO
 var _muzzle_timer: float = 0.0
 
 # Одежда из магазина (худи)
 var _hoody_pivot: Node3D = null
 var cap: Node = null
+var has_ak := true
+var god_mode := false
+var _gun_slot := "ak74" # чьи патроны сейчас в ammo_mag / ammo_reserve
+var _stash := Vector2i.ZERO # патроны второго ствола
+var _pm_mesh: Node3D = null
+var _dropped_ak: Node = null
 var _torso_idx: int = -1
 var _torso_rest_y: float = 0.0
 
@@ -287,6 +294,14 @@ func _attach_ak74_to_hand(char_root: Node3D) -> void:
 		ak_inst.rotation_degrees = Vector3(0.0, -90.0, 0.0)
 		_ak74_pivot.add_child(ak_inst)
 
+	_pm_mesh = load("res://assets/models/makarov_pm.glb").instantiate()
+	var k := 0.18 / 2.485
+	var turn := Basis(Vector3.UP, PI * 0.5)
+	_pm_mesh.transform = Transform3D(turn * Basis.from_scale(Vector3.ONE * k), -(turn * Vector3(0.65, -0.87, 0.0)) * k) * _pm_mesh.transform
+	_pm_mesh.visible = false
+	_ak74_pivot.add_child(_pm_mesh)
+	_load_pm()
+
 	# Вспышка выстрела точно на дульном срезе
 	_muzzle_light = OmniLight3D.new()
 	_muzzle_light.name = "MuzzleFlash"
@@ -296,6 +311,7 @@ func _attach_ak74_to_hand(char_root: Node3D) -> void:
 	_muzzle_light.omni_range = 5.0
 	_muzzle_light.visible = false
 	_ak74_pivot.add_child(_muzzle_light)
+	_ak_muzzle = _muzzle_light.position
 
 func _process(delta: float) -> void:
 	hit_time = maxf(0.0, hit_time - delta)
@@ -315,7 +331,7 @@ func _update_pose() -> void:
 	# во время удара руки свободны — АК "за спиной"
 	var hands_busy: bool = is_dead or _strike_t >= 0.0 or _td_t >= 0.0
 	if _ak74_pivot != null:
-		_ak74_pivot.visible = equipped_weapon == "ak74" and not hands_busy
+		_ak74_pivot.visible = equipped_weapon != "fist" and not hands_busy
 	if is_dead:
 		return
 	if absf(_twist) > 0.01:
@@ -367,9 +383,13 @@ func _update_ak74_two_hand_pose() -> void:
 	if _skel == null:
 		return
 
-	if _ak74_pivot == null or not _ak74_pivot.visible or equipped_weapon != "ak74":
+	if _ak74_pivot == null or not _ak74_pivot.visible or equipped_weapon == "fist":
 		return
 	if _r_upper_idx == -1 or _r_fore_idx == -1 or _r_hand_idx == -1:
+		return
+
+	if equipped_weapon == "pm":
+		_pm_pose()
 		return
 
 	# 1. Привязываем приклад AK-74M точно к правому плечу (как на обоих фото)
@@ -420,6 +440,30 @@ func _update_ak74_two_hand_pose() -> void:
 		var p_l_shoulder: Vector3 = _skel.to_global(_skel.get_bone_global_pose(_l_upper_idx).origin)
 		var l_pole_world: Vector3 = p_l_shoulder + Vector3.DOWN * 0.50 - char_right * 0.30 - fwd * 0.18
 		_solve_two_bone_ik(_l_upper_idx, _l_fore_idx, _l_hand_idx, left_handguard_world - y_axis * 0.035 - x_axis * 0.02, l_pole_world)
+
+func _pm_pose() -> void:
+	var sh: Vector3 = _skel.to_global(_skel.get_bone_global_pose(_r_upper_idx).origin)
+	var fwd: Vector3 = model_pivot.global_basis.z.normalized().rotated(Vector3.UP, _twist)
+	var right: Vector3 = fwd.cross(Vector3.UP).normalized()
+	var pitch := 0.0
+	if (is_aiming or _aim_hold > 0.0) and camera_rig != null:
+		pitch = clampf(camera_rig.pitch_rad * 0.55, -0.38, 0.38)
+	var aim := (fwd + Vector3.UP * sin(pitch)).normalized()
+	var low := (fwd * 0.5 - Vector3.UP * 0.85).normalized()
+	var z := low.slerp(aim, _aim_blend).normalized()
+	var x := Vector3.UP.cross(z).normalized()
+	var y := z.cross(x).normalized()
+	var basis := Basis(x, y, z)
+	if _ak74_kick > 0.0005:
+		basis = basis * Basis(Vector3.RIGHT, -_ak74_kick * 2.5)
+	var aimed := sh - right * 0.14 + aim * 0.44 + Vector3.DOWN * 0.04
+	var lowered := sh + fwd * 0.16 + Vector3.DOWN * 0.48
+	var grip := lowered.lerp(aimed, _aim_blend) - aim * _ak74_kick * 0.6
+	_ak74_pivot.global_transform = Transform3D(basis, grip)
+	_solve_two_bone_ik(_r_upper_idx, _r_fore_idx, _r_hand_idx, grip - z * 0.05, sh + Vector3.DOWN * 0.45 + right * 0.4)
+	if _aim_blend > 0.4 and _l_upper_idx != -1:
+		var ls: Vector3 = _skel.to_global(_skel.get_bone_global_pose(_l_upper_idx).origin)
+		_solve_two_bone_ik(_l_upper_idx, _l_fore_idx, _l_hand_idx, grip - z * 0.05 - x * -0.04 - y * 0.03, ls + Vector3.DOWN * 0.5 - right * 0.35)
 
 func _solve_two_bone_ik(upper_idx: int, fore_idx: int, hand_idx: int, target_world: Vector3, pole_world: Vector3) -> void:
 	var t_up: Transform3D = _skel.get_bone_global_pose(upper_idx)
@@ -472,8 +516,10 @@ func _solve_two_bone_ik(upper_idx: int, fore_idx: int, hand_idx: int, target_wor
 	_skel.set_bone_global_pose_override(hand_idx, new_t_ha, 1.0, true)
 
 func equip_weapon(weapon_id: String) -> void:
-	if weapon_id != "ak74" and weapon_id != "fist":
+	if (weapon_id == "ak74" and not has_ak) or (weapon_id == "pm" and not SettingsManager.owns_pm):
 		return
+	if weapon_id != "fist":
+		_use_gun(weapon_id)
 	equipped_weapon = weapon_id
 	is_reloading = false
 	if equipped_weapon == "fist":
@@ -483,10 +529,89 @@ func equip_weapon(weapon_id: String) -> void:
 	_update_weapon_visibility()
 	AudioManager.play_ui_apply(-2.0, 1.08 if weapon_id == "ak74" else 0.92)
 
+func _use_gun(id: String) -> void:
+	if id == _gun_slot:
+		return
+	var other := _stash
+	_stash = Vector2i(ammo_mag, ammo_reserve)
+	ammo_mag = other.x
+	ammo_reserve = other.y
+	_gun_slot = id
+	ammo_mag_size = 8 if id == "pm" else 30
+
+func add_ammo(id: String, n: int) -> void:
+	if id == _gun_slot:
+		ammo_reserve += n
+	else:
+		_stash.y += n
+		if id == "pm" and _stash.x == 0:
+			var m := mini(8, _stash.y)
+			_stash = Vector2i(m, _stash.y - m)
+	save_pm()
+
+func save_pm() -> void:
+	var a := Vector2i(ammo_mag, ammo_reserve) if _gun_slot == "pm" else _stash
+	SettingsManager.pm_ammo = a.x + a.y
+	SettingsManager.save_settings()
+
+func _load_pm() -> void:
+	var total: int = SettingsManager.pm_ammo
+	_stash = Vector2i(mini(total, 8), maxi(total - 8, 0))
+
+func collect(kind: String) -> void:
+	var msg := ""
+	if kind == "ak74":
+		has_ak = true
+		_dropped_ak = null
+		equip_weapon("ak74")
+		msg = "АК-74 ПОДОБРАН"
+	elif kind == "pm":
+		if not SettingsManager.owns_pm:
+			SettingsManager.owns_pm = true
+			add_ammo("pm", 16)
+			msg = "ПМ ТЕПЕРЬ ВАШ (ИНВЕНТАРЬ)"
+		else:
+			add_ammo("pm", 8)
+			msg = "+8 ПАТР. ПМ"
+	else:
+		var n := randi_range(8, 16)
+		add_ammo("pm", n)
+		msg = "+%d ПАТР. ПМ" % n
+	AudioManager.play_ui_apply(-4.0, 1.1)
+	var tc := get_tree().current_scene.get_node_or_null("TouchControls")
+	if tc != null:
+		tc._show_toast(msg, 1.6)
+
+## удар копа во время стрельбы выбивает автомат
+func melee_from_cop(from: Vector3) -> void:
+	if is_dead or god_mode or equipped_weapon != "ak74" or vehicle != null:
+		return
+	if (is_fire_held or _since_shot < 1.5) and randf() < 0.6:
+		drop_ak(from)
+
+func drop_ak(from: Vector3) -> void:
+	if not has_ak:
+		return
+	has_ak = false
+	is_fire_held = false
+	var away := global_position - from
+	away.y = 0.0
+	away = away.normalized() * 2.5 if away.length() > 0.1 else -model_pivot.global_basis.z * 2.5
+	_dropped_ak = preload("res://scripts/Pickup.gd").drop(get_parent(), "ak74", global_position + Vector3.UP * 1.3, away + Vector3.UP * 1.5)
+	equip_weapon("fist")
+
 func _update_weapon_visibility() -> void:
 	if _ak74_pivot != null:
-		_ak74_pivot.visible = (equipped_weapon == "ak74")
-	if equipped_weapon != "ak74" and _skel != null:
+		var ak := _ak74_pivot.get_node_or_null("AK74Mesh")
+		if ak != null:
+			ak.visible = equipped_weapon != "pm"
+		if _pm_mesh != null:
+			_pm_mesh.visible = equipped_weapon == "pm"
+		if _muzzle_light != null:
+			_muzzle_light.position = Vector3(0.0, 0.085, 0.16) if equipped_weapon == "pm" else _ak_muzzle
+	if _ak74_pivot != null:
+		_ak74_pivot.visible = (equipped_weapon != "fist")
+	if equipped_weapon == "fist" and _skel != null:
 		_skel.clear_bones_global_pose_override()
 
 
@@ -881,7 +1006,7 @@ func _scan_combat(delta: float) -> void:
 				return
 
 func _is_fighting() -> bool:
-	if equipped_weapon != "ak74" or is_crouching:
+	if equipped_weapon == "fist" or is_crouching:
 		return false
 	return is_aiming or is_fire_held or _aim_hold > 0.0 or (in_combat and gait_mode != GaitMode.SPRINT)
 
@@ -889,7 +1014,7 @@ func _is_fighting() -> bool:
 func _update_camera_flags() -> void:
 	if camera_rig == null:
 		return
-	var armed: bool = equipped_weapon == "ak74"
+	var armed: bool = equipped_weapon != "fist"
 	camera_rig.is_aiming = is_aiming and not is_dead
 	camera_rig.is_firing = armed and not is_dead and (is_fire_held or _aim_hold > 0.0)
 	camera_rig.is_armed = armed
@@ -927,7 +1052,8 @@ func fire_weapon() -> bool:
 
 	is_on_phone = false
 	ammo_mag -= 1
-	_fire_cooldown = ak74_fire_rate
+	var pm := equipped_weapon == "pm"
+	_fire_cooldown = 0.28 if pm else ak74_fire_rate
 	_ak74_kick = 0.065
 	_muzzle_timer = 0.045
 	_aim_hold = 0.9
@@ -939,7 +1065,11 @@ func fire_weapon() -> bool:
 	if camera_rig != null:
 		camera_rig.add_recoil(1.15)
 		camera_rig.add_shake(0.16)
-	AudioManager.play_ak74_shot()
+	if pm:
+		AudioManager.play_pm_shot()
+		save_pm()
+	else:
+		AudioManager.play_ak74_shot()
 	_action_lock_timer = 0.05
 	# GTA 6 стрельба: рейкаст строго из центра перекрестия, трассер — из дула АК-74М
 	var vfx_root: Node = get_parent()
@@ -969,7 +1099,7 @@ func fire_weapon() -> bool:
 				var is_head: bool = col.call("is_head_hit", hit_end)
 				CombatVFX.spawn_blood_burst(vfx_root, hit_end, hit_n, ray_dir)
 				AudioManager.play_at("impact_flesh", hit_end, 2.0)
-				col.call("take_damage", 25.0, is_head, hit_end, ray_dir)
+				col.call("take_damage", 20.0 if pm else 25.0, is_head, hit_end, ray_dir)
 				hit_time = 0.18
 				if col.get("hp") <= 0.0:
 					_on_kill(col)
@@ -994,7 +1124,7 @@ func fire_weapon() -> bool:
 	return true
 
 func reload_weapon() -> bool:
-	if equipped_weapon != "ak74" or is_reloading or ammo_mag >= ammo_mag_size or ammo_reserve <= 0:
+	if equipped_weapon == "fist" or is_reloading or ammo_mag >= ammo_mag_size or ammo_reserve <= 0:
 		return false
 	is_reloading = true
 	_reload_timer = ak74_reload_time
@@ -1038,7 +1168,7 @@ func _on_kill(victim: Object) -> void:
 		get_tree().create_timer(0.3, true, false, true).timeout.connect(func(): Engine.time_scale = 1.0)
 
 func take_damage(amount: float) -> void:
-	if is_dead or _td_t >= 0.0:
+	if is_dead or god_mode or _td_t >= 0.0:
 		return
 	if _screen_fx != null:
 		_screen_fx.hurt(clampf(amount * 0.07, 0.22, 0.6))
@@ -1150,6 +1280,15 @@ func respawn() -> void:
 		camera_rig.is_crouching = false
 		camera_rig.is_aiming = false
 	is_dead = false
+	if is_instance_valid(_dropped_ak):
+		_dropped_ak.queue_free()
+	has_ak = true
+	if equipped_weapon != "fist":
+		equipped_weapon = "fist"
+		_update_weapon_visibility()
+	_gun_slot = "ak74"
+	ammo_mag_size = 30
+	_load_pm()
 	if cap != null:
 		cap.refresh()
 	Engine.time_scale = 1.0
@@ -1204,7 +1343,7 @@ func _physics_process(delta: float) -> void:
 		if _burst >= 3:
 			_smoke_left = 1.1
 		_burst = 0
-	if _smoke_left > 0.0 and _muzzle_light != null and equipped_weapon == "ak74":
+	if _smoke_left > 0.0 and _muzzle_light != null and equipped_weapon != "fist":
 		_smoke_left -= delta
 		_smoke_step -= delta
 		if _smoke_step <= 0.0:

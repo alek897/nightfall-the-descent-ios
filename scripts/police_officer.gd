@@ -59,6 +59,8 @@ var _muzzle_light: OmniLight3D = null
 var _muzzle_timer: float = 0.0
 var _ak74_kick: float = 0.0
 var _weapon_visible: bool = false
+var disarmed := false
+var _armed_t := 0.0 # пистолет ещё в руке после сближения
 
 var _attack_timer: float = 0.0
 var _action_lock_timer: float = 0.0
@@ -137,7 +139,9 @@ func loot_body(p: Player) -> String:
 	parts.append("+%d ₽" % cash)
 	if randf() < 0.85:
 		var bullets: int = randi_range(15, 45)
-		p.ammo_reserve += bullets
+		p.add_ammo("ak74", bullets)
+		if SettingsManager.owns_pm:
+			p.add_ammo("pm", randi_range(6, 16))
 		parts.append("+%d ПАТР." % bullets)
 	if randf() < 0.40:
 		p.armor = minf(p.max_armor, p.armor + 25.0)
@@ -315,6 +319,10 @@ func _stun(duration: float, knock: Vector3, anim: String) -> void:
 
 func _die(dir: Vector3, kind: String) -> void:
 	var at: Vector3 = head_point()
+	if SettingsManager.owns_pm:
+		preload("res://scripts/Pickup.gd").drop(get_parent(), "ammo", global_position + Vector3.UP, dir * 1.0 + Vector3.UP * 1.5)
+	if disarmed:
+		_ak74_pivot = null
 	state = State.DEFEATED
 	hp = 0.0
 	_grabbed = false
@@ -335,6 +343,13 @@ func melee_hit(dmg: float, heavy: bool, dir: Vector3, at: Vector3) -> void:
 	if state == State.DEFEATED:
 		return
 	trigger_aggro(2)
+	if _weapon_visible and not disarmed and randf() < (0.85 if heavy else 0.6):
+		disarmed = true
+		_weapon_visible = false
+		_burst_left = 0
+		if _ak74_pivot != null:
+			_ak74_pivot.visible = false
+		preload("res://scripts/Pickup.gd").drop(get_parent(), "pm", global_position + Vector3.UP * 1.25, dir * 2.2 + Vector3.UP * 1.8)
 	if not heavy and state != State.HIT_STUN and randf() < 0.14:
 		dmg *= 0.35
 		AudioManager.play_at("impact_wood", at, -4.0, 0.7)
@@ -548,7 +563,7 @@ func _physics_process(delta: float) -> void:
 	# Агр только если игрок с оружием в зоне видимости (а не с другого конца города)
 	if target_player != null and not is_aggro:
 		var p_dist: float = global_position.distance_to(target_player.global_position)
-		if target_player.equipped_weapon == "ak74" and target_player.vehicle == null and p_dist <= aggro_sight_dist and _has_los():
+		if target_player.equipped_weapon != "fist" and target_player.vehicle == null and p_dist <= aggro_sight_dist and _has_los():
 			trigger_aggro(2)
 
 	if not is_aggro:
@@ -580,6 +595,7 @@ func _land_melee() -> void:
 	if to.length() <= 2.0:
 		AudioManager.play_at("punch", target_player.global_position + Vector3.UP * 1.4, 3.0)
 		target_player.take_damage(7.0)
+		target_player.melee_from_cop(global_position)
 
 func _update_patrol(delta: float) -> void:
 	_weapon_visible = false
@@ -696,7 +712,8 @@ func _update_combat(delta: float) -> void:
 	# Ближний бой: кулаки и ногой, с замахом — удар проходит не мгновенно
 	if dist <= melee_range and target_player.vehicle == null:
 		state = State.MELEE
-		_weapon_visible = false
+		_armed_t -= delta
+		_weapon_visible = _armed_t > 0.0 and not disarmed
 		_crouch_target = 0.0
 		_twist = 0.0
 		_burst_left = 0
@@ -719,7 +736,15 @@ func _update_combat(delta: float) -> void:
 		return
 
 	state = State.CHASE_SHOOT
+	if disarmed: # без пистолета идёт в рукопашную
+		_weapon_visible = false
+		velocity.x = dir.x * 3.2
+		velocity.z = dir.z * 3.2
+		_face_direction(dir, delta)
+		_play_anim("run", 0.16, 1.0)
+		return
 	_weapon_visible = true
+	_armed_t = 2.5
 	var los: bool = _has_los()
 	_tactic_t -= delta
 	if _tactic_t <= 0.0:

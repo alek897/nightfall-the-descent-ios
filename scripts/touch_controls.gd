@@ -6,7 +6,7 @@ const MAIN_MENU_SCENE: String = "res://scenes/MainMenu.tscn"
 const SETTINGS_SCENE: String = "res://scenes/Settings.tscn"
 
 # 8 слотов кругового меню оружия 1в1 как на фото (по часовой стрелке от верха)
-const WHEEL_SLOTS: Array[Dictionary] = [
+var WHEEL_SLOTS: Array[Dictionary] = [
 	{
 		"id": "ak74", "slot_label": "АВТОМАТ", "title": "AK-74M", "subtitle": "АВТОМАТ",
 		"unlocked": true, "dmg": 4.2, "rof": 4.6, "acc": 3.0
@@ -361,6 +361,7 @@ func _toggle_weapon_wheel(open: bool) -> void:
 	_reset_all_touches()
 	if open:
 		Engine.time_scale = 0.25
+		_sync_wheel()
 		_wheel_selected_idx = 0
 		if player != null and player.equipped_weapon == "fist":
 			_wheel_selected_idx = 4
@@ -585,7 +586,7 @@ func _trigger_button(btn_id: String) -> void:
 					_fire_flash = 1.0
 		"reload":
 			if player != null:
-				if player.equipped_weapon != "ak74":
+				if player.equipped_weapon == "fist":
 					_show_toast("В РУКАХ КУЛАК", 1.0)
 				elif player.reload_weapon():
 					_show_toast("ПЕРЕЗАРЯДКА...", 2.2)
@@ -671,7 +672,7 @@ func _on_draw_hud() -> void:
 	_draw_top_right_hud(font, h)
 	_draw_joystick(h)
 	_draw_all_buttons(font, h)
-	if player != null and not player.is_dead and (player.is_aiming or player.equipped_weapon == "ak74"):
+	if player != null and not player.is_dead and (player.is_aiming or player.equipped_weapon != "fist"):
 		_draw_crosshair()
 	if player != null and player.is_dead:
 		_draw_death(font)
@@ -856,8 +857,11 @@ func _draw_top_right_hud(font: Font, h: float) -> void:
 	_draw_round_rect(w_rc, 9.0, w_fill, w_border, 1.4)
 
 	var eq: String = player.equipped_weapon if player != null else "ak74"
-	if eq == "ak74":
-		_draw_ak_silhouette(w_rc.position + Vector2(18, 22), w_rc.size.x - 36.0, Color(0.95, 0.97, 1.0, 0.92))
+	if eq != "fist":
+		if eq == "pm":
+			_draw_pistol(w_rc.get_center() + Vector2(0, -8), 26.0, Color.WHITE)
+		else:
+			_draw_ak_silhouette(w_rc.position + Vector2(18, 22), w_rc.size.x - 36.0, Color(0.95, 0.97, 1.0, 0.92))
 		var mag: int = player.ammo_mag if player != null else 30
 		var resv: int = player.ammo_reserve if player != null else 120
 		var ammo_txt: String = "%d / %d" % [mag, resv]
@@ -998,7 +1002,7 @@ func _draw_wheel_info_card(font: Font, h: float) -> void:
 	var ammo_y: float = py + h * 0.078
 	_draw_layer.draw_string(font, Vector2(px, ammo_y), "ПАТРОНЫ", HORIZONTAL_ALIGNMENT_LEFT, -1, int(clampf(h * 0.020, 11.0, 15.0)), Color(0.92, 0.92, 0.98, 0.82))
 	var ammo_str: String = "—"
-	if wid == "ak74":
+	if wid == "ak74" or wid == "pm":
 		var mag: int = player.ammo_mag if player != null else 30
 		var resv: int = player.ammo_reserve if player != null else 120
 		ammo_str = "%d / %d" % [mag, resv]
@@ -1061,6 +1065,9 @@ func _draw_annular_sector(center: Vector2, r_in: float, r_out: float, a0: float,
 		_draw_layer.draw_polyline(loop_pts, border_col, bw, true)
 
 func _draw_wheel_slot_icon(slot_idx: int, c: Vector2, s: float, col: Color) -> void:
+	if slot_idx == 6:
+		_draw_pistol(c, s, col)
+		return
 	match slot_idx:
 		0: # АВТОМАТ (AK-74M)
 			_draw_ak_silhouette(c + Vector2(-s * 1.45, -s * 0.35), s * 2.9, col)
@@ -1373,6 +1380,18 @@ func _draw_star_icon(c: Vector2, r_out: float, filled: bool, col: Color) -> void
 func _draw_phone_icon(c: Vector2, s: float, col: Color) -> void:
 	_draw_round_rect(Rect2(c.x - s * 0.58, c.y - s * 0.95, s * 1.16, s * 1.90), 3.0, Color(0, 0, 0, 0), col, 2.0)
 	_draw_layer.draw_line(c + Vector2(-s * 0.22, s * 0.65), c + Vector2(s * 0.22, s * 0.65), col, 1.8, true)
+
+func _draw_pistol(c: Vector2, s: float, col: Color) -> void:
+	_draw_layer.draw_rect(Rect2(c.x - s * 0.8, c.y - s * 0.45, s * 1.6, s * 0.38), col)
+	_draw_layer.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.75, -0.1) * s, c + Vector2(-0.2, -0.1) * s, c + Vector2(-0.45, 0.8) * s, c + Vector2(-0.95, 0.8) * s]), col)
+
+# слоты оружия зависят от того, что есть у игрока
+func _sync_wheel() -> void:
+	if player == null:
+		return
+	WHEEL_SLOTS[0]["unlocked"] = player.has_ak
+	var pm: bool = SettingsManager.owns_pm
+	WHEEL_SLOTS[6].merge({"id": "pm" if pm else "", "title": "ПМ МАКАРОВА" if pm else "ПУСТОЙ СЛОТ", "unlocked": pm, "dmg": 3.0, "rof": 2.5, "acc": 3.5}, true)
 
 func _draw_ak_silhouette(origin: Vector2, w: float, col: Color = Color(0.95, 0.97, 1.0, 0.92)) -> void:
 	if _ak74_icon_tex != null:

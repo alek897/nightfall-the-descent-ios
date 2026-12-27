@@ -82,6 +82,24 @@ func _process(delta: float) -> void:
 		_omon_dispatched = false
 		_cleanup_omon()
 
+	# обысканные тела исчезают, когда отошли на 5 м
+	for c in get_tree().get_nodes_in_group("police"):
+		if c.get("is_looted") == true and c.global_position.distance_to(player.global_position) > 5.0:
+			if _omon_squad_manager != null:
+				for sq in _omon_squad_manager.active_squads:
+					if is_instance_valid(sq):
+						sq.members.erase(c)
+			c.remove_from_group("police")
+			c.queue_free()
+
+	# весь отряд ОМОНа выбит — через 8 с приезжает новый
+	if _omon_dispatched and player.wanted_stars >= 4:
+		var alive: bool = get_tree().get_nodes_in_group("omon").any(func(n): return float(n.get("hp")) > 0.0)
+		_omon_wait = 0.0 if alive else _omon_wait + delta
+		if _omon_wait > 8.0:
+			_omon_wait = 0.0
+			_omon_dispatched = false
+
 	if player.wanted_stars >= 4 and not _omon_dispatched:
 		_omon_dispatched = true
 		_dispatch_omon_squad()
@@ -92,7 +110,7 @@ func _process(delta: float) -> void:
 			_evasion_check_cd = 0.45
 			_update_wanted_evasion(0.45)
 		_reinforce_timer += delta
-		if _reinforce_timer >= 10.0:
+		if _reinforce_timer >= 5.0:
 			_reinforce_timer = 0.0
 			_check_police_reinforcements()
 	else:
@@ -162,8 +180,9 @@ func _cleanup_omon() -> void:
 		if n is OMONRaptorVehicle and player.vehicle != n:
 			n.queue_free()
 
+var _omon_wait: float = 0.0
+
 func _dispatch_omon_squad() -> void:
-	_cleanup_omon()
 	var omon_script := load("res://scripts/omon_officer.gd") as GDScript
 	if omon_script == null:
 		return
@@ -232,7 +251,7 @@ func _check_police_reinforcements() -> void:
 			continue
 		if c.get("state") != null and int(c.get("state")) == 4:
 			dead_cops.append(c as Node3D)
-		else:
+		elif not c.is_in_group("omon"):
 			alive_cops += 1
 
 	# Поддерживаем чистоту сцены на iPhone (удаляем самые старые обысканные трупы)

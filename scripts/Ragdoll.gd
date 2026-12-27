@@ -15,6 +15,7 @@ var mins := PackedFloat32Array()
 var ids := PackedInt32Array()
 var floor_y: float = 0.0
 var sleeping: bool = false
+var support: Dictionary = {}
 var _last_dt: float = 1.0 / 60.0
 var _age: float = 0.0
 var _still: float = 0.0
@@ -86,7 +87,14 @@ func step(dt: float) -> void:
 		for k in MINS.size():
 			_solve(MINS[k][0], MINS[k][1], mins[k], true)
 		for i in pos.size():
-			var low: float = floor_y + (0.14 if i == 2 else 0.09)
+			var base: float = floor_y
+			if it == 0: # опора под каждой точкой: диван, стол, капот
+				var top := Vector3(pos[i].x, maxf(prev[i].y, pos[i].y) + 0.2, pos[i].z)
+				var dq := PhysicsRayQueryParameters3D.create(top, Vector3(top.x, floor_y - 0.2, top.z), 1)
+				var dh: Dictionary = space.intersect_ray(dq)
+				support[i] = (dh["position"] as Vector3).y if not dh.is_empty() and (dh["normal"] as Vector3).y > 0.5 else floor_y
+			base = maxf(floor_y, support.get(i, floor_y))
+			var low: float = base + (0.14 if i == 2 else 0.09)
 			if pos[i].y < low:
 				pos[i].y = low
 				prev[i] = prev[i].lerp(Vector3(pos[i].x, prev[i].y, pos[i].z), 0.12)

@@ -265,6 +265,13 @@ var _aim_blend: float = 0.0
 func _update_ak74_two_hand_pose() -> void:
 	if is_dead:
 		return
+	# позу рук ставим ПОСЛЕ анимации, иначе она затирает IK
+	if _anim_player == null:
+		_pose_arms()
+	elif not _anim_player.mixer_applied.is_connected(_pose_arms):
+		_anim_player.mixer_applied.connect(_pose_arms)
+
+func _pose_arms() -> void:
 	if _skel == null:
 		return
 	# Всегда сбрасываем прошлый оверрайд, чтобы не накапливалась ошибка IK
@@ -359,23 +366,18 @@ func _solve_two_bone_ik(upper_idx: int, fore_idx: int, hand_idx: int, target_wor
 	var new_elbow: Vector3 = p_up + dir_t * (len1 * cos_a) + bend_axis * (len1 * sin_a)
 	var new_hand: Vector3 = p_up + dir_t * dist
 
-	# Поворот плеча
-	var old_up_dir: Vector3 = (p_fo - p_up).normalized()
-	var new_up_dir: Vector3 = (new_elbow - p_up).normalized()
-	var q_up := Quaternion(old_up_dir, new_up_dir)
-	var new_t_up := Transform3D(Basis(q_up) * t_up.basis, p_up)
-	_skel.set_bone_global_pose_override(upper_idx, new_t_up, 1.0, true)
+	# крутим кости (а не подменяем позы) — так твист-кости не рвут сетку рук
+	_aim_bone(upper_idx, fore_idx, new_elbow - p_up)
+	_aim_bone(fore_idx, hand_idx, new_hand - _skel.get_bone_global_pose(fore_idx).origin)
 
-	# Поворот предплечья
-	var old_fo_dir: Vector3 = (p_ha - p_fo).normalized()
-	var new_fo_dir: Vector3 = (new_hand - new_elbow).normalized()
-	var q_fo := Quaternion(old_fo_dir, new_fo_dir)
-	var new_t_fo := Transform3D(Basis(q_fo) * t_fo.basis, new_elbow)
-	_skel.set_bone_global_pose_override(fore_idx, new_t_fo, 1.0, true)
-
-	# Фиксация позиции кисти точно на рукояти/цевье
-	var new_t_ha := Transform3D(Basis(q_fo) * t_ha.basis, new_hand)
-	_skel.set_bone_global_pose_override(hand_idx, new_t_ha, 1.0, true)
+func _aim_bone(bone: int, child: int, want: Vector3) -> void:
+	var g: Transform3D = _skel.get_bone_global_pose(bone)
+	var cur: Vector3 = (_skel.get_bone_global_pose(child).origin - g.origin).normalized()
+	if cur.length() < 0.5 or want.length() < 0.001:
+		return
+	var turned: Basis = Basis(Quaternion(cur, want.normalized())) * g.basis.orthonormalized()
+	var parent: Basis = _skel.get_bone_global_pose(_skel.get_bone_parent(bone)).basis.orthonormalized()
+	_skel.set_bone_pose_rotation(bone, (parent.inverse() * turned).get_rotation_quaternion())
 
 static var has_pm: bool = false
 var _pm_pivot: Node3D = null
@@ -407,9 +409,9 @@ func _pose_pistol() -> void:
 	var pitch: float = 0.0
 	if camera_rig != null:
 		pitch = clampf(camera_rig.pitch_rad * 0.55, -0.4, 0.4) * _aim_blend
-	var z: Vector3 = (fwd + Vector3.UP * lerpf(-0.9, sin(pitch), _aim_blend)).normalized()
+	var z: Vector3 = (fwd + Vector3.UP * lerpf(-0.45, sin(pitch), _aim_blend)).normalized()
 	var x: Vector3 = Vector3.UP.cross(z).normalized()
-	var grip: Vector3 = sh + fwd * lerpf(0.22, 0.46, _aim_blend) - right * 0.13 + Vector3.UP * lerpf(-0.38, -0.02, _aim_blend)
+	var grip: Vector3 = sh + fwd * lerpf(0.40, 0.48, _aim_blend) - right * 0.15 + Vector3.UP * lerpf(-0.24, -0.02, _aim_blend)
 	_pm_pivot.global_transform = Transform3D(Basis(x, z.cross(x), z), grip)
 	_solve_two_bone_ik(_r_upper_idx, _r_fore_idx, _r_hand_idx, grip - z * 0.05, sh + Vector3.DOWN * 0.5 + right * 0.4)
 	if _l_upper_idx != -1:
@@ -424,7 +426,7 @@ func _ak_on_back() -> void:
 	var z: Vector3 = (Vector3.UP * 0.8 - right * 0.6).normalized() # ствол вверх к левому плечу
 	var y: Vector3 = -fwd
 	var b := Basis(y.cross(z).normalized(), y, z).orthonormalized()
-	_ak74_pivot.global_transform = Transform3D(b.scaled(Vector3.ONE * 0.92), (a + c) * 0.5 - fwd * 0.17 + Vector3.DOWN * 0.22)
+	_ak74_pivot.global_transform = Transform3D(b.scaled(Vector3.ONE * 0.92), (a + c) * 0.5 - fwd * 0.135 + Vector3.DOWN * 0.17)
 
 func equip_weapon(weapon_id: String) -> void:
 	if weapon_id == "ak74" and equipped_weapon == "ak74" and has_pm:

@@ -13,17 +13,45 @@ static func mark(s: String) -> void:
 		f.store_string(s)
 		f.close()
 
+var _loading := ""
+
 func _stream_far() -> void:
 	var focus: Node3D = player.vehicle if player.vehicle != null else player
 	for n in FAR:
 		var at: Vector3 = FAR[n]
 		var d: float = Vector2(focus.global_position.x - at.x, focus.global_position.z - at.z).length()
 		var node: Node = get_node_or_null(NodePath(n))
-		if node == null and d < 75.0:
-			_model(n, at, 0.0)
-			get_tree().create_timer(5.0).timeout.connect(func(): mark("OK"))
-		elif node != null and d > 100.0:
+		var path: String = "res://assets/models/%s.glb" % n
+		if node == null and d < 90.0 and _loading == "":
+			_loading = n
+			mark("модель " + n)
+			ResourceLoader.load_threaded_request(path)
+		elif node != null and d > 115.0 and _loading != n:
 			node.queue_free()
+	if _loading != "" and ResourceLoader.load_threaded_get_status("res://assets/models/%s.glb" % _loading) != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		_add_far(_loading)
+
+var _building := false
+
+func _add_far(n: String) -> void:
+	if _building:
+		return
+	_building = true
+	var res := ResourceLoader.load_threaded_get("res://assets/models/%s.glb" % n) as PackedScene
+	if res != null:
+		var m: Node3D = res.instantiate()
+		m.name = n
+		m.position = FAR[n]
+		add_child(m)
+		# коллизии строим по частям, чтобы не было пика памяти и зависания
+		for mi in m.find_children("*", "MeshInstance3D", true, false):
+			_collide(mi)
+			await get_tree().process_frame
+		for i in 60:
+			await get_tree().process_frame
+	mark("OK")
+	_building = false
+	_loading = ""
 
 func build() -> void:
 	_model("tokyo_1", Vector3(0, -1.39, 0), 0.0)
@@ -43,16 +71,47 @@ func _model(n: String, at: Vector3, rot: float) -> void:
 	m.position = at
 	m.rotation.y = rot
 	add_child(m)
+	if n == "mansion":
+		_cut_door(m, AABB(Vector3(-6.25, 0.12, 86.85), Vector3(1.3, 2.5, 0.95)))
 	for mi in m.find_children("*", "MeshInstance3D", true, false):
-		var shape: ConcavePolygonShape3D = mi.mesh.create_trimesh_shape()
-		if shape == null:
+		_collide(mi)
+
+# вырезаем входную дверь особняка, чтобы можно было зайти внутрь
+func _cut_door(m: Node3D, door: AABB) -> void:
+	for mi in m.find_children("*", "MeshInstance3D", true, false):
+		var old: Mesh = mi.mesh
+		var xf: Transform3D = mi.global_transform
+		if not (xf * old.get_aabb()).intersects(door):
 			continue
-		shape.backface_collision = true
-		var body := StaticBody3D.new()
-		var cs := CollisionShape3D.new()
-		cs.shape = shape
-		body.add_child(cs)
-		mi.add_child(body)
+		var mesh := ArrayMesh.new()
+		for s in old.get_surface_count():
+			var arr: Array = old.surface_get_arrays(s)
+			var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var src: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+			var keep := PackedInt32Array()
+			for i in range(0, src.size(), 3):
+				var c: Vector3 = xf * ((v[src[i]] + v[src[i + 1]] + v[src[i + 2]]) / 3.0)
+				if not door.has_point(c):
+					keep.append_array(src.slice(i, i + 3))
+			if keep.is_empty():
+				continue
+			arr[Mesh.ARRAY_INDEX] = keep
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+			mesh.surface_set_material(mesh.get_surface_count() - 1, old.surface_get_material(s))
+		mi.mesh = mesh
+
+func _collide(mi: MeshInstance3D) -> void:
+	if mi.mesh == null or (mi.mesh.get_aabb().size * mi.global_basis.get_scale()).length() < 0.6:
+		return # мелкому декору коллизия не нужна
+	var shape: ConcavePolygonShape3D = mi.mesh.create_trimesh_shape()
+	if shape == null:
+		return
+	shape.backface_collision = true
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	cs.shape = shape
+	body.add_child(cs)
+	mi.add_child(body)
 
 func _slab(at: Vector3, size: Vector3, color: Color) -> void:
 	var body := StaticBody3D.new()

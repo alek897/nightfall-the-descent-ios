@@ -291,7 +291,7 @@ func _recompute_layout() -> void:
 		var evading: bool = player.has_meta("wanted_evading") and bool(player.get_meta("wanted_evading"))
 		var dim: bool = evading and int(Time.get_ticks_msec() / 280) % 2 == 0
 		for i in 5:
-			_draw_star_icon(Vector2(rx - h * 0.245 + i * h * 0.046, ty + h * 0.277), h * 0.02, i >= 5 - stars, Color(1, 1, 1, 0.35 if dim else 1.0))
+			_draw_star_icon(Vector2(rx - h * 0.245 + i * h * 0.046, ty + h * 0.345), h * 0.022, i >= 5 - stars, Color(1, 1, 1, 0.35 if dim else 1.0))
 		# Отсветы мигалок по краям экрана
 		if not evading:
 			var blue: bool = int(Time.get_ticks_msec() / 220) % 2 == 0

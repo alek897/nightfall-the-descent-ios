@@ -121,6 +121,10 @@ var _torso_idx: int = -1
 var _torso_rest_y: float = 0.0
 
 func _ready() -> void:
+	if not has_ak:
+		ammo_mag = 0
+		ammo_reserve = 0
+		_stash = [0, 0, 8]
 	collision_layer = 2
 	collision_mask = 1 | 4
 	floor_max_angle = deg_to_rad(max_slope_deg)
@@ -380,6 +384,91 @@ func _aim_bone(bone: int, child: int, want: Vector3) -> void:
 	_skel.set_bone_pose_rotation(bone, (parent.inverse() * turned).get_rotation_quaternion())
 
 static var has_pm: bool = false
+static var has_ak: bool = false
+var in_jail: bool = false
+
+func pick_up_ak() -> void:
+	has_ak = true
+	equip_weapon("ak74")
+
+func add_ammo(id: String, n: int) -> void:
+	if (equipped_weapon == "pm") == (id == "pm"):
+		ammo_reserve += n
+	else:
+		_stash[1] += n
+
+func _go_to_jail() -> void:
+	equip_weapon("fist")
+	has_ak = false
+	has_pm = false
+	ammo_mag = 0
+	ammo_reserve = 0
+	_stash = [0, 0, 8]
+	_update_weapon_visibility()
+	in_jail = true
+	get_tree().call_group("jail_yard", "queue_free")
+	var yard := Node3D.new()
+	yard.add_to_group("jail_yard")
+	get_parent().add_child(yard)
+	yard.position = Vector3(600.0, 0.0, 600.0)
+	for d in [[Vector3(0, -0.5, 0), Vector3(30, 1, 30)], [Vector3(15, 3, 0), Vector3(1, 6, 30)], [Vector3(-15, 3, 0), Vector3(1, 6, 30)], [Vector3(0, 3, 15), Vector3(30, 6, 1)], [Vector3(0, 3, -15), Vector3(30, 6, 1)]]:
+		var body := StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = d[1]
+		cs.shape = box
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = d[1]
+		mi.mesh = bm
+		body.add_child(cs)
+		body.add_child(mi)
+		body.position = d[0]
+		yard.add_child(body)
+	global_position = yard.position + Vector3.UP
+	var covers: Array = []
+	for c in [Vector3(-7, 0.6, -4), Vector3(0, 0.6, -6), Vector3(7, 0.6, -4), Vector3(-8, 0.6, 5), Vector3(8, 0.6, 5), Vector3(0, 0.6, 8)]:
+		_jail_box(yard, c, Vector3(2.4, 1.2, 0.8))
+		covers.append(yard.position + Vector3(c.x, 0.0, c.z))
+	var guard := func(at: Vector3, ak: bool, on_tower: bool, slot: int):
+		var g: CharacterBody3D = load("res://scripts/prison_guard.gd").new()
+		g.player = self
+		g.rifle = ak
+		g.tower = on_tower
+		g.covers = covers
+		g.slot = slot
+		g.position = at
+		yard.add_child(g)
+	for x in [-12.5, 12.5]:
+		for z in [-12.5, 12.5]:
+			_jail_box(yard, Vector3(x, 2.0, z), Vector3(3, 4, 3))
+			guard.call(Vector3(x, 4.05, z), true, true, 0)
+	for i in 6:
+		guard.call(Vector3(-10 + i * 4, 0.1, -13), i % 2 == 0, false, i)
+	var spawner := Timer.new()
+	spawner.wait_time = 4.0
+	spawner.autostart = true
+	yard.add_child(spawner)
+	spawner.timeout.connect(func():
+		var alive := 0
+		for g in yard.get_children():
+			if g is CharacterBody3D and not g.tower and g.state != 4:
+				alive += 1
+		if wanted_stars > 0 and alive < 8:
+			var n := randi() % 6
+			guard.call(Vector3(-10 + n * 4, 0.1, 13 if global_position.z < yard.position.z else -13), randf() < 0.5, false, n))
+	var layer := CanvasLayer.new()
+	var label := Label.new()
+	label.position = Vector2(560, 20)
+	label.add_theme_font_size_override("font_size", 30)
+	layer.add_child(label)
+	yard.add_child(layer)
+	var tw := yard.create_tween()
+	tw.tween_method(func(t: float): label.text = "ТЮРЬМА: %d:%02d" % [int(t) / 60, int(t) % 60], 300.0, 0.0, 300.0)
+	tw.tween_callback(func():
+		in_jail = false
+		global_position = spawn_position
+		yard.queue_free())
 var _pm_pivot: Node3D = null
 var _stash: Array[int] = [8, 32, 8] # запас второго оружия: магазин, резерв, размер
 
@@ -428,9 +517,28 @@ func _ak_on_back() -> void:
 	var b := Basis(y.cross(z).normalized(), y, z).orthonormalized()
 	_ak74_pivot.global_transform = Transform3D(b.scaled(Vector3.ONE * 0.92), (a + c) * 0.5 - fwd * 0.135 + Vector3.DOWN * 0.17)
 
+func _jail_box(yard: Node3D, at: Vector3, size: Vector3) -> void:
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = size
+	cs.shape = box
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	body.add_child(cs)
+	body.add_child(mi)
+	body.position = at
+	yard.add_child(body)
+
 func equip_weapon(weapon_id: String) -> void:
 	if weapon_id == "ak74" and equipped_weapon == "ak74" and has_pm:
 		weapon_id = "pm" # повторный выбор АК достаёт пистолет
+	if weapon_id == "ak74" and not has_ak:
+		weapon_id = "pm"
+	if weapon_id == "pm" and not has_pm:
+		return
 	if (weapon_id == "pm") != (equipped_weapon == "pm") and (weapon_id == "pm" or weapon_id == "ak74" or weapon_id == "fist"):
 		_swap_ammo()
 	if weapon_id != "ak74" and weapon_id != "fist" and weapon_id != "pm":
@@ -446,7 +554,7 @@ func equip_weapon(weapon_id: String) -> void:
 
 func _update_weapon_visibility() -> void:
 	if _ak74_pivot != null:
-		_ak74_pivot.visible = true
+		_ak74_pivot.visible = has_ak
 	if _pm_pivot != null:
 		_pm_pivot.visible = (equipped_weapon == "pm")
 	if equipped_weapon == "fist" and _skel != null:
@@ -906,9 +1014,8 @@ func respawn() -> void:
 	kill_time = 0.0
 	hp = max_hp
 	armor = max_armor * 0.78
+	var jailed := wanted_stars > 0 or in_jail
 	wanted_stars = 0
-	ammo_mag = ammo_mag_size
-	ammo_reserve = 120
 	is_reloading = false
 	is_fire_held = false
 	_action_lock_timer = 0.0
@@ -921,6 +1028,8 @@ func respawn() -> void:
 		if _hoody_pivot != null:
 			_hoody_pivot.visible = _hoody_was
 	_play_anim("idle", 0.1, 1.0, true)
+	if jailed:
+		_go_to_jail()
 	for cop in get_tree().get_nodes_in_group("police"):
 		if cop != null and cop.has_method("reset_peaceful"):
 			cop.call("reset_peaceful")

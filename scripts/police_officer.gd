@@ -81,7 +81,7 @@ var _corpse_settle_timer: float = 0.0
 func _ready() -> void:
 	add_to_group("police")
 	collision_layer = 4
-	collision_mask = 1 | 2
+	collision_mask = 1 | 2 | 4
 	hp = max_hp
 
 	# Коллайдер-капсула полицейского
@@ -646,7 +646,9 @@ func _update_combat(delta: float) -> void:
 		return
 	var los: bool = _has_los()
 	if dist > shoot_preferred_dist or not los:
-		var move: Vector3 = _steer(dir)
+		var a := float(get_instance_id() % 8) * TAU / 8.0
+		var flank: Vector3 = to_p + Vector3(cos(a), 0.0, sin(a)) * minf(dist * 0.5, 9.0)
+		var move: Vector3 = _steer(flank.normalized())
 		velocity.x = move.x * chase_speed
 		velocity.z = move.z * chase_speed
 		_face_direction(move, delta)
@@ -727,6 +729,13 @@ func _apply_gravity_and_move(delta: float) -> void:
 		velocity.y -= gravity * delta
 	elif velocity.y < 0.0:
 		velocity.y = -0.1
+	if hp > 0.0 and visible:
+		for n in get_tree().get_nodes_in_group("police"):
+			var away: Vector3 = global_position - n.global_position
+			away.y = 0.0
+			var l := away.length()
+			if n != self and l > 0.01 and l < 1.5 and float(n.get("hp")) > 0.0:
+				velocity += away / l * (1.5 - l) * 3.0
 	move_and_slide()
 
 func _play_anim(key: String, blend: float = 0.16, speed: float = 1.0, force: bool = false) -> void:

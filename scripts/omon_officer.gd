@@ -71,7 +71,7 @@ func _ready() -> void:
 	add_to_group("police")
 	add_to_group("omon")
 	collision_layer = 4
-	collision_mask = 1 | 2
+	collision_mask = 1 | 2 | 4
 	hp = max_hp
 	_death_variant = randi() % 2
 
@@ -110,6 +110,7 @@ func apply_tactical_loadout(loadout: OMONLoadout, comms: OMONComms, squad: OMONS
 		_damage_sys = OMONDamage.new()
 		add_child(_damage_sys)
 	_damage_sys.setup(self, loadout)
+	_damage_sys.has_shield = false # невидимый щит делал бойца бессмертным
 	if _perception == null:
 		_perception = OMONPerception.new()
 		add_child(_perception)
@@ -144,7 +145,7 @@ func deploy_from_vehicle(exit_start: Vector3, exit_out: Vector3, assigned_tactic
 	_weapon_visible = true
 	is_aggro = true
 	collision_layer = 4
-	collision_mask = 1 | 2
+	collision_mask = 1 | 2 | 4
 	var out_dir: Vector3 = exit_out - exit_start
 	out_dir.y = 0.0
 	if out_dir.length_squared() > 0.01:
@@ -672,6 +673,13 @@ func _apply_gravity_and_move(delta: float) -> void:
 		velocity.y -= gravity * delta
 	elif velocity.y < 0.0:
 		velocity.y = -0.1
+	if hp > 0.0 and visible:
+		for n in get_tree().get_nodes_in_group("police"):
+			var away: Vector3 = global_position - n.global_position
+			away.y = 0.0
+			var l := away.length()
+			if n != self and l > 0.01 and l < 1.5 and float(n.get("hp")) > 0.0:
+				velocity += away / l * (1.5 - l) * 3.0
 	move_and_slide()
 
 func _play_anim(key: String, blend: float = 0.16, speed: float = 1.0, force: bool = false) -> void:

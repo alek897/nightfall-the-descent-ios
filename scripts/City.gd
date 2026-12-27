@@ -169,6 +169,7 @@ func _setup_omon_ai_manager() -> void:
 
 # убираем прошлый отряд и грузовик, чтобы они не копились и не тормозили iPhone
 func _cleanup_omon() -> void:
+	get_tree().call_group("omon_raptor", "queue_free")
 	if _omon_squad_manager != null:
 		for sq in _omon_squad_manager.active_squads:
 			if is_instance_valid(sq):
@@ -190,13 +191,25 @@ func _dispatch_omon_squad() -> void:
 	if at == Vector3.INF:
 		_omon_dispatched = false # нет места — повторим в следующем кадре
 		return
+	var raptor := OMONRaptorVehicle.new()
+	raptor.position = at + Vector3.UP
+	raptor.rotation.y = atan2(player.global_position.x - at.x, player.global_position.z - at.z)
+	add_child(raptor)
+	raptor.add_to_group("omon_raptor")
 	var squad: Array[Node3D] = []
-	for i in 4:
+	for i in (6 if player.wanted_stars >= 5 else 4):
 		var trooper: Node3D = omon_script.new() as Node3D
-		trooper.position = at + Vector3((i % 2) * 1.2, 0.1, int(i / 2) * 1.2)
+		trooper.position = at
 		add_child(trooper)
 		trooper.call("setup", player)
+		trooper.call("set_in_vehicle")
 		squad.append(trooper)
+	var ai := OMONRaptorAI.new()
+	ai.vehicle = raptor
+	ai.target = player
+	ai.squad_units = squad
+	raptor.add_child(ai)
+	raptor.start_pursuit(player)
 	if _omon_squad_manager != null:
 		_omon_squad_manager.create_squad(self, squad)
 		_omon_squad_manager.on_wanted_level_changed(player.wanted_stars)
@@ -268,11 +281,11 @@ func _check_police_reinforcements() -> void:
 	# Плавное масштабирование копов по звёздам розыска (как в GTA 6)
 	var target_cops: int = 2
 	if player.wanted_stars == 2:
-		target_cops = 3
-	elif player.wanted_stars == 3:
-		target_cops = 4
-	elif player.wanted_stars >= 4:
 		target_cops = 5
+	elif player.wanted_stars == 3:
+		target_cops = 8
+	elif player.wanted_stars >= 4:
+		target_cops = 16 if player.wanted_stars >= 5 else 12
 
 	if alive_cops < target_cops:
 		var sp: Vector3 = _pick_realistic_spawn_point(all_cops)

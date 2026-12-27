@@ -128,7 +128,7 @@ func _open_corpse_loot_ui(cop: Node3D) -> void:
 	if bool(cop.get("is_looted")):
 		return
 	cop.set("is_looted", true)
-	var is_omon: bool = cop.is_in_group("omon")
+	var is_omon: bool = cop.is_in_group("omon") or cop.is_in_group("guard_ak")
 	var items: Array[Dictionary] = []
 	if is_omon:
 		items = [
@@ -141,10 +141,8 @@ func _open_corpse_loot_ui(cop: Node3D) -> void:
 	else:
 		items = [
 			{"id": "pm", "name": "Пистолет Макарова (ПМ)", "qty_text": "x1", "tex": LootModal.TEX_PM, "money": 0, "ammo": 0},
-			{"id": "money", "name": "Деньги", "qty_text": "x5 000 ₽", "tex": LootModal.TEX_MONEY, "money": 5000, "ammo": 0},
-			{"id": "chain", "name": "Золотая цепочка", "qty_text": "x1", "tex": LootModal.TEX_BAG, "money": 3500, "ammo": 0},
-			{"id": "phone", "name": "iPhone 14", "qty_text": "x1", "tex": LootModal.TEX_BAG, "money": 4000, "ammo": 0},
-			{"id": "ammo", "name": "Патроны к АК-74", "qty_text": "x30", "tex": LootModal.TEX_AMMO, "money": 0, "ammo": 30},
+			{"id": "money", "name": "Деньги", "qty_text": "x1 500 ₽", "tex": LootModal.TEX_MONEY, "money": 1500, "ammo": 0},
+			{"id": "ammo_pm", "name": "Патроны к ПМ", "qty_text": "x16", "tex": LootModal.TEX_AMMO, "money": 0, "ammo": 16},
 		]
 	var apply_item := func(it: Dictionary):
 		var add_m: int = int(it.get("money", 0))
@@ -154,9 +152,9 @@ func _open_corpse_loot_ui(cop: Node3D) -> void:
 		if String(it.get("id", "")) == "pm":
 			player.pick_up_pm()
 		if add_a > 0:
-			player.ammo_reserve += add_a
+			player.add_ammo("pm" if it.get("id") == "ammo_pm" else "ak74", add_a)
 		if String(it.get("id", "")) == "ak74":
-			player.armor = minf(player.max_armor, player.armor + 25.0)
+			player.pick_up_ak()
 	var take_all := func(all_items: Array[Dictionary]):
 		for it in all_items:
 			apply_item.call(it)
@@ -285,21 +283,7 @@ func _recompute_layout() -> void:
 		"id": "pause", "shape": "rect",
 		"rect": Rect2(rx - h * 0.118, ty + h * 0.032, h * 0.068, h * 0.068)
 	})
-	# Звёзды розыска под патронами, как в видео
-	var stars: int = player.wanted_stars if player != null else 0
-	if stars > 0:
-		var evading: bool = player.has_meta("wanted_evading") and bool(player.get_meta("wanted_evading"))
-		var dim: bool = evading and int(Time.get_ticks_msec() / 280) % 2 == 0
-		for i in 5:
-			_draw_star_icon(Vector2(rx - h * 0.245 + i * h * 0.046, ty + h * 0.345), h * 0.022, i >= 5 - stars, Color(1, 1, 1, 0.35 if dim else 1.0))
-		# Отсветы мигалок по краям экрана
-		if not evading:
-			var blue: bool = int(Time.get_ticks_msec() / 220) % 2 == 0
-			var vs: Vector2 = _draw_layer.get_viewport_rect().size
-			var c := Color(0.15, 0.4, 1.0) if blue else Color(1.0, 0.1, 0.15)
-			for i in 6:
-				c.a = 0.07 * (1.0 - i / 6.0)
-				_draw_layer.draw_rect(Rect2(0.0 if blue else vs.x - (i + 1) * 14.0, 0.0, (i + 1) * 14.0, vs.y), c)
+	_hud_anchor = Vector2(rx, ty)
 
 	# Карточка оружия справа сверху — открывает круговое меню выбора оружия
 	_buttons.append({
@@ -835,7 +819,27 @@ func _draw_minimap_and_stats(font: Font, h: float) -> void:
 	_draw_round_rect(Rect2(bar_x, card_y + card_h * 0.62, maxf(8.0, bar_w * ar_ratio), 8.0), 4.0, Color(0.28, 0.82, 0.99, 1.0), Color(0, 0, 0, 0), 0.0)
 	_draw_layer.draw_string(font, Vector2(bar_x + bar_w + 8.0, card_y + card_h * 0.75), "БРОНЯ", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.95, 0.96, 0.99, 0.92))
 
+var _hud_anchor := Vector2.ZERO
+
 func _draw_top_right_hud(font: Font, h: float) -> void:
+	var star_x := _hud_anchor.x
+	var star_y := _hud_anchor.y
+	# Звёзды розыска под патронами, как в видео
+	var stars: int = player.wanted_stars if player != null else 0
+	if stars > 0:
+		var evading: bool = player.has_meta("wanted_evading") and bool(player.get_meta("wanted_evading"))
+		var dim: bool = evading and int(Time.get_ticks_msec() / 280) % 2 == 0
+		for i in 5:
+			_draw_star_icon(Vector2(star_x - h * 0.245 + i * h * 0.046, star_y + h * 0.345), h * 0.022, i >= 5 - stars, Color(1, 1, 1, 0.35 if dim else 1.0))
+		# Отсветы мигалок по краям экрана
+		if not evading:
+			var blue: bool = int(Time.get_ticks_msec() / 220) % 2 == 0
+			var vs: Vector2 = _draw_layer.get_viewport_rect().size
+			var c := Color(0.15, 0.4, 1.0) if blue else Color(1.0, 0.1, 0.15)
+			for i in 6:
+				c.a = 0.07 * (1.0 - i / 6.0)
+				_draw_layer.draw_rect(Rect2(0.0 if blue else vs.x - (i + 1) * 14.0, 0.0, (i + 1) * 14.0, vs.y), c)
+
 	var rx: float = _safe_rect.end.x
 	var ty: float = _safe_rect.position.y
 

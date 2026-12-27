@@ -25,11 +25,11 @@ var _hip0: Basis
 func setup(s: Skeleton3D, w: World3D, ground_y: float, impulse: Vector3, head: bool) -> bool:
 	skel = s
 	world = w
-	var mix: bool = skel.find_bone("mixamorigHips") >= 0
-	neck = skel.find_bone("mixamorigNeck" if mix else "NeckTwist01")
+	var mix: bool = _find("mixamorigHips") >= 0
+	neck = _find("mixamorigNeck" if mix else "NeckTwist01")
 	var names: Array = MIXAMO if mix else BONES
 	for n in names:
-		var i: int = skel.find_bone(n)
+		var i: int = _find(n)
 		if i < 0:
 			return false
 		ids.append(i)
@@ -147,3 +147,12 @@ func _aim(bone: int, child: int, want: Vector3, from: int) -> void:
 	if cur.length() < 0.5 or want.length() < 0.001:
 		return
 	_set_basis(bone, Basis(Quaternion(cur, want.normalized())) * _bone(bone).basis.orthonormalized())
+
+func _find(n: String) -> int:
+	var i := skel.find_bone(n)
+	if i >= 0 or not n.begins_with("mixamorig"):
+		return i
+	for k in skel.get_bone_count():
+		if skel.get_bone_name(k).begins_with("mixamorig_" + n.substr(9) + "_"):
+			return k
+	return -1

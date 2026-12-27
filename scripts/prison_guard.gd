@@ -41,6 +41,8 @@ func _ready() -> void:
 	var source: Node3D = (load(DIR + "r_idle.fbx") as PackedScene).instantiate()
 	source.visible = false
 	add_child(source)
+	for mi in source.find_children("*", "MeshInstance3D", true, false):
+		mi.free() # манекен из анимации не нужен в памяти
 	_src = source.find_children("*", "Skeleton3D", true, false)[0]
 	_anim = source.find_children("*", "AnimationPlayer", true, false)[0]
 	var lib := AnimationLibrary.new()

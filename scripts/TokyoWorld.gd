@@ -45,7 +45,7 @@ func _add_far(n: String) -> void:
 		add_child(m)
 		# коллизии строим по частям, чтобы не было пика памяти и зависания
 		for mi in m.find_children("*", "MeshInstance3D", true, false):
-			_collide(mi)
+			_collide(mi, 1.5) # в дальних районах мелочь без коллизии
 			await get_tree().process_frame
 		for i in 60:
 			await get_tree().process_frame
@@ -100,8 +100,8 @@ func _cut_door(m: Node3D, door: AABB) -> void:
 			mesh.surface_set_material(mesh.get_surface_count() - 1, old.surface_get_material(s))
 		mi.mesh = mesh
 
-func _collide(mi: MeshInstance3D) -> void:
-	if mi.mesh == null or (mi.mesh.get_aabb().size * mi.global_basis.get_scale()).length() < 0.6:
+func _collide(mi: MeshInstance3D, min_size := 0.6) -> void:
+	if mi.mesh == null or (mi.mesh.get_aabb().size * mi.global_basis.get_scale()).length() < min_size:
 		return # мелкому декору коллизия не нужна
 	var shape: ConcavePolygonShape3D = mi.mesh.create_trimesh_shape()
 	if shape == null:

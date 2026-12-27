@@ -3,10 +3,10 @@ extends Node3D
 var sun: DirectionalLight3D
 var env: Environment
 var player: Node3D
-static var hour := 18.5
-static var _wet := 0.0
-static var _target := 0.0
-static var _weather_t := 90.0
+var hour := 18.5
+var _wet := 0.0
+var _target := 0.0
+var _weather_t := 90.0
 var _tick := 0.0
 var _flash := 0.0
 var _rain: CPUParticles3D

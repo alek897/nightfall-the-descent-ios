@@ -1,19 +1,13 @@
 class_name PoliceOfficer
 extends CharacterBody3D
 
-const Ragdoll = preload("res://scripts/Ragdoll.gd")
-var _ragdoll: Ragdoll = null
-
-var _strafe_t: float = 1.0
-var _strafing: bool = false
-var _strafe_dir: float = 1.0
-var _cover_time: float = 0.0
-var _cover_pos: Vector3 = Vector3.ZERO
-var _used_cover: bool = false
-
 const MODEL_PATH: String = "res://assets/models/police_officer.glb"
 const AK74_MODEL_PATH: String = "res://assets/models/makarov_pm.glb"
 const CombatVFX = preload("res://scripts/CombatVFX.gd")
+const CopBody = preload("res://scripts/combat/CopBody.gd")
+
+# удары копа: [анимация, с какой секунды, скорость] — попадание через 0.38 с
+const COP_MOVES: Array = [["box_2", 0.42, 1.3], ["kick", 0.45, 1.35], ["box_3", 0.20, 1.3]]
 
 enum State { PATROL, CHASE_SHOOT, MELEE, HIT_STUN, DEFEATED }
 
@@ -72,16 +66,36 @@ var _melee_idx: int = 0
 var _footstep_timer: float = 0.0
 var _hit_count: int = 0
 
-# Физика мёртвого тела (отталкивание ногами как в GTA 6)
-var _corpse_vel: Vector3 = Vector3.ZERO
-var _corpse_spin: float = 0.0
-var _corpse_kick_sfx_cd: float = 0.0
-var _corpse_settle_timer: float = 0.0
+# Бой
+var _body = null
+var _tactic: String = "stand"
+var _tactic_t: float = 0.0
+var _strafe_sign: float = 1.0
+var _cover_pos := Vector3.ZERO
+var _peek_t: float = 0.0
+var _peeking: bool = false
+var _crouch: float = 0.0
+var _crouch_target: float = 0.0
+var _twist: float = 0.0
+var _flinch: float = 0.0
+var _flinch_dir := Vector3.BACK
+var _bend: float = 0.0
+var _grabbed: bool = false
+var _grab_t: float = 0.0
+var _burst_left: int = 0
+var _burst_cd: float = 0.0
+var _windup: float = 0.0
+var _melee_t: float = -1.0
+var _shout_cd: float = 1.0
+var _pain_cd: float = 0.0
+var _waist_idx: int = -1
+var _spine_idx: int = -1
+var _head_idx: int = -1
 
 func _ready() -> void:
 	add_to_group("police")
 	collision_layer = 4
-	collision_mask = 1 | 2 | 4
+	collision_mask = 1 | 2
 	hp = max_hp
 
 	# Коллайдер-капсула полицейского
@@ -100,6 +114,10 @@ func _ready() -> void:
 	_load_model()
 	_setup_animations()
 	_attach_ak74()
+	if _skel != null:
+		_waist_idx = _skel.find_bone("Waist")
+		_spine_idx = _skel.find_bone("Spine01")
+		_head_idx = _skel.find_bone("Head")
 
 func setup(p: Player) -> void:
 	target_player = p
@@ -247,88 +265,172 @@ func trigger_aggro(stars: int = 2) -> void:
 		state = State.CHASE_SHOOT
 		_attack_timer = randf_range(0.85, 1.45)
 
-func take_damage(amount: float, from_head: bool = false) -> void:
+func take_damage(amount: float, from_head: bool = false, hit_pos: Vector3 = Vector3.ZERO, hit_dir: Vector3 = Vector3.ZERO) -> void:
 	if state == State.DEFEATED:
 		return
 	trigger_aggro(3)
-	if get_tree().get_nodes_in_group("siren").is_empty():
-		var siren := AudioStreamPlayer.new()
-		siren.stream = load("res://assets/audio/siren.wav")
-		siren.volume_db = -14.0
-		siren.add_to_group("siren")
-		siren.finished.connect(siren.queue_free)
-		get_parent().add_child(siren)
-		siren.play()
-		CombatVFX.shout(get_parent(), "shout", global_position + Vector3.UP * 1.6)
+	var dir: Vector3 = _hit_direction(hit_dir)
+	if from_head:
+		amount = maxf(amount, hp)
 	hp = maxf(0.0, hp - amount)
-	CombatVFX.shout(get_parent(), "pain" if hp > 0.0 else "death", global_position + Vector3.UP * 1.6)
-	if hp > 0.0 and hp <= 60.0 and not _used_cover and target_player != null:
-		var p: Vector3 = _find_cover()
-		if p != Vector3.INF:
-			_used_cover = true
-			_cover_pos = p
-			_cover_time = 2.5
 	_hit_count += 1
+	_flinch = 1.0
+	_flinch_dir = dir
 	if hp <= 0.0:
-		state = State.DEFEATED
-		var last: bool = true
-		for o in get_tree().get_nodes_in_group("police"):
-			if o != self and float(o.get("hp")) > 0.0 and o.global_position.distance_to(global_position) < 25.0:
-				last = false
-		if last:
-			CombatVFX.slowmo(get_tree(), 0.35, 0.6)
-		if target_player != null:
-			var to_shooter: Vector3 = target_player.global_position - global_position
-			_model_pivot.rotation.y = atan2(to_shooter.x, to_shooter.z)
-		_weapon_visible = false
-		if _ak74_pivot != null:
-			_ak74_pivot.visible = false
-		if _skel != null:
-			_skel.clear_bones_global_pose_override()
-
-		# Низкий твёрдый коллайдер лежащего тела (не мешает пулям над трупом, но игрок не проходит сквозь)
-		collision_layer = 4
-		collision_mask = 1
-		if _col_shape != null:
-			var lie_box := BoxShape3D.new()
-			lie_box.size = Vector3(0.68, 0.34, 1.25)
-			_col_shape.shape = lie_box
-			_col_shape.position = Vector3(0.0, 0.17, 0.0)
-			_col_shape.rotation.y = _model_pivot.rotation.y
-
-		# Небольшой импульс падения назад от попадания
-		if target_player != null:
-			var away: Vector3 = global_position - target_player.global_position
-			away.y = 0.0
-			if away.length_squared() > 0.01:
-				_corpse_vel = away.normalized() * (1.2 if from_head else randf_range(2.6, 3.6))
-				_corpse_spin = randf_range(-2.2, 2.2)
-
-		load("res://scripts/CombatVFX.gd").spawn_blood_pool(get_parent(), global_position)
-		var rd: Ragdoll = Ragdoll.new()
-		if _skel != null and rd.setup(_skel, get_world_3d(), global_position.y, _corpse_vel, from_head):
-			_ragdoll = rd
-			if _anim_player != null:
-				_anim_player.stop(true)
-		else:
-			_play_anim("fall", 0.14, 1.2, true)
-		AudioManager.play_crouch()
-		if target_player != null:
-			target_player.money += 15000
-			target_player.wanted_stars = mini(5, maxi(target_player.wanted_stars + 1, 3))
+		var kind: String = "head"
+		if not from_head:
+			var low: bool = hit_pos != Vector3.ZERO and hit_pos.y < global_position.y + 1.1
+			var kinds: Array = ["gut", "knees"] if low else ["chest", "spin", "chest", "knees"]
+			kind = String(kinds.pick_random())
+		_die(dir, kind)
 		return
-	if _hit_count > 0:
-		state = State.HIT_STUN
-		_action_lock_timer = 0.28
-		_play_anim("hit_head" if from_head else "hit_body", 0.08, 1.25, true)
+	if _pain_cd <= 0.0:
+		_pain_cd = 0.4
+		AudioManager.play_at("cop_pain", head_point(), 1.0)
+	velocity += dir * 1.7
+	_burst_left = 0
+	_windup = 0.0
+	_attack_timer = maxf(_attack_timer, 0.45)
+	if _hit_count % 3 == 0:
+		_stun(0.5, dir * 2.6, "hit_body")
+	elif randf() < 0.55:
+		_tactic = "strafe"
+		_tactic_t = randf_range(0.7, 1.2)
+		_strafe_sign = -_strafe_sign
 
-func _process(_delta: float) -> void:
-	_update_weapon_ik()
+func _hit_direction(hit_dir: Vector3) -> Vector3:
+	var d: Vector3 = hit_dir
+	if d.length_squared() < 0.01:
+		d = global_position - target_player.global_position if target_player != null else -_model_pivot.global_basis.z
+	d.y = 0.0
+	return d.normalized()
 
-func _update_weapon_ik() -> void:
-	if _skel == null:
+func _stun(duration: float, knock: Vector3, anim: String) -> void:
+	state = State.HIT_STUN
+	_action_lock_timer = duration
+	velocity.x = knock.x
+	velocity.z = knock.z
+	_melee_t = -1.0
+	_play_anim(anim, 0.08, 1.7, true)
+
+func _die(dir: Vector3, kind: String) -> void:
+	var at: Vector3 = head_point()
+	state = State.DEFEATED
+	hp = 0.0
+	_grabbed = false
+	_weapon_visible = false
+	if _muzzle_light != null:
+		_muzzle_light.visible = false
+	_body = CopBody.new()
+	if not _body.die(self, _skel, _anim_player, _ak74_pivot, kind, dir):
+		_body = null
+		_play_anim("fall", 0.14, 1.1, true)
+	AudioManager.play_at("cop_death", at, 3.0)
+	if target_player != null:
+		target_player.money += 15000
+		target_player.wanted_stars = mini(5, maxi(target_player.wanted_stars + 1, 3))
+
+# ---------- рукопашная против игрока ----------
+func melee_hit(dmg: float, heavy: bool, dir: Vector3, at: Vector3) -> void:
+	if state == State.DEFEATED:
+		return
+	trigger_aggro(2)
+	if not heavy and state != State.HIT_STUN and randf() < 0.14:
+		dmg *= 0.35
+		AudioManager.play_at("impact_wood", at, -4.0, 0.7)
+	hp = maxf(0.0, hp - dmg)
+	_flinch = 1.25
+	_flinch_dir = dir
+	if hp <= 0.0:
+		_die(dir, "throw" if heavy else "knees")
+		return
+	if _pain_cd <= 0.0:
+		_pain_cd = 0.3
+		AudioManager.play_at("cop_pain", at, 1.0)
+	var anim: String = "hit_head" if heavy or randf() < 0.5 else "hit_body"
+	_stun(0.95 if heavy else 0.55, dir * (5.0 if heavy else 2.2), anim)
+
+func grab(by: Node3D) -> void:
+	if state == State.DEFEATED:
+		return
+	_grabbed = true
+	_grab_t = 0.0
+	state = State.HIT_STUN
+	velocity = Vector3.ZERO
+	_burst_left = 0
+	_melee_t = -1.0
+	_weapon_visible = false
+	_crouch_target = 0.0
+	_twist = 0.0
+	var to: Vector3 = by.global_position - global_position
+	_model_pivot.rotation.y = atan2(to.x, to.z)
+	_play_anim("idle", 0.1, 1.0, true)
+
+func set_bend(w: float) -> void:
+	_bend = w
+
+func execute(dir: Vector3) -> void:
+	if state != State.DEFEATED:
+		_die(dir.normalized(), "throw")
+
+func head_point() -> Vector3:
+	if _skel != null and _head_idx >= 0 and state != State.DEFEATED:
+		return _skel.to_global(_skel.get_bone_global_pose(_head_idx).origin)
+	return global_position + Vector3.UP * 1.62
+
+func chest_point() -> Vector3:
+	if _skel != null and _spine_idx >= 0 and state != State.DEFEATED:
+		return _skel.to_global(_skel.get_bone_global_pose(_spine_idx).origin) + Vector3.UP * 0.12
+	return global_position + Vector3.UP * 1.3
+
+func is_head_hit(at: Vector3) -> bool:
+	return at.y >= head_point().y - 0.14
+
+func _process(delta: float) -> void:
+	_update_pose(delta)
+
+# Слой поз поверх анимации: стрейф, приседание за укрытием, вздрагивание от пуль, хват оружия
+func _update_pose(delta: float) -> void:
+	if _skel == null or state == State.DEFEATED:
 		return
 	_skel.clear_bones_global_pose_override()
+	_flinch = maxf(0.0, _flinch - delta * 3.5)
+	_crouch = move_toward(_crouch, _crouch_target, delta * 4.5)
+	if absf(_twist) > 0.01:
+		CopBody.twist_bone(_skel, _waist_idx, Vector3.UP, _twist)
+	var fwd: Vector3 = _model_pivot.global_basis.z.normalized()
+	if _crouch > 0.01:
+		_apply_crouch(fwd)
+	CopBody.twist_bone(_skel, _spine_idx, Vector3.UP.cross(fwd), _crouch * 0.28 + _bend * 0.85)
+	if _flinch > 0.01:
+		var axis: Vector3 = Vector3.UP.cross(_flinch_dir)
+		CopBody.twist_bone(_skel, _spine_idx, axis, _flinch * 0.4)
+		CopBody.twist_bone(_skel, _head_idx, axis, _flinch * 0.35)
+	_update_weapon_ik()
+
+func _apply_crouch(fwd: Vector3) -> void:
+	var hip: int = _skel.find_bone("Hip")
+	if hip == -1:
+		return
+	var legs: Array = []
+	for side in ["L", "R"]:
+		var t: int = _skel.find_bone(side + "_Thigh")
+		var c: int = _skel.find_bone(side + "_Calf")
+		var f: int = _skel.find_bone(side + "_Foot")
+		if t == -1 or c == -1 or f == -1:
+			return
+		legs.append([t, c, f, _skel.get_bone_global_pose(f)])
+	var hip_pose: Transform3D = _skel.get_bone_global_pose(hip)
+	var drop: Vector3 = _skel.global_basis.inverse() * (Vector3.DOWN * 0.40 * _crouch - fwd * 0.08 * _crouch)
+	_skel.set_bone_global_pose_override(hip, Transform3D(hip_pose.basis, hip_pose.origin + drop), 1.0, true)
+	var hip_world: Vector3 = _skel.to_global(hip_pose.origin + drop)
+	for leg in legs:
+		var foot_pose: Transform3D = leg[3]
+		_solve_two_bone_ik(leg[0], leg[1], leg[2], _skel.to_global(foot_pose.origin), hip_world + fwd * 1.5)
+		var solved: Transform3D = _skel.get_bone_global_pose(leg[2])
+		_skel.set_bone_global_pose_override(leg[2], Transform3D(foot_pose.basis, solved.origin), 1.0, true)
+
+func _update_weapon_ik() -> void:
 	if _ak74_pivot == null:
 		return
 	_ak74_pivot.visible = _weapon_visible and state != State.DEFEATED
@@ -338,10 +440,10 @@ func _update_weapon_ik() -> void:
 		return
 
 	var p_r_shoulder: Vector3 = _skel.to_global(_skel.get_bone_global_pose(_r_upper_idx).origin)
-	var fwd: Vector3 = _model_pivot.global_basis.z.normalized()
+	var fwd: Vector3 = _model_pivot.global_basis.z.normalized().rotated(Vector3.UP, _twist)
 	var char_right: Vector3 = fwd.cross(Vector3.UP).normalized()
 	# стоя стреляет — руки вперёд на уровне глаз; на бегу — пистолет вниз (низкая готовность)
-	var moving: bool = Vector2(velocity.x, velocity.z).length() > 0.3 and _ak74_kick < 0.002
+	var moving: bool = Vector2(velocity.x, velocity.z).length() > 2.4 and _burst_left <= 0 and _ak74_kick < 0.002
 	var z_axis: Vector3 = (fwd - Vector3.UP * 0.75).normalized() if moving else fwd
 	var x_axis: Vector3 = Vector3.UP.cross(z_axis).normalized()
 	var y_axis: Vector3 = z_axis.cross(x_axis).normalized()
@@ -414,15 +516,30 @@ func _physics_process(delta: float) -> void:
 			_muzzle_light.visible = false
 
 	if state == State.DEFEATED:
-		_update_corpse_physics(delta)
+		if _body != null:
+			_body.update(self, target_player, delta)
 		return
 
+	_pain_cd -= delta
 	if _attack_timer > 0.0:
 		_attack_timer -= delta
+	_update_capsule()
+	if _grabbed:
+		_grab_t += delta
+		velocity.x = 0.0
+		velocity.z = 0.0
+		_apply_gravity_and_move(delta)
+		if _grab_t > 2.5:
+			_grabbed = false
+		return
+	if _melee_t > 0.0:
+		_melee_t -= delta
+		if _melee_t <= 0.0:
+			_land_melee()
 	if _action_lock_timer > 0.0:
 		_action_lock_timer -= delta
-		velocity.x = lerpf(velocity.x, 0.0, 1.0 - exp(-10.0 * delta))
-		velocity.z = lerpf(velocity.z, 0.0, 1.0 - exp(-10.0 * delta))
+		velocity.x = lerpf(velocity.x, 0.0, 1.0 - exp(-7.0 * delta))
+		velocity.z = lerpf(velocity.z, 0.0, 1.0 - exp(-7.0 * delta))
 		_apply_gravity_and_move(delta)
 		return
 	elif state == State.HIT_STUN:
@@ -435,124 +552,34 @@ func _physics_process(delta: float) -> void:
 			trigger_aggro(2)
 
 	if not is_aggro:
+		_crouch_target = 0.0
+		_twist = 0.0
 		_update_patrol(delta)
 	else:
 		_update_combat(delta)
 
 	_apply_gravity_and_move(delta)
 
-func knockback(v: Vector3) -> void:
-	if _ragdoll != null:
-		_ragdoll.hit(v)
+# капсула приседает вместе с копом, чтобы укрытие реально защищало
+func _update_capsule() -> void:
+	if _col_shape == null:
 		return
-	for i in 12:
-		move_and_collide(v * 0.03 * (1.0 - i / 12.0))
-		await get_tree().physics_frame
+	var cap := _col_shape.shape as CapsuleShape3D
+	if cap == null:
+		return
+	var h: float = 1.8 - 0.62 * _crouch
+	if absf(cap.height - h) > 0.02:
+		cap.height = h
+		_col_shape.position.y = h * 0.5
 
 func _land_melee() -> void:
-	await get_tree().create_timer(0.3).timeout
-	if hp <= 0.0 or state == State.HIT_STUN or target_player == null or target_player.is_dead:
+	if target_player == null or target_player.is_dead:
 		return
-	if global_position.distance_to(target_player.global_position) > melee_range + 0.3:
-		return
-	target_player.take_damage(7.0)
-	target_player.flinch()
-	CombatVFX.play_sfx(get_parent(), "punch", target_player.global_position + Vector3.UP * 1.4)
-
-func _find_cover() -> Vector3:
-	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
-	var eye: Vector3 = Vector3.UP
-	for r in [2.5, 4.0]:
-		for i in 12:
-			var p: Vector3 = global_position + Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 12.0) * r
-			var path := PhysicsRayQueryParameters3D.create(global_position + eye, p + eye, 1)
-			var sight := PhysicsRayQueryParameters3D.create(target_player.global_position + eye * 1.4, p + eye, 1)
-			if space.intersect_ray(path).is_empty() and not space.intersect_ray(sight).is_empty():
-				return p
-	return Vector3.INF
-
-func _update_corpse_physics(delta: float) -> void:
-	if _ragdoll != null:
-		if target_player != null:
-			_ragdoll.push(target_player.global_position, target_player.velocity)
-		if not _ragdoll.sleeping:
-			_ragdoll.step(delta)
-			global_position = Vector3(_ragdoll.pos[0].x, global_position.y, _ragdoll.pos[0].z)
-			_ragdoll.apply()
-		return
-	if _corpse_kick_sfx_cd > 0.0:
-		_corpse_kick_sfx_cd -= delta
-
-	# Отталкивание тела ногами игрока как в GTA 6
-	if target_player != null and not target_player.is_dead:
-		var delta_pos: Vector3 = global_position - target_player.global_position
-		delta_pos.y = 0.0
-		var dist: float = delta_pos.length()
-		var push_radius: float = 0.92
-		if dist < push_radius and dist > 0.001:
-			var p_vel: Vector3 = Vector3(target_player.velocity.x, 0.0, target_player.velocity.z)
-			var p_speed: float = p_vel.length()
-			var push_dir: Vector3 = delta_pos / dist
-			var overlap: float = push_radius - dist
-			var push_strength: float = clampf(p_speed * 1.15 + overlap * 5.2, 0.8, 5.2)
-			_corpse_vel += push_dir * push_strength * delta * 8.5
-			# Лёгкий разворот тела при ударе ногой сбоку
-			var side: float = push_dir.cross(Vector3.UP).dot(_model_pivot.global_basis.z)
-			_corpse_spin += side * clampf(p_speed * 0.45, 0.1, 1.4) * delta * 6.0
-			if p_speed > 0.6 and _corpse_kick_sfx_cd <= 0.0:
-				AudioManager.play_footstep("wood", 0)
-				_corpse_kick_sfx_cd = 0.42
-
-	# Разделение между лежащими телами, чтобы трупы не складывались в одну кучу
-	for other in get_tree().get_nodes_in_group("police"):
-		if other == self or other == null or not (other is Node3D):
-			continue
-		if int(other.get("state")) != State.DEFEATED:
-			continue
-		var diff: Vector3 = global_position - (other as Node3D).global_position
-		diff.y = 0.0
-		var d: float = diff.length()
-		if d < 1.05 and d > 0.01:
-			_corpse_vel += (diff / d) * (1.05 - d) * 3.8 * delta * 6.0
-
-	# Трение об асфальт
-	var drag: float = 1.0 - exp(-6.8 * delta)
-	_corpse_vel = _corpse_vel.lerp(Vector3.ZERO, drag)
-	_corpse_spin = lerpf(_corpse_spin, 0.0, drag)
-
-	if absf(_corpse_spin) > 0.01:
-		_model_pivot.rotation.y += _corpse_spin * delta
-		if _col_shape != null:
-			_col_shape.rotation.y = _model_pivot.rotation.y
-
-	velocity.x = _corpse_vel.x
-	velocity.z = _corpse_vel.z
-	_apply_gravity_and_move(delta)
-
-	if _corpse_vel.length_squared() > 0.015:
-		_corpse_settle_timer = 0.0
-	else:
-		_corpse_settle_timer += delta
-	# Прижимаем тело строго к асфальту/полу по реальным костям скелета (оптимизировано для iPhone 11)
-	if _corpse_settle_timer < 1.6 and _skel != null and _model_pivot != null:
-		var min_bone_y: float = INF
-		for bname in ["Head", "Spine01", "Spine02", "Hip", "Hips", "L_Thigh", "R_Thigh", "L_Calf", "R_Calf", "L_Foot", "R_Foot", "L_Hand", "R_Hand"]:
-			var bi: int = _skel.find_bone(bname)
-			if bi != -1:
-				var by: float = _skel.to_global(_skel.get_bone_global_pose(bi).origin).y
-				if by < min_bone_y:
-					min_bone_y = by
-		if min_bone_y < INF:
-			var ground_y: float = global_position.y
-			var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
-			if space != null:
-				var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0.0, 0.8, 0.0), global_position + Vector3(0.0, -2.5, 0.0), 1)
-				var hit: Dictionary = space.intersect_ray(q)
-				if not hit.is_empty():
-					ground_y = (hit["position"] as Vector3).y
-			var desired_shift: float = (ground_y + 0.06) - min_bone_y
-			var target_pivot_y: float = clampf(_model_pivot.position.y + desired_shift, -1.25, 0.15)
-			_model_pivot.position.y = lerpf(_model_pivot.position.y, target_pivot_y, 1.0 - exp(-14.0 * delta))
+	var to: Vector3 = target_player.global_position - global_position
+	to.y = 0.0
+	if to.length() <= 2.0:
+		AudioManager.play_at("punch", target_player.global_position + Vector3.UP * 1.4, 3.0)
+		target_player.take_damage(7.0)
 
 func _update_patrol(delta: float) -> void:
 	_weapon_visible = false
@@ -583,7 +610,7 @@ func _update_patrol(delta: float) -> void:
 		_footstep_timer = 0.62
 
 func _has_los() -> bool:
-	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 1.45, target_player.global_position + Vector3.UP * 1.2, 1)
+	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * (1.45 - 0.6 * _crouch), target_player.global_position + Vector3.UP * 1.2, 1)
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 # обход стен: пробуем прямо, затем всё сильнее вбок
@@ -596,88 +623,200 @@ func _steer(dir: Vector3) -> Vector3:
 			return d
 	return dir
 
+func _ray_free(a: Vector3, b: Vector3) -> bool:
+	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1)).is_empty()
+
+# ищем точку, где сидя не видно, а стоя можно стрелять
+func _find_cover() -> bool:
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	var threat: Vector3 = target_player.global_position + Vector3.UP * 1.3
+	var best: float = INF
+	var found: bool = false
+	for i in 14:
+		var ang: float = TAU * float(i) / 14.0
+		for rad in [2.0, 3.8]:
+			var c: Vector3 = global_position + Vector3(sin(ang), 0.0, cos(ang)) * float(rad)
+			var down := PhysicsRayQueryParameters3D.create(c + Vector3.UP * 1.2, c + Vector3.DOWN * 1.2, 1)
+			var ground: Dictionary = space.intersect_ray(down)
+			if ground.is_empty():
+				continue
+			c.y = (ground["position"] as Vector3).y
+			if not _ray_free(global_position + Vector3.UP * 0.6, c + Vector3.UP * 0.6):
+				continue
+			if _ray_free(c + Vector3.UP * 0.85, threat) or not _ray_free(c + Vector3.UP * 1.6, threat):
+				continue
+			var score: float = float(rad) + absf(c.distance_to(target_player.global_position) - 9.0) * 0.35
+			if score < best:
+				best = score
+				_cover_pos = c
+				found = true
+	return found
+
+func _choose_tactic(dist: float, los: bool) -> void:
+	_strafe_sign = 1.0 if randf() < 0.5 else -1.0
+	_peeking = false
+	if not los:
+		_tactic = "advance"
+		_tactic_t = randf_range(1.0, 2.0)
+		return
+	var r: float = randf()
+	if r < 0.4 and _find_cover():
+		_tactic = "cover"
+		_tactic_t = 3.0
+	elif dist > 14.0:
+		_tactic = "advance"
+		_tactic_t = randf_range(1.0, 2.0)
+	elif r < 0.78:
+		_tactic = "strafe"
+		_tactic_t = randf_range(0.8, 1.7)
+	else:
+		_tactic = "stand"
+		_tactic_t = randf_range(0.6, 1.3)
+
 func _update_combat(delta: float) -> void:
 	if target_player == null:
 		return
 	if target_player.is_dead:
 		velocity.x = 0.0
 		velocity.z = 0.0
+		_crouch_target = 0.0
+		_twist = 0.0
 		_play_anim("idle", 0.2, 1.0)
 		return
 	var to_p: Vector3 = target_player.global_position - global_position
 	to_p.y = 0.0
 	var dist: float = to_p.length()
 	var dir: Vector3 = (to_p / dist) if dist > 0.01 else Vector3.FORWARD
-	_face_direction(dir, delta)
 
-	# Ближний бой: кулаки и пинок ногой (сбалансированный урон)
+	_shout_cd -= delta
+	if _shout_cd <= 0.0:
+		_shout_cd = randf_range(4.0, 9.0)
+		AudioManager.play_at("cop_shout", head_point(), 3.0)
+
+	# Ближний бой: кулаки и ногой, с замахом — удар проходит не мгновенно
 	if dist <= melee_range and target_player.vehicle == null:
 		state = State.MELEE
 		_weapon_visible = false
-		velocity.x = lerpf(velocity.x, 0.0, 1.0 - exp(-12.0 * delta))
-		velocity.z = lerpf(velocity.z, 0.0, 1.0 - exp(-12.0 * delta))
+		_crouch_target = 0.0
+		_twist = 0.0
+		_burst_left = 0
+		_face_direction(dir, delta)
+		var back: Vector3 = -dir * 1.0 if dist < 0.85 else Vector3.ZERO
+		velocity.x = lerpf(velocity.x, back.x, 1.0 - exp(-12.0 * delta))
+		velocity.z = lerpf(velocity.z, back.z, 1.0 - exp(-12.0 * delta))
 		if _attack_timer <= 0.0:
-			var moves: Array[String] = ["box_2", "kick", "box_3"]
-			var mv: String = moves[_melee_idx % moves.size()]
+			var mv: Array = COP_MOVES[_melee_idx % COP_MOVES.size()]
 			_melee_idx += 1
-			_play_anim(mv, 0.10, 1.20, true)
+			_play_anim(String(mv[0]), 0.1, float(mv[2]), true)
+			if _anim_player != null:
+				_anim_player.seek(float(mv[1]), true)
+			_melee_t = 0.38
 			_action_lock_timer = 0.72
-			_attack_timer = melee_cooldown
-			_land_melee()
+			_attack_timer = melee_cooldown + randf_range(0.0, 0.5)
+			AudioManager.play_at("whoosh", head_point(), -4.0)
 		else:
 			_play_anim("idle", 0.16, 1.0)
 		return
 
-	# Средняя и дальняя дистанция: AK-74M в обеих руках, тактическая дистанция
 	state = State.CHASE_SHOOT
 	_weapon_visible = true
-	if _cover_time > 0.0:
-		_cover_time -= delta
-		var d: Vector3 = _cover_pos - global_position
-		d.y = 0.0
-		var v: Vector3 = d.normalized() * chase_speed if d.length() > 0.3 else Vector3.ZERO
-		velocity.x = v.x
-		velocity.z = v.z
-		if v != Vector3.ZERO:
-			_face_direction(v.normalized(), delta)
-			_play_anim("run", 0.15, 1.1)
-		else:
-			_play_anim("idle", 0.2, 1.0)
-		return
 	var los: bool = _has_los()
-	if dist > shoot_preferred_dist or not los:
-		var a := float(get_instance_id() % 8) * TAU / 8.0
-		var flank: Vector3 = to_p + Vector3(cos(a), 0.0, sin(a)) * minf(dist * 0.5, 9.0)
-		var move: Vector3 = _steer(flank.normalized())
-		velocity.x = move.x * chase_speed
-		velocity.z = move.z * chase_speed
+	_tactic_t -= delta
+	if _tactic_t <= 0.0:
+		_choose_tactic(dist, los)
+	# игрок навёл прицел — уходим с линии огня
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	if cam != null and _tactic == "stand" and target_player.is_aiming:
+		if (-cam.global_basis.z).dot((chest_point() - cam.global_position).normalized()) > 0.995 and randf() < delta * 2.5:
+			_tactic = "strafe"
+			_tactic_t = 0.8
+
+	var move: Vector3 = Vector3.ZERO
+	var speed: float = 0.0
+	match _tactic:
+		"advance":
+			if dist > 5.0 or not los:
+				move = _steer(dir)
+				speed = chase_speed
+		"strafe":
+			var side: Vector3 = dir.cross(Vector3.UP) * _strafe_sign
+			if not _ray_free(global_position + Vector3.UP * 0.7, global_position + Vector3.UP * 0.7 + side * 1.0):
+				_strafe_sign = -_strafe_sign
+			else:
+				move = side
+				speed = 1.75
+		"cover":
+			var to_c: Vector3 = _cover_pos - global_position
+			to_c.y = 0.0
+			if to_c.length() < 0.35:
+				_tactic = "hold"
+				_tactic_t = randf_range(3.5, 6.0)
+				_peek_t = 0.7
+			else:
+				move = to_c.normalized()
+				speed = chase_speed * 1.35
+		"hold":
+			_peek_t -= delta
+			if _peek_t <= 0.0:
+				_peeking = not _peeking
+				_peek_t = 1.1 if _peeking else randf_range(0.6, 1.3)
+				if _peeking:
+					_attack_timer = minf(_attack_timer, 0.1)
+	_crouch_target = 1.0 if _tactic == "hold" and not _peeking else 0.0
+
+	var k: float = 1.0 - exp(-10.0 * delta)
+	velocity.x = lerpf(velocity.x, move.x * speed, k)
+	velocity.z = lerpf(velocity.z, move.z * speed, k)
+
+	# корпус на игрока, ноги — по ходу движения
+	if _tactic == "cover" and move != Vector3.ZERO:
 		_face_direction(move, delta)
-		_play_anim("run", 0.16, 1.02)
+		_twist = 0.0
 	else:
-		_strafe_t -= delta
-		if _strafe_t <= 0.0:
-			_strafing = not _strafing
-			_strafe_t = randf_range(0.4, 0.8) if _strafing else randf_range(1.0, 2.2)
-			_strafe_dir = 1.0 if randf() < 0.5 else -1.0
-		if _strafing:
-			var side: Vector3 = _steer(dir.cross(Vector3.UP) * _strafe_dir)
-			velocity.x = side.x * chase_speed * 0.8
-			velocity.z = side.z * chase_speed * 0.8
-			_play_anim("run", 0.15, 0.8)
-			return
-		velocity.x = lerpf(velocity.x, 0.0, 1.0 - exp(-10.0 * delta))
-		velocity.z = lerpf(velocity.z, 0.0, 1.0 - exp(-10.0 * delta))
+		var aim_yaw: float = atan2(dir.x, dir.z)
+		var body_yaw: float = aim_yaw
+		if move != Vector3.ZERO:
+			var rel: float = wrapf(atan2(move.x, move.z) - aim_yaw, -PI, PI)
+			if absf(rel) > PI * 0.6:
+				rel = wrapf(rel + PI, -PI, PI)
+			body_yaw = aim_yaw + clampf(rel, -0.9, 0.9)
+		_model_pivot.rotation.y = lerp_angle(_model_pivot.rotation.y, body_yaw, 1.0 - exp(-turn_speed * delta))
+		_twist = clampf(wrapf(aim_yaw - _model_pivot.rotation.y, -PI, PI), -1.4, 1.4)
+
+	var h_speed: float = Vector2(velocity.x, velocity.z).length()
+	var backwards: float = -1.0 if Vector3(velocity.x, 0.0, velocity.z).dot(_model_pivot.global_basis.z) < -0.2 else 1.0
+	if h_speed > 2.0:
+		_play_anim("run", 0.16, backwards * 1.02)
+	elif h_speed > 0.3:
+		_play_anim("walk", 0.16, backwards * clampf(h_speed / patrol_speed, 0.8, 1.5))
+	else:
 		_play_anim("idle", 0.16, 1.0)
 
-	if _attack_timer <= 0.0 and los:
-		_fire_ak74()
-		_attack_timer = shoot_cooldown + randf_range(0.0, 0.55)
+	# стрельба очередями с коротким замахом
+	_burst_cd -= delta
+	_windup -= delta
+	if not los or _tactic == "cover" or _crouch > 0.35:
+		_burst_left = 0
+		return
+	if _burst_left > 0:
+		if _windup <= 0.0 and _burst_cd <= 0.0:
+			_fire_ak74()
+			_burst_left -= 1
+			_burst_cd = randf_range(0.13, 0.2)
+	elif _attack_timer <= 0.0:
+		_burst_left = randi_range(2, 4)
+		_windup = 0.22
+		_attack_timer = shoot_cooldown + randf_range(0.6, 1.3)
 
 func reset_peaceful() -> void:
 	if state == State.DEFEATED:
 		return
 	is_aggro = false
 	_weapon_visible = false
+	_burst_left = 0
+	_crouch_target = 0.0
+	_twist = 0.0
+	_tactic = "stand"
 	state = State.PATROL
 
 func _fire_ak74() -> void:
@@ -685,39 +824,47 @@ func _fire_ak74() -> void:
 	if _muzzle_light != null:
 		_muzzle_light.visible = true
 		_muzzle_timer = 0.06
-	AudioManager.play_pm_shot()
 	if target_player == null or target_player.is_dead:
 		return
 	var vfx_root: Node = get_parent()
 	var muzzle_pos: Vector3 = _muzzle_light.global_position if _muzzle_light != null else (global_position + Vector3(0.0, 1.35, 0.0))
+	AudioManager.play_at("pistol", muzzle_pos, 4.0)
 
-	# Реалистичный разброс копа (часть пуль уходит мимо для атмосферной перестрелки как в GTA 6)
-	var miss_mult: float = 1.9 if randf() < 0.35 else 1.0
-	var spread: float = 0.42 * miss_mult
+	# разброс растёт с дистанцией и скоростью игрока; часть пуль уходит мимо
+	var p_speed: float = Vector2(target_player.velocity.x, target_player.velocity.z).length()
+	var spread: float = 0.28 + global_position.distance_to(target_player.global_position) * 0.012 + p_speed * 0.05
+	if randf() < 0.35:
+		spread *= 1.9
 	var aim_target: Vector3 = target_player.global_position + Vector3(
 		randf_range(-spread, spread),
 		randf_range(0.85, 1.48),
 		randf_range(-spread, spread)
 	)
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
-	var hit_end: Vector3 = aim_target
-	if space != null:
-		var q := PhysicsRayQueryParameters3D.create(muzzle_pos, aim_target + (aim_target - muzzle_pos).normalized() * 3.5, 1 | 2 | (4 if target_player.vehicle != null else 0))
-		q.exclude = [get_rid()]
-		var res: Dictionary = space.intersect_ray(q)
-		if not res.is_empty():
-			hit_end = res["position"]
-			var col: Object = res["collider"]
-			var n: Vector3 = res["normal"]
-			if col == target_player.vehicle and col != null:
-				target_player.take_damage(1.5)  # кузов гасит большую часть урона
-				CombatVFX.spawn_impact_sparks(vfx_root, hit_end, n)
-			elif col == target_player:
-				target_player.take_damage(4.5)
-				CombatVFX.spawn_blood_burst(vfx_root, hit_end, n)
-			else:
-				CombatVFX.spawn_bullet_hole(vfx_root, hit_end, n)
-				CombatVFX.spawn_impact_sparks(vfx_root, hit_end, n)
+	var shot_dir: Vector3 = (aim_target - muzzle_pos).normalized()
+	var hit_end: Vector3 = muzzle_pos + shot_dir * 35.0
+	var col: Object = null
+	var q := PhysicsRayQueryParameters3D.create(muzzle_pos, aim_target + shot_dir * 3.5, 1 | 2 | (4 if target_player.vehicle != null else 0))
+	q.exclude = [get_rid()]
+	var res: Dictionary = space.intersect_ray(q)
+	if not res.is_empty():
+		hit_end = res["position"]
+		col = res["collider"]
+		if target_player.vehicle != null and col == target_player.vehicle:
+			target_player.take_damage(1.5)  # кузов гасит большую часть урона
+			CombatVFX.bullet_impact(vfx_root, res, shot_dir)
+		elif col == target_player:
+			target_player.take_damage(3.5)
+			CombatVFX.spawn_blood_burst(vfx_root, hit_end, res["normal"], shot_dir)
+		else:
+			CombatVFX.bullet_impact(vfx_root, res, shot_dir)
+	# свист пули у головы
+	if col != target_player:
+		var head: Vector3 = target_player.global_position + Vector3.UP * 1.65
+		var along: float = (head - muzzle_pos).dot(shot_dir)
+		if along > 0.0 and (muzzle_pos + shot_dir * along).distance_to(head) < 1.0 and randf() < 0.6:
+			AudioManager.play_at("whizz", muzzle_pos + shot_dir * along, -1.0)
+	CombatVFX.muzzle(vfx_root, muzzle_pos, shot_dir, 0.75)
 	CombatVFX.spawn_tracer(vfx_root, muzzle_pos, hit_end)
 
 func _face_direction(dir: Vector3, delta: float) -> void:
@@ -729,13 +876,6 @@ func _apply_gravity_and_move(delta: float) -> void:
 		velocity.y -= gravity * delta
 	elif velocity.y < 0.0:
 		velocity.y = -0.1
-	if hp > 0.0 and visible:
-		for n in get_tree().get_nodes_in_group("police"):
-			var away: Vector3 = global_position - n.global_position
-			away.y = 0.0
-			var l := away.length()
-			if n != self and l > 0.01 and l < 1.5 and float(n.get("hp")) > 0.0:
-				velocity += away / l * (1.5 - l) * 3.0
 	move_and_slide()
 
 func _play_anim(key: String, blend: float = 0.16, speed: float = 1.0, force: bool = false) -> void:

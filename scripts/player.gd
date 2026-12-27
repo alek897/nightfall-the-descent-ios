@@ -1,14 +1,22 @@
 class_name Player
 extends CharacterBody3D
 
-const Ragdoll = preload("res://scripts/Ragdoll.gd")
-var _ragdoll: Ragdoll = null
-var _hoody_was: bool = false
-
 const MODEL_PATH: String = "res://characters/player.glb"
 const AK74_MODEL_PATH: String = "res://assets/models/ak74.glb"
 const HOODY_MODEL_PATH: String = "res://assets/models/hoody.glb"
 const CombatVFX = preload("res://scripts/CombatVFX.gd")
+const CopBody = preload("res://scripts/combat/CopBody.gd")
+const KillCam = preload("res://scripts/combat/KillCam.gd")
+const ScreenFX = preload("res://scripts/combat/ScreenFX.gd")
+const PoliceSiren = preload("res://scripts/combat/PoliceSiren.gd")
+
+# Комбо рукопашной: окно анимации (from → to), момент удара (hit), скорость и урон
+const STRIKES: Array = [
+	{"anim": "box_01", "from": 0.30, "hit": 0.55, "to": 0.88, "spd": 1.5, "dmg": 18.0, "sfx": "punch", "kick": false, "heavy": false},
+	{"anim": "box_02", "from": 1.58, "hit": 1.80, "to": 2.06, "spd": 1.35, "dmg": 22.0, "sfx": "punch", "kick": false, "heavy": false},
+	{"anim": "idle", "from": 0.0, "hit": 0.24, "to": 0.52, "spd": 1.0, "dmg": 26.0, "sfx": "punch_heavy", "kick": true, "heavy": false},
+	{"anim": "box_02", "from": 1.98, "hit": 2.24, "to": 2.62, "spd": 1.2, "dmg": 45.0, "sfx": "punch_heavy", "kick": false, "heavy": true},
+]
 
 enum GaitMode {
 	WALK = 0,
@@ -99,6 +107,29 @@ var _was_moving: bool = false
 var _reload_timer: float = 0.0
 var _fire_cooldown: float = 0.0
 
+# Бой
+var in_combat: bool = false
+var _combat_scan_t: float = 0.0
+var _aim_hold: float = 0.0
+var _twist: float = 0.0
+var _burst: int = 0
+var _since_shot: float = 10.0
+var _smoke_left: float = 0.0
+var _smoke_step: float = 0.0
+var _shot_count: int = 0
+var _screen_fx: CanvasLayer = null
+var _killcam_cd: float = 0.0
+var _strike: Dictionary = {}
+var _strike_t: float = -1.0
+var _strike_done: bool = false
+var _queued: bool = false
+var _melee_target: Node3D = null
+var _td_t: float = -1.0
+var _td_hit: bool = false
+var _td_thrown: bool = false
+var _td_side: float = 1.0
+var _waist_idx: int = -1
+
 # 3D-модель АК-74, привязка к руке и вспышка выстрела
 var _model_scale: float = 1.0
 var _weapon_attach: BoneAttachment3D = null
@@ -121,10 +152,6 @@ var _torso_idx: int = -1
 var _torso_rest_y: float = 0.0
 
 func _ready() -> void:
-	if not has_ak:
-		ammo_mag = 0
-		ammo_reserve = 0
-		_stash = [0, 0, 8]
 	collision_layer = 2
 	collision_mask = 1 | 4
 	floor_max_angle = deg_to_rad(max_slope_deg)
@@ -140,6 +167,14 @@ func _ready() -> void:
 
 	if camera_rig != null:
 		camera_rig.setup(self)
+
+	_screen_fx = ScreenFX.new()
+	add_child(_screen_fx)
+	var siren := PoliceSiren.new()
+	siren.player = self
+	add_child(siren)
+	if _skel != null:
+		_waist_idx = _skel.find_bone("Waist")
 
 func _load_player_model() -> void:
 	var packed: PackedScene = load(MODEL_PATH) as PackedScene
@@ -259,44 +294,86 @@ func _attach_ak74_to_hand(char_root: Node3D) -> void:
 func _process(delta: float) -> void:
 	hit_time = maxf(0.0, hit_time - delta)
 	kill_time = maxf(0.0, kill_time - delta)
-	var want_aim := is_aiming or is_fire_held or _ak74_kick > 0.001
-	_aim_blend = move_toward(_aim_blend, 1.0 if want_aim else 0.0, delta * 7.0)
-	_update_ak74_two_hand_pose()
+	var want_aim := is_aiming or is_fire_held or _aim_hold > 0.0 or _ak74_kick > 0.001
+	_aim_blend = move_toward(_aim_blend, 1.0 if want_aim else 0.0, delta * 9.0)
+	_update_pose()
 	_update_hoody_pose()
 
 var _aim_blend: float = 0.0
 
-func _update_ak74_two_hand_pose() -> void:
-	if is_dead:
-		return
-	# позу рук ставим ПОСЛЕ анимации, иначе она затирает IK
-	if _anim_player == null:
-		_pose_arms()
-	elif not _anim_player.mixer_applied.is_connected(_pose_arms):
-		_anim_player.mixer_applied.connect(_pose_arms)
-
-func _pose_arms() -> void:
+# Слой поз поверх анимации: разворот корпуса при стрейфе, хват АК, удары ногой и захват
+func _update_pose() -> void:
 	if _skel == null:
 		return
-	# Всегда сбрасываем прошлый оверрайд, чтобы не накапливалась ошибка IK
 	_skel.clear_bones_global_pose_override()
-
-	if _ak74_pivot == null or _r_upper_idx == -1 or _r_fore_idx == -1 or _r_hand_idx == -1 or _l_upper_idx == -1:
+	# во время удара руки свободны — АК "за спиной"
+	var hands_busy: bool = is_dead or _strike_t >= 0.0 or _td_t >= 0.0
+	if _ak74_pivot != null:
+		_ak74_pivot.visible = equipped_weapon == "ak74" and not hands_busy
+	if is_dead:
 		return
-	if equipped_weapon != "ak74":
-		_ak_on_back()
-		if equipped_weapon == "pm":
-			_pose_pistol()
+	if absf(_twist) > 0.01:
+		CopBody.twist_bone(_skel, _waist_idx, Vector3.UP, _twist)
+	_update_melee_pose()
+	if not hands_busy:
+		_update_ak74_two_hand_pose()
+
+func _bell(t: float, peak: float, width: float) -> float:
+	var u: float = clampf(1.0 - absf(t - peak) / width, 0.0, 1.0)
+	return u * u * (3.0 - 2.0 * u)
+
+# нога в заданную точку мира с весом w (ступня сохраняет свой разворот)
+func _leg_ik(side: String, target: Vector3, w: float) -> void:
+	var thigh: int = _skel.find_bone(side + "_Thigh")
+	var calf: int = _skel.find_bone(side + "_Calf")
+	var foot: int = _skel.find_bone(side + "_Foot")
+	if thigh == -1 or calf == -1 or foot == -1 or w <= 0.01:
+		return
+	var foot_pose: Transform3D = _skel.get_bone_global_pose(foot)
+	var from: Vector3 = _skel.to_global(foot_pose.origin)
+	var fwd: Vector3 = model_pivot.global_basis.z.normalized()
+	var pole: Vector3 = global_position + fwd * 2.0 + Vector3.UP * 1.3
+	_solve_two_bone_ik(thigh, calf, foot, from.lerp(target, w), pole)
+
+func _update_melee_pose() -> void:
+	var fwd: Vector3 = model_pivot.global_basis.z.normalized()
+	var lean_axis: Vector3 = Vector3.UP.cross(fwd)
+	if _strike_t >= 0.0 and bool(_strike.get("kick", false)):
+		var hit_at: float = (float(_strike["hit"]) - float(_strike["from"])) / float(_strike["spd"])
+		var w: float = _bell(_strike_t, hit_at, 0.24)
+		CopBody.twist_bone(_skel, _waist_idx, lean_axis, -0.32 * w)
+		_leg_ik("R", global_position + fwd * 0.85 + Vector3.UP * 1.0, w)
+	elif _td_t >= 0.0 and is_instance_valid(_melee_target):
+		var grab_w: float = smoothstep(0.08, 0.22, _td_t) * (1.0 - smoothstep(0.82, 0.98, _td_t))
+		var knee_w: float = _bell(_td_t, 0.5, 0.22)
+		CopBody.twist_bone(_skel, _waist_idx, lean_axis, 0.28 * grab_w - 0.3 * knee_w)
+		_leg_ik("R", global_position + fwd * 0.42 + Vector3.UP * 0.62, knee_w)
+		if grab_w > 0.01 and _r_hand_idx != -1 and _l_hand_idx != -1:
+			var chest: Vector3 = _melee_target.call("chest_point")
+			var right: Vector3 = fwd.cross(Vector3.UP).normalized()
+			for arm in [[_r_upper_idx, _r_fore_idx, _r_hand_idx, 1.0], [_l_upper_idx, _l_fore_idx, _l_hand_idx, -1.0]]:
+				var hand_now: Vector3 = _skel.to_global(_skel.get_bone_global_pose(arm[2]).origin)
+				var shoulder: Vector3 = _skel.to_global(_skel.get_bone_global_pose(arm[0]).origin)
+				var goal: Vector3 = chest + Vector3.UP * 0.12 + right * (0.17 * float(arm[3]))
+				_solve_two_bone_ik(arm[0], arm[1], arm[2], hand_now.lerp(goal, grab_w), shoulder + Vector3.DOWN * 0.4 + right * (0.5 * float(arm[3])))
+
+func _update_ak74_two_hand_pose() -> void:
+	if _skel == null:
+		return
+
+	if _ak74_pivot == null or not _ak74_pivot.visible or equipped_weapon != "ak74":
+		return
+	if _r_upper_idx == -1 or _r_fore_idx == -1 or _r_hand_idx == -1:
 		return
 
 	# 1. Привязываем приклад AK-74M точно к правому плечу (как на обоих фото)
 	var p_r_shoulder: Vector3 = _skel.to_global(_skel.get_bone_global_pose(_r_upper_idx).origin)
-	var fwd: Vector3 = model_pivot.global_basis.z.normalized()
+	var fwd: Vector3 = model_pivot.global_basis.z.normalized().rotated(Vector3.UP, _twist)
 	var char_right: Vector3 = fwd.cross(Vector3.UP).normalized()
 
 	# При прицеливании/стрельбе слегка учитываем наклон камеры по вертикали
 	var pitch_off: float = 0.0
-	if (is_aiming or is_fire_held) and camera_rig != null:
+	if (is_aiming or is_fire_held or _aim_hold > 0.0) and camera_rig != null:
 		pitch_off = clampf(camera_rig.pitch_rad * 0.55, deg_to_rad(-22.0), deg_to_rad(22.0))
 	var aim_dir: Vector3 = (fwd + Vector3.UP * sin(pitch_off)).normalized()
 	var run: float = clampf(Vector2(velocity.x, velocity.z).length() / 5.0, 0.0, 1.0)
@@ -370,105 +447,26 @@ func _solve_two_bone_ik(upper_idx: int, fore_idx: int, hand_idx: int, target_wor
 	var new_elbow: Vector3 = p_up + dir_t * (len1 * cos_a) + bend_axis * (len1 * sin_a)
 	var new_hand: Vector3 = p_up + dir_t * dist
 
-	# крутим кости (а не подменяем позы) — так твист-кости не рвут сетку рук
-	_aim_bone(upper_idx, fore_idx, new_elbow - p_up)
-	_aim_bone(fore_idx, hand_idx, new_hand - _skel.get_bone_global_pose(fore_idx).origin)
+	# Поворот плеча
+	var old_up_dir: Vector3 = (p_fo - p_up).normalized()
+	var new_up_dir: Vector3 = (new_elbow - p_up).normalized()
+	var q_up := Quaternion(old_up_dir, new_up_dir)
+	var new_t_up := Transform3D(Basis(q_up) * t_up.basis, p_up)
+	_skel.set_bone_global_pose_override(upper_idx, new_t_up, 1.0, true)
 
-func _aim_bone(bone: int, child: int, want: Vector3) -> void:
-	var g: Transform3D = _skel.get_bone_global_pose(bone)
-	var cur: Vector3 = (_skel.get_bone_global_pose(child).origin - g.origin).normalized()
-	if cur.length() < 0.5 or want.length() < 0.001:
-		return
-	var turned: Basis = Basis(Quaternion(cur, want.normalized())) * g.basis.orthonormalized()
-	var parent: Basis = _skel.get_bone_global_pose(_skel.get_bone_parent(bone)).basis.orthonormalized()
-	_skel.set_bone_pose_rotation(bone, (parent.inverse() * turned).get_rotation_quaternion())
+	# Поворот предплечья
+	var old_fo_dir: Vector3 = (p_ha - p_fo).normalized()
+	var new_fo_dir: Vector3 = (new_hand - new_elbow).normalized()
+	var q_fo := Quaternion(old_fo_dir, new_fo_dir)
+	var new_t_fo := Transform3D(Basis(q_fo) * t_fo.basis, new_elbow)
+	_skel.set_bone_global_pose_override(fore_idx, new_t_fo, 1.0, true)
 
-static var has_pm: bool = false
-static var has_ak: bool = false
-var in_jail: bool = false
-static var jail_end := 0 # мс; срок не обнуляется после гибели в тюрьме
-
-func pick_up_ak() -> void:
-	has_ak = true
-	equip_weapon("ak74")
-
-func add_ammo(id: String, n: int) -> void:
-	if (equipped_weapon == "pm") == (id == "pm"):
-		ammo_reserve += n
-	else:
-		_stash[1] += n
-
-func _go_to_jail() -> void:
-	equip_weapon("fist")
-	has_ak = false
-	has_pm = false
-	ammo_mag = 0
-	ammo_reserve = 0
-	_stash = [0, 0, 8]
-	_update_weapon_visibility()
-	in_jail = true
-	preload("res://scripts/TokyoWorld.gd").mark("тюрьма: двор")
-	get_tree().change_scene_to_file.call_deferred("res://scenes/Prison.tscn")
-
-var _pm_pivot: Node3D = null
-var _stash: Array[int] = [8, 32, 8] # запас второго оружия: магазин, резерв, размер
-
-func pick_up_pm() -> void:
-	has_pm = true
-	equip_weapon("pm")
-
-func _swap_ammo() -> void:
-	var t: Array[int] = [ammo_mag, ammo_reserve, ammo_mag_size]
-	ammo_mag = _stash[0]
-	ammo_reserve = _stash[1]
-	ammo_mag_size = _stash[2]
-	_stash = t
-
-func _pose_pistol() -> void:
-	if _pm_pivot == null:
-		_pm_pivot = Node3D.new()
-		add_child(_pm_pivot)
-		var gun: Node3D = (load("res://assets/models/makarov_pm.glb") as PackedScene).instantiate()
-		var b := Basis(Vector3.UP, PI * 0.5).scaled(Vector3.ONE * 0.068)
-		gun.transform = Transform3D(b, -(b * Vector3(0.45, -0.6, 0.0)))
-		_pm_pivot.add_child(gun)
-	_pm_pivot.visible = true
-	var fwd: Vector3 = model_pivot.global_basis.z.normalized()
-	var right: Vector3 = fwd.cross(Vector3.UP).normalized()
-	var sh: Vector3 = _skel.to_global(_skel.get_bone_global_pose(_r_upper_idx).origin)
-	var pitch: float = 0.0
-	if camera_rig != null:
-		pitch = clampf(camera_rig.pitch_rad * 0.55, -0.4, 0.4) * _aim_blend
-	var z: Vector3 = (fwd + Vector3.UP * lerpf(-0.45, sin(pitch), _aim_blend)).normalized()
-	var x: Vector3 = Vector3.UP.cross(z).normalized()
-	var grip: Vector3 = sh + fwd * lerpf(0.40, 0.48, _aim_blend) - right * 0.15 + Vector3.UP * lerpf(-0.24, -0.02, _aim_blend)
-	_pm_pivot.global_transform = Transform3D(Basis(x, z.cross(x), z), grip)
-	_solve_two_bone_ik(_r_upper_idx, _r_fore_idx, _r_hand_idx, grip - z * 0.05, sh + Vector3.DOWN * 0.5 + right * 0.4)
-	if _l_upper_idx != -1:
-		var ls: Vector3 = _skel.to_global(_skel.get_bone_global_pose(_l_upper_idx).origin)
-		_solve_two_bone_ik(_l_upper_idx, _l_fore_idx, _l_hand_idx, grip - z * 0.04 - x * -0.04 + Vector3.DOWN * 0.04, ls + Vector3.DOWN * 0.5 - right * 0.4)
-
-func _ak_on_back() -> void:
-	var fwd: Vector3 = model_pivot.global_basis.z.normalized()
-	var right: Vector3 = fwd.cross(Vector3.UP).normalized()
-	var a: Vector3 = _skel.to_global(_skel.get_bone_global_pose(_r_upper_idx).origin)
-	var c: Vector3 = _skel.to_global(_skel.get_bone_global_pose(_l_upper_idx).origin)
-	var z: Vector3 = (Vector3.UP * 0.8 - right * 0.6).normalized() # ствол вверх к левому плечу
-	var y: Vector3 = -fwd
-	var b := Basis(y.cross(z).normalized(), y, z).orthonormalized()
-	_ak74_pivot.global_transform = Transform3D(b.scaled(Vector3.ONE * 0.92), (a + c) * 0.5 - fwd * 0.135 + Vector3.DOWN * 0.17)
-
+	# Фиксация позиции кисти точно на рукояти/цевье
+	var new_t_ha := Transform3D(Basis(q_fo) * t_ha.basis, new_hand)
+	_skel.set_bone_global_pose_override(hand_idx, new_t_ha, 1.0, true)
 
 func equip_weapon(weapon_id: String) -> void:
-	if weapon_id == "ak74" and equipped_weapon == "ak74" and has_pm:
-		weapon_id = "pm" # повторный выбор АК достаёт пистолет
-	if weapon_id == "ak74" and not has_ak:
-		weapon_id = "pm"
-	if weapon_id == "pm" and not has_pm:
-		return
-	if (weapon_id == "pm") != (equipped_weapon == "pm") and (weapon_id == "pm" or weapon_id == "ak74" or weapon_id == "fist"):
-		_swap_ammo()
-	if weapon_id != "ak74" and weapon_id != "fist" and weapon_id != "pm":
+	if weapon_id != "ak74" and weapon_id != "fist":
 		return
 	equipped_weapon = weapon_id
 	is_reloading = false
@@ -481,10 +479,8 @@ func equip_weapon(weapon_id: String) -> void:
 
 func _update_weapon_visibility() -> void:
 	if _ak74_pivot != null:
-		_ak74_pivot.visible = has_ak
-	if _pm_pivot != null:
-		_pm_pivot.visible = (equipped_weapon == "pm")
-	if equipped_weapon == "fist" and _skel != null:
+		_ak74_pivot.visible = (equipped_weapon == "ak74")
+	if equipped_weapon != "ak74" and _skel != null:
 		_skel.clear_bones_global_pose_override()
 
 
@@ -675,66 +671,248 @@ func jump() -> void:
 		_play_anim("jump", 0.12, 1.15, true)
 
 func melee_attack() -> void:
-	if _action_lock_timer > 0.12:
+	if is_dead or vehicle != null or _td_t >= 0.0:
+		return
+	if _strike_t >= 0.0:
+		_queued = true
 		return
 	is_on_phone = false
 	is_aiming = false
 	is_crouching = false
 	if camera_rig != null:
-		camera_rig.is_aiming = false
 		camera_rig.is_crouching = false
-
-	var keys := ["box_01", "box_02", "box_03"]
-	var idx: int = _melee_combo_idx % 3
-	_melee_combo_idx = (idx + 1) % 3
-	_melee_combo_reset = 1.6
-
-	_action_lock_timer = minf(_get_anim_duration(keys[idx], 0.72), 0.82)
-	_play_anim(keys[idx], 0.12, 1.2, true)
-	AudioManager.play_ui_back(-2.0, 0.82 + float(idx) * 0.08)
-	var target: Node3D = null
-	var best: float = 2.8
-	for cop in get_tree().get_nodes_in_group("police"):
-		if float(cop.get("hp")) > 0.0 and global_position.distance_to(cop.global_position) < best:
-			best = global_position.distance_to(cop.global_position)
-			target = cop
-	if target == null:
-		return
-	var to: Vector3 = target.global_position - global_position
-	to.y = 0.0
-	model_pivot.rotation.y = atan2(to.x, to.z)
-	camera_rig.melee_time = 2.0
-	var step: Vector3 = to.normalized() * maxf(0.0, best - 0.95)
-	for i in 10:
-		move_and_collide(step / 10.0)
-		await get_tree().physics_frame
-	if is_dead or not is_instance_valid(target) or float(target.get("hp")) <= 0.0 or global_position.distance_to(target.global_position) > 1.8:
-		return
-	var finisher: bool = idx == 2
-	var hit_pos: Vector3 = target.global_position + Vector3(0.0, 1.45, 0.0)
-	target.call("take_damage", 40.0 if finisher else 20.0, idx != 1)
-	target.call("knockback", to.normalized() * (4.0 if finisher else 1.5))
-	hit_time = 0.18
-	CombatVFX.play_sfx(get_parent(), "punch", hit_pos, 3.0)
-	camera_rig.punch(finisher)
-	if float(target.get("hp")) <= 0.0:
-		CombatVFX.spawn_blood_burst(get_parent(), hit_pos, -to.normalized())
-		_on_kill(target)
+	_melee_target = _find_melee_target(3.2)
+	if _melee_target != null and equipped_weapon == "fist" and float(_melee_target.get("hp")) <= 45.0:
+		_start_takedown()
 	else:
-		CombatVFX.slowmo(get_tree(), 0.08, 0.08 if finisher else 0.045)
+		_start_strike()
 
-func flinch() -> void:
-	if is_dead:
+func _find_melee_target(reach: float) -> Node3D:
+	var best: Node3D = null
+	var best_score: float = INF
+	var fwd: Vector3 = model_pivot.global_basis.z.normalized()
+	for node in get_tree().get_nodes_in_group("police"):
+		var cop := node as Node3D
+		if cop == null or not cop.visible or not cop.has_method("melee_hit") or float(cop.get("hp")) <= 0.0:
+			continue
+		var to: Vector3 = cop.global_position - global_position
+		if absf(to.y) > 1.2:
+			continue
+		to.y = 0.0
+		var d: float = to.length()
+		if d > reach:
+			continue
+		var score: float = d - fwd.dot(to.normalized()) * 0.8
+		if score < best_score:
+			best_score = score
+			best = cop
+	return best
+
+func _start_strike() -> void:
+	var idx: int = _melee_combo_idx % STRIKES.size()
+	_strike = STRIKES[idx]
+	_melee_combo_idx = (idx + 1) % STRIKES.size()
+	_melee_combo_reset = 1.6
+	_strike_t = 0.0
+	_strike_done = false
+	_queued = false
+	var spd: float = _strike["spd"]
+	_action_lock_timer = (float(_strike["to"]) - float(_strike["from"])) / spd
+	_play_anim(String(_strike["anim"]), 0.08, spd, true)
+	if _anim_player != null and float(_strike["from"]) > 0.0:
+		_anim_player.seek(float(_strike["from"]), true)
+	AudioManager.play_sfx("whoosh", -7.0)
+
+func _update_strike(delta: float) -> void:
+	_strike_t += delta
+	var spd: float = _strike["spd"]
+	var hit_at: float = (float(_strike["hit"]) - float(_strike["from"])) / spd
+	var end_at: float = (float(_strike["to"]) - float(_strike["from"])) / spd
+	if not _strike_done and _strike_t >= hit_at:
+		_strike_done = true
+		_resolve_hit()
+	if _queued and _strike_done and _strike_t >= hit_at + 0.09:
+		_strike_t = -1.0
+		melee_attack()
 		return
-	_action_lock_timer = 0.25
-	_play_anim("hit_1", 0.06, 1.4, true)
-	camera_rig.punch(false)
+	if _strike_t >= end_at:
+		_strike_t = -1.0
+		_action_lock_timer = 0.0
+
+func _resolve_hit() -> void:
+	if not is_instance_valid(_melee_target) or float(_melee_target.get("hp")) <= 0.0:
+		_melee_target = _find_melee_target(1.8)
+	if _melee_target == null:
+		return
+	var to: Vector3 = _melee_target.global_position - global_position
+	to.y = 0.0
+	if to.length() > 1.75:
+		return
+	var dir: Vector3 = to.normalized() if to.length() > 0.01 else model_pivot.global_basis.z
+	var heavy: bool = _strike["heavy"]
+	var kick: bool = _strike["kick"]
+	var at: Vector3 = _melee_target.call("head_point")
+	if kick:
+		at = _melee_target.call("chest_point")
+	at -= dir * 0.12
+	hit_time = 0.18
+	AudioManager.play_at(String(_strike["sfx"]), at, 3.0)
+	if heavy or randf() < 0.45:
+		CombatVFX.spawn_blood_burst(get_parent(), at, -dir, dir)
+	if camera_rig != null:
+		camera_rig.add_shake(0.75 if heavy else 0.42)
+		camera_rig.punch_in(6.0 if heavy else 3.0)
+	_hit_stop(0.11 if heavy else 0.055)
+	_melee_target.call("melee_hit", float(_strike["dmg"]), heavy, dir, at)
+	if float(_melee_target.get("hp")) <= 0.0:
+		_on_kill(_melee_target)
+
+# короткая "заморозка" кадра на ударе
+func _hit_stop(duration: float) -> void:
+	if Engine.time_scale < 0.9:
+		return
+	Engine.time_scale = 0.08
+	get_tree().create_timer(duration, true, false, true).timeout.connect(_end_hit_stop)
+
+func _end_hit_stop() -> void:
+	# не трогаем замедление убийства / кино-камеры
+	if Engine.time_scale < 0.1:
+		Engine.time_scale = 1.0
+
+# Добивание, как в референсе: захват → колено → бросок на землю
+func _start_takedown() -> void:
+	_td_t = 0.0
+	_td_hit = false
+	_td_thrown = false
+	_td_side = 1.0 if randf() < 0.5 else -1.0
+	_strike_t = -1.0
+	_queued = false
+	_melee_combo_idx = 0
+	_action_lock_timer = 1.25
+	_play_anim("idle", 0.1, 1.0, true)
+	_melee_target.call("grab", self)
+	AudioManager.play_sfx("whoosh", -4.0, 0.8)
+
+func _update_takedown(delta: float) -> void:
+	if not is_instance_valid(_melee_target):
+		_td_t = -1.0
+		_action_lock_timer = 0.0
+		return
+	_td_t += delta
+	var to: Vector3 = _melee_target.global_position - global_position
+	to.y = 0.0
+	var dir: Vector3 = to.normalized() if to.length() > 0.05 else model_pivot.global_basis.z
+	if not _td_thrown:
+		_melee_target.call("set_bend", smoothstep(0.2, 0.52, _td_t))
+	if not _td_hit and _td_t >= 0.5:
+		_td_hit = true
+		var at: Vector3 = _melee_target.call("head_point")
+		AudioManager.play_at("punch_heavy", at, 4.0)
+		AudioManager.play_at("cop_pain", at, 2.0)
+		CombatVFX.spawn_blood_burst(get_parent(), at, -dir, dir)
+		hit_time = 0.18
+		if camera_rig != null:
+			camera_rig.add_shake(0.65)
+			camera_rig.punch_in(5.0)
+		_hit_stop(0.1)
+	if not _td_thrown and _td_t >= 0.86:
+		_td_thrown = true
+		_melee_target.call("execute", dir.rotated(Vector3.UP, 1.3 * _td_side))
+		AudioManager.play_sfx("whoosh", -3.0, 0.9)
+		if camera_rig != null:
+			camera_rig.add_shake(0.5)
+		_on_kill(_melee_target)
+	if _td_t >= 1.25:
+		_td_t = -1.0
+		_action_lock_timer = 0.0
+
+func _cancel_melee() -> void:
+	_strike_t = -1.0
+	_td_t = -1.0
+	_queued = false
+	_melee_target = null
+
+# скорость и разворот во время удара: рывок к цели
+func _melee_motion(delta: float) -> Vector3:
+	var fwd: Vector3 = model_pivot.global_basis.z.normalized()
+	var alive: bool = is_instance_valid(_melee_target) and (float(_melee_target.get("hp")) > 0.0 or _td_t >= 0.0)
+	if not alive:
+		return fwd * 1.3 if _strike_t >= 0.0 and not _strike_done else Vector3.ZERO
+	var to: Vector3 = _melee_target.global_position - global_position
+	to.y = 0.0
+	var d: float = to.length()
+	if d < 0.01 or d > 3.6:
+		return Vector3.ZERO
+	var dir: Vector3 = to / d
+	var face: Vector3 = dir
+	if _td_thrown:
+		face = dir.rotated(Vector3.UP, 0.9 * _td_side)
+	model_pivot.rotation.y = lerp_angle(model_pivot.rotation.y, atan2(face.x, face.z), 1.0 - exp(-18.0 * delta))
+	if _td_t >= 0.0:
+		if _td_t < 0.22:
+			return dir * clampf((d - 0.68) / maxf(0.22 - _td_t, 0.04), -2.0, 6.5)
+		return Vector3.ZERO
+	var want: float = 1.15 if bool(_strike["kick"]) else 0.95
+	var hit_at: float = (float(_strike["hit"]) - float(_strike["from"])) / float(_strike["spd"])
+	if d > want and not _strike_done:
+		return dir * minf((d - want) / maxf(hit_at - _strike_t, 0.04), 7.5)
+	if d < 0.7:
+		return -dir * 1.2
+	return Vector3.ZERO
+
+# кто-то из копов в бою рядом?
+func _scan_combat(delta: float) -> void:
+	_combat_scan_t -= delta
+	if _combat_scan_t > 0.0:
+		return
+	_combat_scan_t = 0.3
+	in_combat = false
+	for node in get_tree().get_nodes_in_group("police"):
+		var cop := node as Node3D
+		if cop != null and cop.visible and bool(cop.get("is_aggro")) and float(cop.get("hp")) > 0.0:
+			if cop.global_position.distance_to(global_position) < 30.0:
+				in_combat = true
+				return
+
+func _is_fighting() -> bool:
+	if equipped_weapon != "ak74" or is_crouching:
+		return false
+	return is_aiming or is_fire_held or _aim_hold > 0.0 or (in_combat and gait_mode != GaitMode.SPRINT)
+
+# режимы камеры: кадрирование, доворот на противника в рукопашной
+func _update_camera_flags() -> void:
+	if camera_rig == null:
+		return
+	var armed: bool = equipped_weapon == "ak74"
+	camera_rig.is_aiming = is_aiming and not is_dead
+	camera_rig.is_firing = armed and not is_dead and (is_fire_held or _aim_hold > 0.0)
+	camera_rig.is_armed = armed
+	camera_rig.hold_yaw = armed and in_combat
+	var target: Node3D = null
+	if not is_dead and equipped_weapon == "fist":
+		if _strike_t >= 0.0 or _td_t >= 0.0:
+			target = _melee_target if is_instance_valid(_melee_target) else null
+		elif in_combat:
+			target = _find_melee_target(2.6)
+	camera_rig.in_melee = not is_dead and equipped_weapon == "fist" and (target != null or _strike_t >= 0.0)
+	camera_rig.lock_strength = 0.0
+	if target != null:
+		var to: Vector3 = target.global_position - global_position
+		to.y = 0.0
+		if to.length() > 0.2:
+			var side: float = -0.8 * _td_side if _td_t >= 0.0 else 0.22
+			var look: Vector3 = to.normalized().rotated(Vector3.UP, side)
+			camera_rig.lock_yaw = atan2(-look.x, -look.z)
+			camera_rig.lock_strength = 6.0 if _td_t >= 0.0 else 2.6
 
 func fire_weapon() -> bool:
 	if equipped_weapon == "fist":
 		melee_attack()
 		return true
-	if _fire_cooldown > 0.0 or is_reloading:
+	if _fire_cooldown > 0.0 or is_reloading or is_dead:
+		return false
+	# во время кино-камеры не стреляем
+	if camera_rig != null and vehicle == null and get_viewport().get_camera_3d() != camera_rig.camera:
 		return false
 	if ammo_mag <= 0:
 		if ammo_reserve > 0:
@@ -743,52 +921,65 @@ func fire_weapon() -> bool:
 
 	is_on_phone = false
 	ammo_mag -= 1
-	_fire_cooldown = 0.28 if equipped_weapon == "pm" else ak74_fire_rate
+	_fire_cooldown = ak74_fire_rate
 	_ak74_kick = 0.065
 	_muzzle_timer = 0.045
+	_aim_hold = 0.9
+	_since_shot = 0.0
+	_burst += 1
+	_shot_count += 1
 	if _muzzle_light != null:
 		_muzzle_light.visible = true
 	if camera_rig != null:
 		camera_rig.add_recoil(1.15)
+		camera_rig.add_shake(0.16)
 	AudioManager.play_ak74_shot()
 	_action_lock_timer = 0.05
 	# GTA 6 стрельба: рейкаст строго из центра перекрестия, трассер — из дула АК-74М
 	var vfx_root: Node = get_parent()
 	var muzzle_pos: Vector3 = _muzzle_light.global_position if _muzzle_light != null else (global_position + Vector3(0.0, 1.35, 0.0))
-	if equipped_weapon == "pm" and _pm_pivot != null:
-		muzzle_pos = _pm_pivot.to_global(Vector3(0.0, 0.062, 0.128))
-	wanted_stars = maxi(wanted_stars, 2) # стрельба в городе = розыск
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
 	var hit_end: Vector3 = muzzle_pos + model_pivot.global_basis.z.normalized() * 35.0
+	var shot_dir: Vector3 = model_pivot.global_basis.z.normalized()
 	var hit_cop: bool = false
 
 	if cam != null and space != null:
 		var center: Vector2 = get_viewport().get_visible_rect().size * 0.5
 		var ray_origin: Vector3 = cam.project_ray_origin(center)
 		var ray_dir: Vector3 = cam.project_ray_normal(center)
+		# начинаем луч на уровне персонажа, чтобы не цеплять то, что позади него
+		ray_origin += ray_dir * maxf(0.0, (global_position + Vector3.UP * 1.4 - ray_origin).dot(ray_dir))
 		var query := PhysicsRayQueryParameters3D.create(ray_origin, ray_origin + ray_dir * 60.0, 1 | 4)
 		query.exclude = [get_rid()]
 		var res: Dictionary = space.intersect_ray(query)
+		shot_dir = ray_dir
 		if not res.is_empty():
 			hit_end = res["position"]
 			var hit_n: Vector3 = res["normal"]
 			var col: Object = res["collider"]
 			if col != null and col.is_in_group("police") and col.has_method("take_damage") and col.get("hp") > 0.0:
 				hit_cop = true
-				var is_head: bool = (hit_end.y - (col as Node3D).global_position.y) >= 1.48
-				col.call("take_damage", 25.0, is_head)
+				var is_head: bool = col.call("is_head_hit", hit_end)
+				CombatVFX.spawn_blood_burst(vfx_root, hit_end, hit_n, ray_dir)
+				AudioManager.play_at("impact_flesh", hit_end, 2.0)
+				col.call("take_damage", 25.0, is_head, hit_end, ray_dir)
 				hit_time = 0.18
 				if col.get("hp") <= 0.0:
 					_on_kill(col)
-				CombatVFX.spawn_blood_burst(vfx_root, hit_end, hit_n)
 			else:
-				CombatVFX.spawn_bullet_hole(vfx_root, hit_end, hit_n)
-				CombatVFX.spawn_impact_sparks(vfx_root, hit_end, hit_n)
+				CombatVFX.bullet_impact(vfx_root, res, ray_dir)
 		else:
 			hit_end = ray_origin + ray_dir * 35.0
 
-	CombatVFX.spawn_tracer(vfx_root, muzzle_pos, hit_end)
+	var flash_dir: Vector3 = (hit_end - muzzle_pos).normalized()
+	if flash_dir.dot(shot_dir) < 0.6:
+		flash_dir = shot_dir
+	CombatVFX.muzzle(vfx_root, muzzle_pos, flash_dir)
+	if cam != null:
+		CombatVFX.shell(vfx_root, muzzle_pos - flash_dir * 0.4, cam.global_basis.x)
+	if _shot_count % 2 == 0:
+		CombatVFX.spawn_tracer(vfx_root, muzzle_pos, hit_end)
 
 	if not hit_cop:
 		for cop in get_tree().get_nodes_in_group("police"):
@@ -820,15 +1011,34 @@ func _try_step_up(delta: float) -> void:
 		global_position += Vector3.UP * (0.45 + down.get_travel().y + 0.02) + motion
 
 func _on_kill(victim: Object) -> void:
-	kill_reward = 25000 if (victim as Node).is_in_group("omon") else 15000
+	var v := victim as Node3D
+	kill_reward = 25000 if v.is_in_group("omon") else 15000
 	kill_time = 0.9
-	Engine.time_scale = 0.35
-	get_tree().create_timer(0.3, true, false, true).timeout.connect(func(): Engine.time_scale = 1.0)
+	# последний противник рядом — киношная камера, иначе короткое замедление
+	var last: bool = true
+	for node in get_tree().get_nodes_in_group("police"):
+		var cop := node as Node3D
+		if cop != null and cop != v and cop.visible and bool(cop.get("is_aggro")) and float(cop.get("hp")) > 0.0:
+			if cop.global_position.distance_to(global_position) < 35.0:
+				last = false
+				break
+	if last and _killcam_cd <= 0.0 and _td_t < 0.0 and vehicle == null:
+		_killcam_cd = 12.0
+		var kc := KillCam.new()
+		get_parent().add_child(kc)
+		kc.start(v, global_position)
+	else:
+		Engine.time_scale = 0.35
+		get_tree().create_timer(0.3, true, false, true).timeout.connect(func(): Engine.time_scale = 1.0)
 
 func take_damage(amount: float) -> void:
-	amount *= 0.75 # баланс боя: урон по игроку -25%
-	if is_dead:
+	if is_dead or _td_t >= 0.0:
 		return
+	if _screen_fx != null:
+		_screen_fx.hurt(clampf(amount * 0.07, 0.22, 0.6))
+	if camera_rig != null:
+		camera_rig.add_shake(clampf(amount * 0.055, 0.18, 0.5))
+	var heavy_blow: bool = amount >= 6.0
 	if armor > 0.0:
 		var absorbed := minf(armor, amount * 0.65)
 		armor -= absorbed
@@ -838,25 +1048,19 @@ func take_damage(amount: float) -> void:
 		is_dead = true
 		is_fire_held = false
 		is_aiming = false
+		_cancel_melee()
 		if camera_rig != null:
 			camera_rig.is_aiming = false
 		_action_lock_timer = 99.0
-		var rd: Ragdoll = Ragdoll.new()
-		if _skel != null:
-			_skel.clear_bones_global_pose_override()
-		if vehicle == null and _skel != null and rd.setup(_skel, get_world_3d(), global_position.y, -model_pivot.global_basis.z.normalized() * 2.2, false):
-			_ragdoll = rd
-			if _anim_player != null:
-				_anim_player.stop(true)
-			if _hoody_pivot != null:
-				_hoody_was = _hoody_pivot.visible
-				_hoody_pivot.visible = false
-		else:
-			_play_anim("defeat", 0.15, 1.0, true)
-		AudioManager.play_crouch()
+		_play_anim("defeat", 0.15, 1.0, true)
+		AudioManager.play_sfx("player_pain", 0.0, 0.85)
 	else:
-		_action_lock_timer = 0.35
-		_play_anim("hit_1" if randf() < 0.5 else "hit_2", 0.1, 1.2, true)
+		if randf() < (0.8 if heavy_blow else 0.3):
+			AudioManager.play_sfx("player_pain", -5.0)
+		# пули не сбивают анимацию, а вот удар кулаком/ногой — да
+		if heavy_blow and _strike_t < 0.0:
+			_action_lock_timer = 0.3
+			_play_anim("hit_1" if randf() < 0.5 else "hit_2", 0.1, 1.6, true)
 
 func use_medkit() -> bool:
 	if hp >= max_hp:
@@ -941,37 +1145,30 @@ func respawn() -> void:
 	kill_time = 0.0
 	hp = max_hp
 	armor = max_armor * 0.78
-	var jailed := wanted_stars > 0 or in_jail
 	wanted_stars = 0
+	ammo_mag = ammo_mag_size
+	ammo_reserve = 120
 	is_reloading = false
 	is_fire_held = false
 	_action_lock_timer = 0.0
+	_cancel_melee()
+	_aim_hold = 0.0
+	_twist = 0.0
 	global_position = spawn_position
 	velocity = Vector3.ZERO
-	if _ragdoll != null:
-		_ragdoll = null
-		_skel.reset_bone_poses()
-		_current_anim = ""
-		if _hoody_pivot != null:
-			_hoody_pivot.visible = _hoody_was
 	_play_anim("idle", 0.1, 1.0, true)
-	if jailed:
-		_go_to_jail()
 	for cop in get_tree().get_nodes_in_group("police"):
 		if cop != null and cop.has_method("reset_peaceful"):
 			cop.call("reset_peaceful")
 
 func _physics_process(delta: float) -> void:
 	if is_dead:
-		if _ragdoll != null and not _ragdoll.sleeping:
-			_ragdoll.step(delta)
-			global_position = Vector3(_ragdoll.pos[0].x, global_position.y, _ragdoll.pos[0].z)
-			_ragdoll.apply()
 		velocity.x = lerpf(velocity.x, 0.0, 1.0 - exp(-10.0 * delta))
 		velocity.z = lerpf(velocity.z, 0.0, 1.0 - exp(-10.0 * delta))
 		if not is_on_floor():
 			velocity.y -= gravity * delta
 		move_and_slide()
+		_update_camera_flags()
 		if camera_rig != null:
 			camera_rig.step_camera(delta, Vector2.ZERO, 0, 0.0, _last_move_dir)
 		return
@@ -984,6 +1181,26 @@ func _physics_process(delta: float) -> void:
 		_fire_cooldown -= delta
 	if is_fire_held and equipped_weapon == "ak74" and not is_reloading:
 		fire_weapon()
+
+	_aim_hold = maxf(0.0, _aim_hold - delta)
+	_killcam_cd = maxf(0.0, _killcam_cd - delta)
+	_since_shot += delta
+	_scan_combat(delta)
+	# дымок из ствола после очереди
+	if _since_shot > 0.16 and _burst > 0:
+		if _burst >= 3:
+			_smoke_left = 1.1
+		_burst = 0
+	if _smoke_left > 0.0 and _muzzle_light != null and equipped_weapon == "ak74":
+		_smoke_left -= delta
+		_smoke_step -= delta
+		if _smoke_step <= 0.0:
+			_smoke_step = 0.085
+			CombatVFX.barrel_smoke(get_parent(), _muzzle_light.global_position)
+	if _strike_t >= 0.0:
+		_update_strike(delta)
+	if _td_t >= 0.0:
+		_update_takedown(delta)
 
 	# Отдача и вспышка АК-74
 	if _ak74_kick > 0.001:
@@ -1035,9 +1252,12 @@ func _physics_process(delta: float) -> void:
 	elif gait_mode == GaitMode.SPRINT: max_spd = sprint_speed
 	elif stick_mag < 0.52: max_spd = walk_speed
 
-	if is_aiming or is_fire_held:
+	if is_aiming:
 		max_spd = minf(max_spd, walk_speed)
+	elif is_fire_held or _aim_hold > 0.0:
+		max_spd = minf(max_spd, 2.3)
 
+	var move_dir: Vector3 = Vector3.ZERO
 	var desired_h_vel: Vector3 = Vector3.ZERO
 	if stick_mag > 0.01 and camera_rig != null:
 		var yaw_basis: Basis = Basis(Vector3.UP, camera_rig.get_yaw_rad())
@@ -1047,25 +1267,36 @@ func _physics_process(delta: float) -> void:
 		var cam_right: Vector3 = yaw_basis.x
 		cam_right.y = 0.0
 		cam_right = cam_right.normalized()
-
-		var move_dir: Vector3 = (cam_right * combined.x + cam_fwd * (-combined.y))
+		move_dir = cam_right * combined.x + cam_fwd * (-combined.y)
 		if move_dir.length_squared() > 0.0001:
 			move_dir = move_dir.normalized()
 			_last_move_dir = move_dir
 			desired_h_vel = move_dir * (max_spd * stick_mag)
 
-			var turn_k: float = turn_k_sprint if gait_mode == GaitMode.SPRINT else turn_k_walk
-			var target_yaw: float = atan2(move_dir.x, move_dir.z)
-			if is_aiming or is_fire_held:
-				target_yaw = camera_rig.get_yaw_rad() + PI
-			model_pivot.rotation.y = lerp_angle(model_pivot.rotation.y, target_yaw, 1.0 - exp(-turn_k * delta))
-	elif (is_aiming or is_fire_held) and camera_rig != null:
+	var in_blow: bool = _strike_t >= 0.0 or _td_t >= 0.0
+	if in_blow:
+		desired_h_vel = _melee_motion(delta)
+		_twist = lerpf(_twist, 0.0, 1.0 - exp(-12.0 * delta))
+	elif _is_fighting() and camera_rig != null:
+		# стрейф: ноги идут по направлению движения, корпус и ствол смотрят в прицел
 		var aim_yaw: float = camera_rig.get_yaw_rad() + PI
-		model_pivot.rotation.y = lerp_angle(model_pivot.rotation.y, aim_yaw, 1.0 - exp(-16.0 * delta))
+		var body_yaw: float = aim_yaw
+		if move_dir != Vector3.ZERO:
+			var rel: float = wrapf(atan2(move_dir.x, move_dir.z) - aim_yaw, -PI, PI)
+			if absf(rel) > PI * 0.6:
+				rel = wrapf(rel + PI, -PI, PI)
+			body_yaw = aim_yaw + clampf(rel, -0.9, 0.9)
+		model_pivot.rotation.y = lerp_angle(model_pivot.rotation.y, body_yaw, 1.0 - exp(-16.0 * delta))
+		_twist = clampf(wrapf(aim_yaw - model_pivot.rotation.y, -PI, PI), -1.4, 1.4)
+	else:
+		_twist = lerpf(_twist, 0.0, 1.0 - exp(-10.0 * delta))
+		if move_dir != Vector3.ZERO:
+			var turn_k: float = turn_k_sprint if gait_mode == GaitMode.SPRINT else turn_k_walk
+			model_pivot.rotation.y = lerp_angle(model_pivot.rotation.y, atan2(move_dir.x, move_dir.z), 1.0 - exp(-turn_k * delta))
 
 	var cur_h_vel: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
 	var rate: float = acceleration if desired_h_vel.length_squared() > cur_h_vel.length_squared() else deceleration
-	cur_h_vel = cur_h_vel.move_toward(desired_h_vel, rate * delta)
+	cur_h_vel = desired_h_vel if in_blow else cur_h_vel.move_toward(desired_h_vel, rate * delta)
 	velocity.x = cur_h_vel.x
 	velocity.z = cur_h_vel.z
 
@@ -1081,6 +1312,7 @@ func _physics_process(delta: float) -> void:
 	_update_locomotion_anim(actual_h_speed)
 	_update_footsteps(delta, actual_h_speed)
 
+	_update_camera_flags()
 	if camera_rig != null:
 		camera_rig.step_camera(delta, combined, int(gait_mode), actual_h_speed, _last_move_dir)
 
@@ -1096,9 +1328,12 @@ func _update_locomotion_anim(h_speed: float) -> void:
 	if is_crouching:
 		_play_anim("sit", 0.2, 1.0)
 		return
-	if (is_aiming or is_fire_held) and h_speed >= 0.12:
+	if _is_fighting() and h_speed >= 0.12:
 		var back: float = -1.0 if Vector3(velocity.x, 0.0, velocity.z).dot(model_pivot.global_basis.z) < -0.2 else 1.0
-		_play_anim("walk", 0.16, back * clampf(h_speed / maxf(walk_speed, 0.1), 0.7, 1.25))
+		if h_speed > walk_speed + 0.5:
+			_play_anim("run", 0.16, back * clampf(h_speed / maxf(jog_speed, 0.1), 0.65, 1.15))
+		else:
+			_play_anim("walk", 0.16, back * clampf(h_speed / maxf(walk_speed, 0.1), 0.7, 1.35))
 		return
 
 	if h_speed < 0.12:

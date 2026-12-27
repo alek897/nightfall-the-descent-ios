@@ -50,14 +50,9 @@ func _ready() -> void:
 	player.spawn_position = spawn
 	player.global_position = spawn
 	player.set_physics_process(true)
-	var door: Vector3 = world.ground(-7.0, 86.0)
-	touch_controls.set_door_zone(door, "ВОЙТИ В ДОМ", "res://scenes/Game.tscn")
-	world._ring(door, "МОЙ ДОМ")
 	touch_controls.setup(player, player.camera_rig)
 	_setup_omon_ai_manager()
-	preload("res://scripts/TokyoWorld.gd").mark("машина Raptor")
 	_spawn_player_raptor()
-	preload("res://scripts/TokyoWorld.gd").mark("копы")
 	_spawn_initial_police()
 	var cycle: Node3D = preload("res://scripts/WorldCycle.gd").new()
 	cycle.sun = _sun
@@ -71,8 +66,6 @@ func _ready() -> void:
 	map.touch = touch_controls
 	map.car = get_node_or_null("FordRaptor")
 	add_child(map)
-	preload("res://scripts/TokyoWorld.gd").mark("первые кадры игры")
-	get_tree().create_timer(10.0).timeout.connect(func(): preload("res://scripts/TokyoWorld.gd").mark("OK"))
 
 func _process(delta: float) -> void:
 	if player == null or player.is_dead:
@@ -82,25 +75,7 @@ func _process(delta: float) -> void:
 		_omon_dispatched = false
 		_cleanup_omon()
 
-	# обысканные тела исчезают, когда отошли на 5 м
-	for c in get_tree().get_nodes_in_group("police"):
-		if c.get("is_looted") == true and c.global_position.distance_to(player.global_position) > 5.0:
-			if _omon_squad_manager != null:
-				for sq in _omon_squad_manager.active_squads:
-					if is_instance_valid(sq):
-						sq.members.erase(c)
-			c.remove_from_group("police")
-			c.queue_free()
-
-	# весь отряд ОМОНа выбит — через 8 с приезжает новый
-	if _omon_dispatched and player.wanted_stars >= 4:
-		var alive: bool = get_tree().get_nodes_in_group("omon").any(func(n): return float(n.get("hp")) > 0.0)
-		_omon_wait = 0.0 if alive else _omon_wait + delta
-		if _omon_wait > 8.0:
-			_omon_wait = 0.0
-			_omon_dispatched = false
-
-	if player.wanted_stars >= 4 and not _omon_dispatched:
+	if player.wanted_stars >= 5 and not _omon_dispatched:
 		_omon_dispatched = true
 		_dispatch_omon_squad()
 
@@ -110,7 +85,7 @@ func _process(delta: float) -> void:
 			_evasion_check_cd = 0.45
 			_update_wanted_evasion(0.45)
 		_reinforce_timer += delta
-		if _reinforce_timer >= 5.0:
+		if _reinforce_timer >= 10.0:
 			_reinforce_timer = 0.0
 			_check_police_reinforcements()
 	else:
@@ -169,7 +144,6 @@ func _setup_omon_ai_manager() -> void:
 
 # убираем прошлый отряд и грузовик, чтобы они не копились и не тормозили iPhone
 func _cleanup_omon() -> void:
-	get_tree().call_group("omon_raptor", "queue_free")
 	if _omon_squad_manager != null:
 		for sq in _omon_squad_manager.active_squads:
 			if is_instance_valid(sq):
@@ -181,39 +155,49 @@ func _cleanup_omon() -> void:
 		if n is OMONRaptorVehicle and player.vehicle != n:
 			n.queue_free()
 
-var _omon_wait: float = 0.0
-
 func _dispatch_omon_squad() -> void:
+	_cleanup_omon()
 	var omon_script := load("res://scripts/omon_officer.gd") as GDScript
 	if omon_script == null:
 		return
-	var at: Vector3 = _pick_realistic_spawn_point(get_tree().get_nodes_in_group("police"))
-	if at == Vector3.INF:
-		_omon_dispatched = false # нет места — повторим в следующем кадре
-		return
-	var raptor := OMONRaptorVehicle.new()
-	raptor.position = at + Vector3.UP
-	raptor.rotation.y = atan2(player.global_position.x - at.x, player.global_position.z - at.z)
-	add_child(raptor)
-	raptor.add_to_group("omon_raptor")
+	# Спавним новый полицейский Ford F-150 Raptor ОМОН далеко по бульвару
+	# точки на дорогах Токио: берём ту, что примерно в 55 м от игрока
+	var spawn_pos := Vector3(-1.0, 0.8, 55.0)
+	for road in [Vector3(-55.0, 0.8, -4.0), Vector3(55.0, 0.8, -4.0), Vector3(-1.0, 0.8, -55.0), Vector3(-90.0, 0.8, -4.0), Vector3(115.0, 0.8, -4.0)]:
+		if absf(road.distance_to(player.global_position) - 55.0) < absf(spawn_pos.distance_to(player.global_position) - 55.0):
+			spawn_pos = road
+	var to_player: Vector3 = player.global_position - spawn_pos
+
+	var omon_car := OMONRaptorVehicle.new()
+	omon_car.name = "OmonRaptorTruck"
+	omon_car.position = spawn_pos
+	omon_car.rotation.y = atan2(to_player.x, to_player.z)
+	add_child(omon_car)
+
 	var squad: Array[Node3D] = []
-	for i in (6 if player.wanted_stars >= 5 else 4):
+	for i in 5:
 		var trooper: Node3D = omon_script.new() as Node3D
-		trooper.position = at
+		trooper.position = spawn_pos
 		add_child(trooper)
-		trooper.call("setup", player)
-		trooper.call("set_in_vehicle")
+		if trooper.has_method("setup"):
+			trooper.call("setup", player)
+		if trooper.has_method("set_in_vehicle"):
+			trooper.call("set_in_vehicle")
 		squad.append(trooper)
-	var ai := OMONRaptorAI.new()
-	ai.vehicle = raptor
-	ai.target = player
-	ai.squad_units = squad
-	raptor.add_child(ai)
-	raptor.start_pursuit(player)
+
 	if _omon_squad_manager != null:
 		_omon_squad_manager.create_squad(self, squad)
 		_omon_squad_manager.on_wanted_level_changed(player.wanted_stars)
-	touch_controls.call("_show_toast", "★★★★ В ГОРОДЕ ОМОН")
+
+	var ai := OMONRaptorAI.new()
+	ai.vehicle = omon_car
+	ai.target = player
+	ai.squad_units = squad
+	omon_car.add_child(ai)
+
+	omon_car.start_pursuit(player)
+	if touch_controls != null and touch_controls.has_method("_show_toast"):
+		touch_controls.call("_show_toast", "5★ ВЫЕХАЛ FORD RAPTOR ОМОНА")
 
 func _update_wanted_evasion(delta: float) -> void:
 	var seen: bool = false
@@ -264,7 +248,7 @@ func _check_police_reinforcements() -> void:
 			continue
 		if c.get("state") != null and int(c.get("state")) == 4:
 			dead_cops.append(c as Node3D)
-		elif not c.is_in_group("omon"):
+		else:
 			alive_cops += 1
 
 	# Поддерживаем чистоту сцены на iPhone (удаляем самые старые обысканные трупы)
@@ -281,11 +265,11 @@ func _check_police_reinforcements() -> void:
 	# Плавное масштабирование копов по звёздам розыска (как в GTA 6)
 	var target_cops: int = 2
 	if player.wanted_stars == 2:
-		target_cops = 5
+		target_cops = 3
 	elif player.wanted_stars == 3:
-		target_cops = 8
+		target_cops = 4
 	elif player.wanted_stars >= 4:
-		target_cops = 16 if player.wanted_stars >= 5 else 12
+		target_cops = 5
 
 	if alive_cops < target_cops:
 		var sp: Vector3 = _pick_realistic_spawn_point(all_cops)

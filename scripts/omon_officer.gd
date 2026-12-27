@@ -1,12 +1,10 @@
 class_name OmonOfficer
 extends CharacterBody3D
 
-const Ragdoll = preload("res://scripts/Ragdoll.gd")
-var _ragdoll: Ragdoll = null
-
 const MODEL_PATH: String = "res://assets/models/omon.glb"
 const AK74_MODEL_PATH: String = "res://assets/models/ak74.glb"
 const CombatVFX = preload("res://scripts/CombatVFX.gd")
+const CopBody = preload("res://scripts/combat/CopBody.gd")
 
 enum State { IN_VEHICLE, EXIT_VEHICLE, TACTICAL_ADVANCE, COMBAT_HOLD, HIT_STUN, DEFEATED }
 
@@ -54,11 +52,17 @@ var _hit_count: int = 0
 var _burst_left: int = 0
 var _death_variant: int = 0
 
-# Физика мёртвого тела (отталкивание ногами как в GTA 6)
-var _corpse_vel: Vector3 = Vector3.ZERO
-var _corpse_spin: float = 0.0
-var _corpse_kick_sfx_cd: float = 0.0
-var _corpse_settle_timer: float = 0.0
+# Бой: падение тела, реакция на пули и удары
+var _body = null
+var _grabbed: bool = false
+var _grab_t: float = 0.0
+var _flinch: float = 0.0
+var _flinch_dir := Vector3.BACK
+var _bend: float = 0.0
+var _melee_t: float = -1.0
+var _pain_cd: float = 0.0
+var _spine_idx: int = -1
+var _head_idx: int = -1
 
 # Тактические модули ИИ (scripts/omon_ai/)
 var tactical_loadout: OMONLoadout = null
@@ -71,7 +75,7 @@ func _ready() -> void:
 	add_to_group("police")
 	add_to_group("omon")
 	collision_layer = 4
-	collision_mask = 1 | 2 | 4
+	collision_mask = 1 | 2
 	hp = max_hp
 	_death_variant = randi() % 2
 
@@ -90,6 +94,8 @@ func _ready() -> void:
 	_load_model()
 	_setup_animations()
 	_attach_ak74()
+	_spine_idx = _find_bone_fuzzy(["mixamorigSpine1", "Spine01"])
+	_head_idx = _find_bone_fuzzy(["mixamorigHead", "Head"])
 
 	if state == State.IN_VEHICLE:
 		_enter_vehicle_hidden()
@@ -110,7 +116,6 @@ func apply_tactical_loadout(loadout: OMONLoadout, comms: OMONComms, squad: OMONS
 		_damage_sys = OMONDamage.new()
 		add_child(_damage_sys)
 	_damage_sys.setup(self, loadout)
-	_damage_sys.has_shield = false # невидимый щит делал бойца бессмертным
 	if _perception == null:
 		_perception = OMONPerception.new()
 		add_child(_perception)
@@ -145,7 +150,7 @@ func deploy_from_vehicle(exit_start: Vector3, exit_out: Vector3, assigned_tactic
 	_weapon_visible = true
 	is_aggro = true
 	collision_layer = 4
-	collision_mask = 1 | 2 | 4
+	collision_mask = 1 | 2
 	var out_dir: Vector3 = exit_out - exit_start
 	out_dir.y = 0.0
 	if out_dir.length_squared() > 0.01:
@@ -185,10 +190,15 @@ func loot_body(p: Player) -> String:
 		parts.append("+40 БРОНЯ")
 	return "ТРОФЕИ ОМОН: " + ", ".join(parts)
 
-func take_damage(amount: float, from_head: bool = false) -> void:
+func take_damage(amount: float, from_head: bool = false, hit_pos: Vector3 = Vector3.ZERO, hit_dir: Vector3 = Vector3.ZERO) -> void:
 	if state == State.DEFEATED or state == State.IN_VEHICLE:
 		return
 	is_aggro = true
+	var dir: Vector3 = hit_dir
+	if dir.length_squared() < 0.01:
+		dir = global_position - target_player.global_position if target_player != null else -_model_pivot.global_basis.z
+	dir.y = 0.0
+	dir = dir.normalized()
 	var eff_dmg: float = amount
 	if _damage_sys != null:
 		var zone: OMONDamage.HitZone = OMONDamage.HitZone.HEAD if from_head else OMONDamage.HitZone.TORSO
@@ -196,51 +206,96 @@ func take_damage(amount: float, from_head: bool = false) -> void:
 		eff_dmg = _damage_sys.apply_damage(amount, zone, target_player, shooter_pos)
 	hp = maxf(0.0, hp - eff_dmg)
 	_hit_count += 1
+	_flinch = 1.0
+	_flinch_dir = dir
 	if hp <= 0.0:
-		state = State.DEFEATED
-		if target_player != null:
-			var to_shooter: Vector3 = target_player.global_position - global_position
-			_model_pivot.rotation.y = atan2(to_shooter.x, to_shooter.z)
-		_weapon_visible = false
-		if _ak74_pivot != null:
-			_ak74_pivot.visible = false
-		if _skel != null:
-			_skel.clear_bones_global_pose_override()
-
-		collision_layer = 4
-		collision_mask = 1
-		if _col_shape != null:
-			var lie_box := BoxShape3D.new()
-			lie_box.size = Vector3(0.70, 0.34, 1.28)
-			_col_shape.shape = lie_box
-			_col_shape.position = Vector3(0.0, 0.17, 0.0)
-			_col_shape.rotation.y = _model_pivot.rotation.y
-
-		if target_player != null:
-			var away: Vector3 = global_position - target_player.global_position
-			away.y = 0.0
-			if away.length_squared() > 0.01:
-				_corpse_vel = away.normalized() * 1.45
-				_corpse_spin = randf_range(-0.45, 0.45)
-
-		var rd: Ragdoll = Ragdoll.new()
-		if _skel != null and rd.setup(_skel, get_world_3d(), global_position.y, _corpse_vel * 2.0, from_head):
-			_ragdoll = rd
-			if _anim_player != null:
-				_anim_player.stop(true)
-		else:
-			_play_anim("death_1" if (_death_variant == 0 or from_head) else "death_2", 0.14, 1.0, true)
-		AudioManager.play_crouch()
-		if _comms != null:
-			_comms.broadcast(self, OMONComms.MsgType.DOWNED, OMONComms.Priority.HIGH, global_position)
-		if target_player != null:
-			target_player.money += 25000
+		var kind: String = "head"
+		if not from_head:
+			var low: bool = hit_pos != Vector3.ZERO and hit_pos.y < global_position.y + 1.1
+			var kinds: Array = ["gut", "knees"] if low else ["chest", "spin", "chest", "knees"]
+			kind = String(kinds.pick_random())
+		_die(dir, kind)
 		return
-
+	if _pain_cd <= 0.0:
+		_pain_cd = 0.4
+		AudioManager.play_at("cop_pain", head_point(), 1.0, 0.9)
+	velocity += dir * 1.2
 	if _hit_count % 3 == 0 and state != State.EXIT_VEHICLE:
 		state = State.HIT_STUN
 		_action_lock_timer = 0.42
-		_play_anim("hit_chest", 0.08, 1.3, true)
+		_play_anim("hit_chest", 0.08, 1.5, true)
+
+func _die(dir: Vector3, kind: String) -> void:
+	var at: Vector3 = head_point()
+	state = State.DEFEATED
+	hp = 0.0
+	_grabbed = false
+	_weapon_visible = false
+	if _muzzle_light != null:
+		_muzzle_light.visible = false
+	_body = CopBody.new()
+	if not _body.die(self, _skel, _anim_player, _ak74_pivot, kind, dir):
+		_body = null
+		_play_anim("death_1", 0.14, 1.0, true)
+	AudioManager.play_at("cop_death", at, 3.0, 0.9)
+	if _comms != null:
+		_comms.broadcast(self, OMONComms.MsgType.DOWNED, OMONComms.Priority.HIGH, global_position)
+	if target_player != null:
+		target_player.money += 25000
+
+func melee_hit(dmg: float, heavy: bool, dir: Vector3, at: Vector3) -> void:
+	if state == State.DEFEATED or state == State.IN_VEHICLE:
+		return
+	is_aggro = true
+	if not heavy and state != State.HIT_STUN and randf() < 0.22:
+		dmg *= 0.35
+		AudioManager.play_at("impact_wood", at, -4.0, 0.7)
+	hp = maxf(0.0, hp - dmg)
+	_flinch = 1.25
+	_flinch_dir = dir
+	if hp <= 0.0:
+		_die(dir, "throw" if heavy else "knees")
+		return
+	AudioManager.play_at("cop_pain", at, 1.0, 0.9)
+	state = State.HIT_STUN
+	_melee_t = -1.0
+	_action_lock_timer = 0.9 if heavy else 0.5
+	velocity.x = dir.x * (4.6 if heavy else 2.0)
+	velocity.z = dir.z * (4.6 if heavy else 2.0)
+	_play_anim("hit_chest", 0.08, 1.6, true)
+
+func grab(by: Node3D) -> void:
+	if state == State.DEFEATED:
+		return
+	_grabbed = true
+	_grab_t = 0.0
+	state = State.HIT_STUN
+	velocity = Vector3.ZERO
+	_melee_t = -1.0
+	_weapon_visible = false
+	var to: Vector3 = by.global_position - global_position
+	_model_pivot.rotation.y = atan2(to.x, to.z)
+	_play_anim("pistol_idle", 0.1, 1.0, true)
+
+func set_bend(w: float) -> void:
+	_bend = w
+
+func execute(dir: Vector3) -> void:
+	if state != State.DEFEATED:
+		_die(dir.normalized(), "throw")
+
+func head_point() -> Vector3:
+	if _skel != null and _head_idx >= 0 and state != State.DEFEATED:
+		return _skel.to_global(_skel.get_bone_global_pose(_head_idx).origin)
+	return global_position + Vector3.UP * 1.66
+
+func chest_point() -> Vector3:
+	if _skel != null and _spine_idx >= 0 and state != State.DEFEATED:
+		return _skel.to_global(_skel.get_bone_global_pose(_spine_idx).origin) + Vector3.UP * 0.12
+	return global_position + Vector3.UP * 1.32
+
+func is_head_hit(at: Vector3) -> bool:
+	return at.y >= head_point().y - 0.14
 
 func _load_model() -> void:
 	var packed: PackedScene = load(MODEL_PATH) as PackedScene
@@ -354,9 +409,16 @@ func _process(_delta: float) -> void:
 	_update_weapon_ik()
 
 func _update_weapon_ik() -> void:
-	if _skel == null:
+	if _skel == null or state == State.DEFEATED:
 		return
 	_skel.clear_bones_global_pose_override()
+	var fwd_body: Vector3 = _model_pivot.global_basis.z.normalized()
+	if _bend > 0.01:
+		CopBody.twist_bone(_skel, _spine_idx, Vector3.UP.cross(fwd_body), _bend * 0.85)
+	if _flinch > 0.01:
+		var axis: Vector3 = Vector3.UP.cross(_flinch_dir)
+		CopBody.twist_bone(_skel, _spine_idx, axis, _flinch * 0.36)
+		CopBody.twist_bone(_skel, _head_idx, axis, _flinch * 0.3)
 	if _ak74_pivot == null:
 		return
 	_ak74_pivot.visible = visible and _weapon_visible and state != State.DEFEATED and state != State.IN_VEHICLE
@@ -439,8 +501,26 @@ func _physics_process(delta: float) -> void:
 	if state == State.IN_VEHICLE:
 		return
 	if state == State.DEFEATED:
-		_update_corpse_physics(delta)
+		if _body != null:
+			_body.update(self, target_player, delta)
 		return
+
+	_flinch = maxf(0.0, _flinch - delta * 3.5)
+	_pain_cd -= delta
+	if _grabbed:
+		_grab_t += delta
+		velocity.x = 0.0
+		velocity.z = 0.0
+		_apply_gravity_and_move(delta)
+		if _grab_t > 2.5:
+			_grabbed = false
+		return
+	if _melee_t > 0.0:
+		_melee_t -= delta
+		if _melee_t <= 0.0 and target_player != null and not target_player.is_dead:
+			if global_position.distance_to(target_player.global_position) <= 2.1:
+				AudioManager.play_at("punch", target_player.global_position + Vector3.UP, 3.0)
+				target_player.take_damage(8.0)
 
 	if _attack_timer > 0.0:
 		_attack_timer -= delta
@@ -491,8 +571,8 @@ func _physics_process(delta: float) -> void:
 			_play_anim("kick", 0.10, 1.25, true)
 			_action_lock_timer = 0.65
 			_attack_timer = 1.65
-			AudioManager.play_crouch()
-			target_player.take_damage(8.0)
+			AudioManager.play_at("whoosh", global_position + Vector3.UP, -4.0)
+			_melee_t = 0.36
 		_apply_gravity_and_move(delta)
 		return
 
@@ -553,7 +633,6 @@ func _fire_ak74() -> void:
 	if _muzzle_light != null:
 		_muzzle_light.visible = true
 		_muzzle_timer = 0.06
-	AudioManager.play_ak74_shot()
 	if target_player == null or target_player.is_dead:
 		return
 	# Честная проверка прямой видимости (без стрельбы сквозь стены)
@@ -564,6 +643,7 @@ func _fire_ak74() -> void:
 		_comms.report_target(self, target_player, armed, false, false)
 	var vfx_root: Node = get_parent()
 	var muzzle_pos: Vector3 = _muzzle_light.global_position if _muzzle_light != null else (global_position + Vector3(0.0, 1.4, 0.0))
+	AudioManager.play_at("pistol", muzzle_pos, 5.0, 0.72)
 
 	var dist: float = global_position.distance_to(target_player.global_position)
 	var base_acc: float = tactical_loadout.base_accuracy if tactical_loadout != null else 0.76
@@ -587,82 +667,14 @@ func _fire_ak74() -> void:
 			var n: Vector3 = res["normal"]
 			if col == target_player.vehicle and col != null:
 				target_player.take_damage(1.5)  # кузов гасит большую часть урона
-				CombatVFX.spawn_impact_sparks(vfx_root, hit_end, n)
+				CombatVFX.bullet_impact(vfx_root, res, hit_end - muzzle_pos)
 			elif col == target_player:
 				target_player.take_damage(5.5)
-				CombatVFX.spawn_blood_burst(vfx_root, hit_end, n)
+				CombatVFX.spawn_blood_burst(vfx_root, hit_end, n, hit_end - muzzle_pos)
 			else:
-				CombatVFX.spawn_bullet_hole(vfx_root, hit_end, n)
-				CombatVFX.spawn_impact_sparks(vfx_root, hit_end, n)
+				CombatVFX.bullet_impact(vfx_root, res, hit_end - muzzle_pos)
+	CombatVFX.muzzle(vfx_root, muzzle_pos, (hit_end - muzzle_pos).normalized(), 0.85)
 	CombatVFX.spawn_tracer(vfx_root, muzzle_pos, hit_end)
-
-func knockback(v: Vector3) -> void:
-	if _ragdoll != null:
-		_ragdoll.hit(v)
-		return
-	for i in 12:
-		move_and_collide(v * 0.03 * (1.0 - i / 12.0))
-		await get_tree().physics_frame
-
-func _update_corpse_physics(delta: float) -> void:
-	if _ragdoll != null:
-		if target_player != null:
-			_ragdoll.push(target_player.global_position, target_player.velocity)
-		if not _ragdoll.sleeping:
-			_ragdoll.step(delta)
-			global_position = Vector3(_ragdoll.pos[0].x, global_position.y, _ragdoll.pos[0].z)
-			_ragdoll.apply()
-		return
-	if _corpse_kick_sfx_cd > 0.0:
-		_corpse_kick_sfx_cd -= delta
-	if target_player != null and not target_player.is_dead:
-		var delta_pos: Vector3 = global_position - target_player.global_position
-		delta_pos.y = 0.0
-		var dist: float = delta_pos.length()
-		if dist < 0.94 and dist > 0.001:
-			var p_speed: float = Vector3(target_player.velocity.x, 0.0, target_player.velocity.z).length()
-			var push_dir: Vector3 = delta_pos / dist
-			var push_strength: float = clampf(p_speed * 1.15 + (0.94 - dist) * 5.0, 0.8, 5.0)
-			_corpse_vel += push_dir * push_strength * delta * 8.5
-			_corpse_spin += push_dir.cross(Vector3.UP).dot(_model_pivot.global_basis.z) * 0.45 * delta * 6.0
-			if p_speed > 0.6 and _corpse_kick_sfx_cd <= 0.0:
-				AudioManager.play_footstep("wood", 0)
-				_corpse_kick_sfx_cd = 0.42
-
-	for other in get_tree().get_nodes_in_group("police"):
-		if other == self or other == null or not (other is Node3D):
-			continue
-		if int(other.get("state")) == 4 or int(other.get("state")) == 5:
-			var diff: Vector3 = global_position - (other as Node3D).global_position
-			diff.y = 0.0
-			var d: float = diff.length()
-			if d < 1.05 and d > 0.01:
-				_corpse_vel += (diff / d) * (1.05 - d) * 3.8 * delta * 6.0
-
-	var drag: float = 1.0 - exp(-6.8 * delta)
-	_corpse_vel = _corpse_vel.lerp(Vector3.ZERO, drag)
-	_corpse_spin = lerpf(_corpse_spin, 0.0, drag)
-	if absf(_corpse_spin) > 0.01:
-		_model_pivot.rotation.y += _corpse_spin * delta
-		if _col_shape != null:
-			_col_shape.rotation.y = _model_pivot.rotation.y
-	velocity.x = _corpse_vel.x
-	velocity.z = _corpse_vel.z
-	_apply_gravity_and_move(delta)
-
-	if _corpse_vel.length_squared() > 0.015:
-		_corpse_settle_timer = 0.0
-	else:
-		_corpse_settle_timer += delta
-	if _corpse_settle_timer < 1.6 and _skel != null and _model_pivot != null:
-		var min_bone_y: float = INF
-		for bname in ["mixamorigHead", "mixamorigSpine", "mixamorigHips", "mixamorigLeftFoot", "mixamorigRightFoot", "mixamorigLeftHand", "mixamorigRightHand"]:
-			var bi: int = _skel.find_bone(bname)
-			if bi != -1:
-				min_bone_y = minf(min_bone_y, _skel.to_global(_skel.get_bone_global_pose(bi).origin).y)
-		if min_bone_y < INF:
-			var desired_shift: float = (global_position.y + 0.06) - min_bone_y
-			_model_pivot.position.y = lerpf(_model_pivot.position.y, clampf(_model_pivot.position.y + desired_shift, -1.25, 0.15), 1.0 - exp(-14.0 * delta))
 
 func _face_direction(dir: Vector3, delta: float) -> void:
 	var target_yaw: float = atan2(dir.x, dir.z)
@@ -673,13 +685,6 @@ func _apply_gravity_and_move(delta: float) -> void:
 		velocity.y -= gravity * delta
 	elif velocity.y < 0.0:
 		velocity.y = -0.1
-	if hp > 0.0 and visible:
-		for n in get_tree().get_nodes_in_group("police"):
-			var away: Vector3 = global_position - n.global_position
-			away.y = 0.0
-			var l := away.length()
-			if n != self and l > 0.01 and l < 1.5 and float(n.get("hp")) > 0.0:
-				velocity += away / l * (1.5 - l) * 3.0
 	move_and_slide()
 
 func _play_anim(key: String, blend: float = 0.16, speed: float = 1.0, force: bool = false) -> void:

@@ -4,7 +4,7 @@ var player: Node3D
 var car: Node3D
 var touch: CanvasLayer
 const AREA := Rect2(-160, -115, 385, 230) # x, z в метрах
-const POINTS := [["МОЙ ДОМ", Vector2(0, 92), Color(0.3, 1, 0.45)], ["ТЮРЬМА", Vector2(167, -4), Color(1, 0.6, 0.2)], ["ВОЕННАЯ БАЗА", Vector2(-115, -4), Color(1, 0.3, 0.3)], ["ЦЕНТР ТОКИО", Vector2(-1, -5), Color(0.4, 0.8, 1)]]
+const POINTS := [["ДОМОЙ", Vector2(6, 3), Color(0.3, 1, 0.45)], ["ВОЕННАЯ БАЗА", Vector2(-115, -4), Color(1, 0.3, 0.3)], ["ЦЕНТР ГОРОДА", Vector2(-1, -5), Color(0.4, 0.8, 1)]]
 var _vp: SubViewport
 var _ui: Control
 var _open := false

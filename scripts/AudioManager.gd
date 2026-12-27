@@ -41,7 +41,27 @@ var _bank: Dictionary = {}
 var _wood_toggle: bool = false
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
+# громкость (дБ), дальность полной громкости и предел слышимости по видам звука
+const MIX := {"cop_shout": [-9.0, 2.5, 45.0], "cop_pain": [-9.0, 2.0, 30.0], "cop_death": [-8.0, 2.5, 40.0],
+	"player_pain": [-10.0, 2.0, 20.0], "punch": [-6.0, 2.5, 30.0], "whoosh": [-8.0, 1.5, 12.0],
+	"shell": [-6.0, 1.5, 12.0], "bodyfall": [-3.0, 3.0, 35.0], "pistol": [0.0, 14.0, 160.0]}
+
+func _make_bus(bus: String, wet: float, room: float) -> void:
+	if AudioServer.get_bus_index(bus) >= 0:
+		return
+	AudioServer.add_bus()
+	var i := AudioServer.bus_count - 1
+	AudioServer.set_bus_name(i, bus)
+	AudioServer.set_bus_send(i, "Master")
+	var r := AudioEffectReverb.new()
+	r.room_size = room
+	r.wet = wet
+	r.dry = 1.0
+	r.damping = 0.7
+	AudioServer.add_bus_effect(i, r)
+
 func _ready() -> void:
+	_make_bus("World", 0.1, 0.55)
 	_rng.randomize()
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
@@ -67,7 +87,7 @@ func _ready() -> void:
 	for i in POOL_3D_SIZE:
 		var p3 := AudioStreamPlayer3D.new()
 		p3.name = "SFX3D_%d" % i
-		p3.bus = "Master"
+		p3.bus = "World"
 		p3.unit_size = 7.0
 		p3.max_distance = 90.0
 		p3.max_db = 4.0
@@ -106,7 +126,24 @@ func play_at(sound: String, at: Vector3, volume_db: float = 0.0, pitch: float = 
 		_next_3d = (_next_3d + 1) % POOL_3D_SIZE
 	chosen.stream = list[_rng.randi() % list.size()]
 	chosen.global_position = at
-	chosen.volume_db = volume_db
+	var mix: Array = [volume_db - 4.0, 4.0, 70.0]
+	for key in MIX:
+		if sound.begins_with(key):
+			mix = [MIX[key][0] + clampf(volume_db, -3.0, 3.0), MIX[key][1], MIX[key][2]]
+			break
+	var vol: float = mix[0]
+	chosen.unit_size = mix[1]
+	chosen.max_distance = mix[2]
+	chosen.attenuation_filter_cutoff_hz = 5000.0
+	# за стеной звук глуше и тише
+	var cam := get_viewport().get_camera_3d()
+	if cam != null:
+		var q := PhysicsRayQueryParameters3D.create(cam.global_position, at, 1)
+		var hit := cam.get_world_3d().direct_space_state.intersect_ray(q)
+		if hit and hit.position.distance_to(at) > 1.0:
+			vol -= 7.0
+			chosen.attenuation_filter_cutoff_hz = 1200.0
+	chosen.volume_db = vol
 	chosen.pitch_scale = pitch * _rng.randf_range(0.93, 1.07)
 	chosen.play()
 
@@ -115,6 +152,14 @@ func play_sfx(sound: String, volume_db: float = 0.0, pitch: float = 1.0) -> void
 	var list: Array = _bank_get(sound)
 	if list.is_empty():
 		return
+	# голос игрока идёт изо рта, а не "в уши"
+	var scene := get_tree().current_scene
+	var who: Node3D = scene.get_node_or_null("Player") if scene != null else null
+	if who != null and sound.begins_with("player_"):
+		play_at(sound, who.global_position + Vector3.UP * 1.62, volume_db, pitch)
+		return
+	if sound.begins_with("whoosh"):
+		volume_db -= 7.0
 	_play_2d(list[_rng.randi() % list.size()], volume_db, pitch * _rng.randf_range(0.95, 1.05))
 
 ## бесшовная петля (сирены)
@@ -156,19 +201,19 @@ func play_notification(volume_db: float = -1.5, pitch_scale: float = 1.0) -> voi
 
 func play_footstep(surface: String, gait_mode: int = 0) -> void:
 	var stream: AudioStream
-	var base_db: float = -2.5
+	var base_db: float = -15.0
 	if surface == "carpet":
 		stream = _stream_step_carpet
-		base_db = -3.0
+		base_db = -19.0
 	else:
 		_wood_toggle = not _wood_toggle
 		stream = _stream_step_wood_1 if _wood_toggle else _stream_step_wood_2
-		base_db = -2.0
+		base_db = -14.0
 
 	if gait_mode == 1:
-		base_db += 1.5
+		base_db += 2.0
 	elif gait_mode == 2:
-		base_db += 3.0
+		base_db += 5.0
 
 	var vol := base_db + _rng.randf_range(-1.2, 0.8)
 	var pitch := _rng.randf_range(0.94, 1.06)
@@ -177,10 +222,10 @@ func play_footstep(surface: String, gait_mode: int = 0) -> void:
 	_play_2d(stream, vol, pitch)
 
 func play_crouch() -> void:
-	_play_2d(_stream_crouch, 0.0, _rng.randf_range(0.95, 1.06))
+	_play_2d(_stream_crouch, -12.0, _rng.randf_range(0.95, 1.06))
 
 func play_rifle_reload() -> void:
-	_play_2d(_stream_rifle_reload, 0.5, 1.0)
+	_play_2d(_stream_rifle_reload, -6.0, 1.0)
 
 func play_ak74_shot() -> void:
 	_play_2d(_stream_ak74_shot, 1.0, _rng.randf_range(0.95, 1.06))

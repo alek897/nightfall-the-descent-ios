@@ -1,22 +1,57 @@
 extends Node3D
 var player: Node3D
-var _door := Vector3(-3.5, 1.0, 86.3)
 var _center := Vector3(3.0, 1.0, 3.0)
 var _cooldown := 2.0
 
 func build() -> void:
 	_model("tokyo_1", Vector3(0, -1.39, 0), 0.0)
 	_model("tokyo_2", Vector3(0, -1.39, 0), 0.0)
-	_model("mansion", Vector3(0, 0.02, 90), PI)
-	_model("prison_1", Vector3(127, 0.02, 20), 0.0)
-	_model("prison_2", Vector3(127, 0.02, 20), 0.0)
 	_model("military_base", Vector3(-110, 0.02, -4), 0.0)
 	_slab(Vector3(20, -0.56, 5), Vector3(400, 1, 260), Color(0.22, 0.23, 0.22))
-	_slab(Vector3(-1, -0.035, 71), Vector3(8, 0.07, 18), Color(0.12, 0.12, 0.13))
 	_slab(Vector3(-77, -0.035, -4), Vector3(20, 0.07, 8), Color(0.12, 0.12, 0.13))
-	_slab(Vector3(116, -0.035, -4), Vector3(22, 0.07, 8), Color(0.12, 0.12, 0.13))
-	_ring(_door, "В ГОРОД")
+	_russian_town()
 	_ring(_center + Vector3(3, 0, 0), "ДОМОЙ")
+
+# расстановка из assets/city_layout.json: [тип, x, z, поворот, высота, ширина, глубина]
+func _russian_town() -> void:
+	var list: Array = JSON.parse_string(FileAccess.get_file_as_string("res://assets/city_layout.json"))
+	for e in list:
+		var m: Node3D = load("res://assets/models/ru_%s.glb" % e[0]).instantiate()
+		var meshes := m.find_children("*", "MeshInstance3D", true, false)
+		var box := AABB()
+		var first := true
+		for mi in meshes:
+			var xf: Transform3D = mi.transform
+			var p: Node = mi.get_parent()
+			while p != m:
+				xf = p.transform * xf
+				p = p.get_parent()
+			var b: AABB = xf * mi.get_aabb()
+			box = b if first else box.merge(b)
+			first = false
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.visibility_range_end = 170.0
+		var k: float = float(e[4]) / box.size.y
+		var basis := Basis(Vector3.UP, deg_to_rad(e[3])).scaled(Vector3.ONE * k)
+		var base := Vector3(box.get_center().x, box.position.y, box.get_center().z)
+		m.transform = Transform3D(basis, Vector3(e[1], 0.0, e[2]) - basis * base)
+		add_child(m)
+		if e[0] == "gas": # под навес можно заехать
+			for mi in meshes:
+				_add_surface_colliders(mi)
+		else:
+			var sz := box.size * k
+			if int(e[3]) == 90:
+				sz = Vector3(sz.z, sz.y, sz.x)
+			var body := StaticBody3D.new()
+			body.set_meta("surf", "concrete")
+			body.position = Vector3(e[1], sz.y * 0.5, e[2])
+			var cs := CollisionShape3D.new()
+			var sh := BoxShape3D.new()
+			sh.size = sz
+			cs.shape = sh
+			body.add_child(cs)
+			add_child(body)
 
 func _model(n: String, at: Vector3, rot: float) -> void:
 	var m: Node3D = load("res://assets/models/%s.glb" % n).instantiate()
@@ -140,9 +175,7 @@ func _physics_process(delta: float) -> void:
 		player.velocity = Vector3.ZERO
 	if _cooldown > 0.0 or player.vehicle != null:
 		return
-	for pair in [[_door, _center], [_center + Vector3(3, 0, 0), player.spawn_position]]:
-		var d: Vector3 = player.global_position - pair[0]
-		if Vector2(d.x, d.z).length() < 1.0 and absf(d.y) < 2.0:
-			player.global_position = pair[1]
-			player.velocity = Vector3.ZERO
-			_cooldown = 2.0
+	var d: Vector3 = player.global_position - (_center + Vector3(3, 0, 0))
+	if Vector2(d.x, d.z).length() < 1.0 and absf(d.y) < 2.0:
+		_cooldown = 99.0
+		get_tree().change_scene_to_file.call_deferred("res://scenes/Game.tscn")

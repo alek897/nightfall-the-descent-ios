@@ -46,7 +46,7 @@ func _ready() -> void:
 	player.set_physics_process(false)
 	await get_tree().physics_frame
 	await get_tree().physics_frame
-	var spawn: Vector3 = world.ground(-5.2, 84.5)
+	var spawn: Vector3 = world.ground(3.0, 3.0)
 	player.spawn_position = spawn
 	player.global_position = spawn
 	player.set_physics_process(true)
@@ -99,7 +99,7 @@ func _spawn_player_raptor() -> void:
 		return
 	var raptor := RaptorVehicle.new()
 	raptor.name = "FordRaptor"
-	raptor.position = Vector3(-1.0, 1.0, 72.0)
+	raptor.position = Vector3(8.5, 0.6, 2.5)
 	raptor.rotation_degrees = Vector3(0.0, 90.0, 0.0)
 	add_child(raptor)
 
@@ -332,7 +332,6 @@ func _spawn_initial_police() -> void:
 		[Vector3(-1.0, 0.1, 30.0), Vector3(-1.0, 0.1, 55.0)],
 		[Vector3(-60.0, 0.1, -4.0), Vector3(-25.0, 0.1, -4.0)],
 		[Vector3(-86.0, 0.2, -4.0), Vector3(-72.0, 0.2, -4.0)],
-		[Vector3(108.0, 0.1, -8.0), Vector3(122.0, 0.1, -8.0)],
 	]
 	for r in routes:
 		_spawn_cop(r[0], r)

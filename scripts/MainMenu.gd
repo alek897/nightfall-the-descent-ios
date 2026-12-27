@@ -463,7 +463,7 @@ func _on_play_pressed() -> void:
 	var tw := create_tween()
 	tw.tween_property(_fade_overlay, "modulate:a", 1.0, 0.18)
 	tw.tween_callback(func():
-		get_tree().change_scene_to_file("res://scenes/City.tscn")
+		get_tree().change_scene_to_file("res://scenes/Game.tscn")
 	)
 
 func _on_shop_pressed() -> void:

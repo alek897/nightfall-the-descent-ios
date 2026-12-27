@@ -173,6 +173,7 @@ func can_enter(player: Node3D) -> bool:
 
 func start_pursuit(target: Node3D) -> void:
 	ai_state = AIState.PURSUIT
+	drive_state = DriveState.DRIVING  # без этого грузовик ОМОНа стоял на тормозе
 	set_siren(true)
 	pursuit_started.emit(target)
 
@@ -192,6 +193,7 @@ func deploy_squad(squad: Array[Node3D], target_player: Node3D) -> void:
 	if ai_state == AIState.PLAYER_DRIVEN or ai_state == AIState.ON_FOOT:
 		return
 	ai_state = AIState.DEPLOYING
+	drive_state = DriveState.PARKED
 	engine_force = 0.0
 	brake = max_handbrake_force
 	open_all_doors(true)
@@ -202,8 +204,11 @@ func deploy_squad(squad: Array[Node3D], target_player: Node3D) -> void:
 		if not is_instance_valid(u):
 			continue
 		var off: Vector3 = offsets[i % offsets.size()]
-		var start_p: Vector3 = global_transform * (off * 0.55)
+		var start_p: Vector3 = global_transform * off # выход сразу за кузовом
 		var out_p: Vector3 = global_transform * off
+		if u is PhysicsBody3D:
+			add_collision_exception_with(u)
+			u.add_collision_exception_with(self)
 		if u.has_method("deploy_from_vehicle"):
 			u.call("deploy_from_vehicle", start_p, out_p, out_p + (target_player.global_position - out_p).normalized() * 3.0)
 		else:

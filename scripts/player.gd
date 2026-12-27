@@ -152,6 +152,7 @@ var _hoody_pivot: Node3D = null
 var cap: Node = null
 var glasses: Node = null
 var wounds: Node = null
+var gun_pose: Node = null
 var has_ak := true
 var god_mode := false
 var _gun_slot := "ak74" # чьи патроны сейчас в ammo_mag / ammo_reserve
@@ -214,6 +215,9 @@ func _load_player_model() -> void:
 	wounds = preload("res://scripts/Wounds.gd").new()
 	add_child(wounds)
 	wounds.setup(_skel)
+	gun_pose = preload("res://scripts/GunPose.gd").new()
+	add_child(gun_pose)
+	gun_pose.setup(self)
 	update_clothing_visibility()
 
 
@@ -351,7 +355,8 @@ func _update_pose() -> void:
 		CopBody.twist_bone(_skel, _waist_idx, Vector3.UP, _twist)
 	_update_melee_pose()
 	if not hands_busy:
-		_update_ak74_two_hand_pose()
+		if gun_pose != null:
+			gun_pose.apply()
 
 func _bell(t: float, peak: float, width: float) -> float:
 	var u: float = clampf(1.0 - absf(t - peak) / width, 0.0, 1.0)
@@ -1050,6 +1055,8 @@ func _update_camera_flags() -> void:
 			camera_rig.lock_strength = 6.0 if _td_t >= 0.0 else 2.6
 
 func fire_weapon() -> bool:
+	if gun_pose != null and gun_pose.draw_t > 0.0:
+		return false
 	if equipped_weapon == "fist":
 		melee_attack()
 		return true

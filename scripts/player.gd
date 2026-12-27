@@ -150,6 +150,8 @@ var _muzzle_timer: float = 0.0
 # Одежда из магазина (худи)
 var _hoody_pivot: Node3D = null
 var cap: Node = null
+var glasses: Node = null
+var wounds: Node = null
 var has_ak := true
 var god_mode := false
 var _gun_slot := "ak74" # чьи патроны сейчас в ammo_mag / ammo_reserve
@@ -205,6 +207,14 @@ func _load_player_model() -> void:
 	cap = preload("res://scripts/Cap.gd").new()
 	add_child(cap)
 	cap.setup(self, _skel)
+	glasses = preload("res://scripts/Cap.gd").new()
+	glasses.item = "glasses"
+	add_child(glasses)
+	glasses.setup(self, _skel)
+	wounds = preload("res://scripts/Wounds.gd").new()
+	add_child(wounds)
+	wounds.setup(_skel)
+	update_clothing_visibility()
 
 
 func _attach_hoody(char_root: Node3D) -> void:
@@ -238,6 +248,9 @@ func _attach_hoody(char_root: Node3D) -> void:
 func update_clothing_visibility() -> void:
 	if cap != null:
 		cap.refresh()
+	if glasses != null:
+		glasses.refresh()
+	preload("res://scripts/Uniform.gd").set_on(_skel, SettingsManager.owns_uniform and SettingsManager.equipped_uniform)
 	if _hoody_pivot == null:
 		return
 	var show_hoody := false
@@ -1178,6 +1191,8 @@ func take_damage(amount: float) -> void:
 	# сильный удар может сбить кепку
 	if heavy_blow and cap != null and randf() < 0.4:
 		cap.knock_off(Vector3(randf_range(-1.5, 1.5), 0.0, randf_range(-1.5, 1.5)))
+	if heavy_blow and glasses != null and randf() < 0.55:
+		glasses.knock_off(Vector3(randf_range(-1.8, 1.8), 0.0, randf_range(-1.8, 1.8)))
 	if armor > 0.0:
 		var absorbed := minf(armor, amount * 0.65)
 		armor -= absorbed
@@ -1187,6 +1202,8 @@ func take_damage(amount: float) -> void:
 		is_dead = true
 		if cap != null:
 			cap.knock_off(-model_pivot.global_basis.z.normalized() * 1.2)
+		if glasses != null:
+			glasses.knock_off(model_pivot.global_basis.z.normalized() * 1.0)
 		is_fire_held = false
 		is_aiming = false
 		_cancel_melee()
@@ -1202,6 +1219,13 @@ func take_damage(amount: float) -> void:
 		if heavy_blow and _strike_t < 0.0:
 			_action_lock_timer = 0.3
 			_play_anim("hit_1" if randf() < 0.5 else "hit_2", 0.1, 1.6, true)
+
+## пуля попала в игрока
+func bullet_wound(at: Vector3, dir: Vector3) -> void:
+	if god_mode or vehicle != null or wounds == null:
+		return
+	wounds.add_wound(at, dir)
+	CombatVFX.spawn_blood_burst(get_parent(), at, -dir, dir)
 
 func use_medkit() -> bool:
 	if hp >= max_hp:
@@ -1291,6 +1315,10 @@ func respawn() -> void:
 	_load_pm()
 	if cap != null:
 		cap.refresh()
+	if glasses != null:
+		glasses.refresh()
+	if wounds != null:
+		wounds.clear()
 	Engine.time_scale = 1.0
 	is_aiming = false
 	is_on_phone = false

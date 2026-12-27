@@ -1,29 +1,32 @@
 extends Node
 ## Бейсболка: крепится к кости Head, сбивается ударом / пулей / смертью и падает по физике.
-const MODEL := "res://assets/models/baseball_cap.glb"
+const ITEMS := {
+	"cap": ["res://assets/models/baseball_cap.glb", Transform3D(Basis(Vector3(-0.00043738, 0.00000000, -0.00040093), Vector3(-0.00029555, 0.00040093, 0.00032242), Vector3(0.00034985, 0.00056480, -0.00038165)), Vector3(-0.018831, 0.054129, 0.025149))],
+	"glasses": ["res://assets/models/glasses.glb", Transform3D(Basis(Vector3(-0.00026715,0.0,-0.00024489),Vector3(-0.00018052,0.00024489,0.00019693),Vector3(0.00016548,0.00026715,-0.00018052)),Vector3(0.01302827,0.07747113,-0.01421263))],
+}
+var item := "cap"
 # посадка в локальных координатах кости Head (подогнана по вершинам головы player.glb)
-const FIT := Transform3D(Basis(Vector3(-0.00043738, 0.00000000, -0.00040093), Vector3(-0.00029555, 0.00040093, 0.00032242), Vector3(0.00034985, 0.00056480, -0.00038165)), Vector3(-0.018831, 0.054129, 0.025149))
 
 var player: Node3D
 var _holder: Node3D
 var _dropped: RigidBody3D = null
 var _age := 0.0
 
-static func build_on(skel: Skeleton3D) -> Node3D:
+static func build_on(skel: Skeleton3D, id: String = "cap") -> Node3D:
 	if skel == null or skel.find_bone("Head") < 0:
 		return null
 	var at := BoneAttachment3D.new()
 	at.bone_name = "Head"
 	skel.add_child(at)
 	var holder := Node3D.new()
-	holder.transform = FIT
+	holder.transform = ITEMS[id][1]
 	at.add_child(holder)
-	holder.add_child((load(MODEL) as PackedScene).instantiate())
+	holder.add_child((load(ITEMS[id][0]) as PackedScene).instantiate())
 	return holder
 
 func setup(p: Node3D, skel: Skeleton3D) -> void:
 	player = p
-	_holder = build_on(skel)
+	_holder = build_on(skel, item)
 	refresh()
 
 func worn() -> bool:
@@ -34,7 +37,7 @@ func refresh() -> void:
 		_dropped.queue_free()
 	_dropped = null
 	if _holder != null:
-		_holder.visible = SettingsManager.owns_cap and SettingsManager.equipped_cap
+		_holder.visible = bool(SettingsManager.get("owns_" + item)) and bool(SettingsManager.get("equipped_" + item))
 
 # габариты кепки в мировых координатах относительно holder
 func _local_box() -> AABB:

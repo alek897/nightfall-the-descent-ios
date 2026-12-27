@@ -11,7 +11,14 @@ const CAP_ICON := "res://assets/textures/cap_shop.png"
 var _sel := "hoody"
 var _title_lbl: Label
 var _cap_badge: Label
+var _extra_badges := {}
+const EXTRA := {
+	"glasses": ["Очки", 25000, "Солнцезащитные очки. Слетают от ударов, пуль и смерти.", "res://assets/textures/glasses_shop.png"],
+	"uniform": ["Форма полиции", 120000, "Рубашка, брюки и защитный жилет. Повторяет все движения.", "res://assets/textures/uniform_shop.png"],
+}
 var _preview_cap: Node3D
+var _preview_glasses: Node3D
+var _preview_skel: Skeleton3D
 
 var _money_lbl: Label
 var _status_lbl: Label
@@ -141,6 +148,8 @@ func _build_3d_showcase() -> void:
 		var sk := _preview_player.find_children("*", "Skeleton3D", true, false)
 		if not sk.is_empty():
 			_preview_cap = preload("res://scripts/Cap.gd").build_on(sk[0])
+			_preview_glasses = preload("res://scripts/Cap.gd").build_on(sk[0], "glasses")
+			_preview_skel = sk[0]
 
 	# Загружаем реальную 3D-модель худи на торс персонажа
 	var h_packed: PackedScene = load(HOODY_MODEL_PATH) as PackedScene
@@ -431,8 +440,37 @@ func _build_center_grid() -> void:
 	_cap_badge.position = Vector2(104, 4)
 	cb.add_child(_cap_badge)
 
+	for id in EXTRA:
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(124, 140)
+		b.focus_mode = Control.FOCUS_NONE
+		b.add_theme_stylebox_override("normal", _make_sb(Color(0.22, 0.14, 0.30, 0.86), Color(0.86, 0.46, 1.0, 0.96), 10, 2))
+		b.pressed.connect(func():
+			_select(id)
+			AudioManager.play_ui_apply(-2.0, 1.08))
+		grid.add_child(b)
+		var ti := TextureRect.new()
+		ti.texture = load(EXTRA[id][3])
+		ti.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ti.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ti.position = Vector2(8, 10)
+		ti.size = Vector2(108, 90)
+		ti.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(ti)
+		var tl := Label.new()
+		tl.text = "%s\n₽ %s" % [EXTRA[id][0], _fmt_money(EXTRA[id][1])]
+		tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tl.position = Vector2(0, 102)
+		tl.size = Vector2(124, 36)
+		tl.add_theme_font_size_override("font_size", 12)
+		b.add_child(tl)
+		var badge := Label.new()
+		badge.position = Vector2(104, 4)
+		b.add_child(badge)
+		_extra_badges[id] = badge
+
 	# Слоты 3–9: аккуратные заглушки «Скоро»
-	for i in range(7):
+	for i in range(5):
 		var slot := PanelContainer.new()
 		slot.custom_minimum_size = Vector2(124, 140)
 		slot.add_theme_stylebox_override("panel", _make_sb(Color(0.11, 0.10, 0.17, 0.50), Color(1, 1, 1, 0.10), 10, 1))
@@ -525,6 +563,9 @@ func _cap_action() -> void:
 	AudioManager.play_ui_apply()
 
 func _on_action_pressed() -> void:
+	if EXTRA.has(_sel):
+		_extra_action(_sel)
+		return
 	if _sel == "cap":
 		_cap_action()
 		_refresh_shop_ui()
@@ -534,6 +575,7 @@ func _on_action_pressed() -> void:
 			SettingsManager.player_money -= HOODY_PRICE
 			SettingsManager.owns_hoody = true
 			SettingsManager.equipped_hoody = true
+			SettingsManager.equipped_uniform = false
 			SettingsManager.save_settings()
 			AudioManager.play_ui_apply()
 			_show_toast("ХУДИ КУПЛЕНА И НАДЕТА!")
@@ -542,6 +584,7 @@ func _on_action_pressed() -> void:
 			_show_toast("Не хватает ₽ " + _fmt_money(HOODY_PRICE - SettingsManager.player_money))
 	elif not SettingsManager.equipped_hoody:
 		SettingsManager.equipped_hoody = true
+		SettingsManager.equipped_uniform = false
 		SettingsManager.save_settings()
 		AudioManager.play_ui_apply(-1.0, 1.06)
 		_show_toast("ХУДИ НАДЕТА")
@@ -564,6 +607,7 @@ func _refresh_shop_ui() -> void:
 	if _sel == "cap":
 		_price_lbl.text = "НАДЕТО" if on else ("КУПЛЕНО" if own else "₽ 15,000")
 		_action_btn.text = "Снять" if on else ("Надеть" if own else "🛒  Купить")
+	_refresh_extra()
 
 func _refresh_hoody_ui() -> void:
 	_money_lbl.text = "₽ " + _fmt_money(SettingsManager.player_money)
@@ -691,3 +735,41 @@ func _fmt_money(v: int) -> String:
 			out += ","
 		out += s[i]
 	return out
+
+func _extra_action(id: String) -> void:
+	var price: int = EXTRA[id][1]
+	if not bool(SettingsManager.get("owns_" + id)):
+		if SettingsManager.player_money < price:
+			AudioManager.play_ui_back()
+			_show_toast("Не хватает ₽ " + _fmt_money(price - SettingsManager.player_money))
+			return
+		SettingsManager.player_money -= price
+		SettingsManager.set("owns_" + id, true)
+		SettingsManager.set("equipped_" + id, true)
+		_show_toast("КУПЛЕНО И НАДЕТО!")
+	else:
+		SettingsManager.set("equipped_" + id, not bool(SettingsManager.get("equipped_" + id)))
+		_show_toast("НАДЕТО" if bool(SettingsManager.get("equipped_" + id)) else "СНЯТО")
+	if id == "uniform" and SettingsManager.equipped_uniform:
+		SettingsManager.equipped_hoody = false
+	SettingsManager.save_settings()
+	AudioManager.play_ui_apply()
+	_refresh_shop_ui()
+
+func _refresh_extra() -> void:
+	for id in EXTRA:
+		var own := bool(SettingsManager.get("owns_" + id))
+		var on := own and bool(SettingsManager.get("equipped_" + id))
+		_extra_badges[id].text = "✓" if on else ("●" if own else "★")
+		var show: bool = on or (not own and _sel == id)
+		if id == "glasses" and _preview_glasses != null:
+			_preview_glasses.visible = show
+		if id == "uniform" and _preview_skel != null:
+			preload("res://scripts/Uniform.gd").set_on(_preview_skel, show)
+			if show and _preview_hoody != null:
+				_preview_hoody.visible = false
+		if _sel == id:
+			_title_lbl.text = EXTRA[id][0]
+			_status_lbl.text = EXTRA[id][2]
+			_price_lbl.text = "НАДЕТО" if on else ("КУПЛЕНО" if own else "₽ " + _fmt_money(EXTRA[id][1]))
+			_action_btn.text = "Снять" if on else ("Надеть" if own else "Купить")

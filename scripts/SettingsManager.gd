@@ -18,8 +18,12 @@ const DEFAULT_AUTO_AIM := true
 const DEFAULT_PLAYER_MONEY := 0
 const DEFAULT_OWNS_HOODY := false
 const DEFAULT_OWNS_CAP := false
+const DEFAULT_OWNS_UNIFORM := false
+const DEFAULT_OWNS_GLASSES := false
 const DEFAULT_EQUIPPED_HOODY := false
 const DEFAULT_EQUIPPED_CAP := false
+const DEFAULT_EQUIPPED_UNIFORM := false
+const DEFAULT_EQUIPPED_GLASSES := false
 
 # Active settings
 var video_quality: int = DEFAULT_VIDEO_QUALITY
@@ -37,8 +41,12 @@ var owns_hoody: bool = DEFAULT_OWNS_HOODY
 var owns_pm := false
 var pm_ammo := 0
 var owns_cap: bool = DEFAULT_OWNS_CAP
+var owns_uniform: bool = DEFAULT_OWNS_UNIFORM
+var owns_glasses: bool = DEFAULT_OWNS_GLASSES
 var equipped_hoody: bool = DEFAULT_EQUIPPED_HOODY
 var equipped_cap: bool = DEFAULT_EQUIPPED_CAP
+var equipped_uniform: bool = DEFAULT_EQUIPPED_UNIFORM
+var equipped_glasses: bool = DEFAULT_EQUIPPED_GLASSES
 
 # Persistent subtle parallax offset shared seamlessly between scenes
 var parallax_offset: Vector2 = Vector2.ZERO
@@ -87,10 +95,14 @@ func save_settings() -> void:
 	cfg.set_value("shop", "money_version", 2)
 	cfg.set_value("shop", "owns_hoody", owns_hoody)
 	cfg.set_value("shop", "owns_cap", owns_cap)
+	cfg.set_value("shop", "owns_uniform", owns_uniform)
+	cfg.set_value("shop", "owns_glasses", owns_glasses)
 	cfg.set_value("inv", "owns_pm", owns_pm)
 	cfg.set_value("inv", "pm_ammo", pm_ammo)
 	cfg.set_value("shop", "equipped_hoody", equipped_hoody)
 	cfg.set_value("shop", "equipped_cap", equipped_cap)
+	cfg.set_value("shop", "equipped_uniform", equipped_uniform)
+	cfg.set_value("shop", "equipped_glasses", equipped_glasses)
 
 	cfg.save(SETTINGS_PATH)
 
@@ -113,13 +125,21 @@ func load_settings() -> void:
 	owns_pm = bool(cfg.get_value("inv", "owns_pm", false))
 	pm_ammo = int(cfg.get_value("inv", "pm_ammo", 0))
 	owns_cap = bool(cfg.get_value("shop", "owns_cap", DEFAULT_OWNS_CAP))
+	owns_uniform = bool(cfg.get_value("shop", "owns_uniform", DEFAULT_OWNS_UNIFORM))
+	owns_glasses = bool(cfg.get_value("shop", "owns_glasses", DEFAULT_OWNS_GLASSES))
 	equipped_hoody = bool(cfg.get_value("shop", "equipped_hoody", DEFAULT_EQUIPPED_HOODY))
 	equipped_cap = bool(cfg.get_value("shop", "equipped_cap", DEFAULT_EQUIPPED_CAP))
+	equipped_uniform = bool(cfg.get_value("shop", "equipped_uniform", DEFAULT_EQUIPPED_UNIFORM))
+	equipped_glasses = bool(cfg.get_value("shop", "equipped_glasses", DEFAULT_EQUIPPED_GLASSES))
 	if int(cfg.get_value("shop", "money_version", 1)) < 2:
 		player_money = DEFAULT_PLAYER_MONEY  # разовый сброс старого стартового баланса
 		save_settings()
 	if not owns_cap:
 		equipped_cap = false
+	if not owns_uniform:
+		equipped_uniform = false
+	if not owns_glasses:
+		equipped_glasses = false
 	if not owns_hoody:
 		equipped_hoody = false
 

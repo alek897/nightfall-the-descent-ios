@@ -193,6 +193,8 @@ func loot_body(p: Player) -> String:
 	return "ТРОФЕИ ОМОН: " + ", ".join(parts)
 
 func take_damage(amount: float, from_head: bool = false, hit_pos: Vector3 = Vector3.ZERO, hit_dir: Vector3 = Vector3.ZERO) -> void:
+	if hit_pos != Vector3.ZERO and hp > 0.0:
+		_add_wound(hit_pos, hit_dir)
 	if state == State.DEFEATED or state == State.IN_VEHICLE:
 		return
 	is_aggro = true
@@ -672,6 +674,9 @@ func _fire_ak74() -> void:
 				target_player.take_damage(1.5)  # кузов гасит большую часть урона
 				CombatVFX.bullet_impact(vfx_root, res, hit_end - muzzle_pos)
 			elif col == target_player:
+				target_player.bullet_wound(hit_end, (hit_end - muzzle_pos).normalized())
+				if target_player.glasses != null:
+					target_player.glasses.bullet(muzzle_pos, hit_end)
 				target_player.take_damage(5.5)
 				CombatVFX.spawn_blood_burst(vfx_root, hit_end, n, hit_end - muzzle_pos)
 			else:
@@ -778,3 +783,15 @@ func _compute_transformed_aabb(node: Node, parent_xform: Transform3D) -> AABB:
 			if arm_s > 0.05 and arm_s < 0.90:
 				result = AABB(result.position * arm_s, result.size * arm_s)
 	return result
+
+var _wounds: Node = null
+
+func _add_wound(at: Vector3, dir: Vector3) -> void:
+	if _wounds == null:
+		var sk := find_children("*", "Skeleton3D", true, false)
+		if sk.is_empty():
+			return
+		_wounds = preload("res://scripts/Wounds.gd").new()
+		add_child(_wounds)
+		_wounds.setup(sk[0])
+	_wounds.add_wound(at, dir)

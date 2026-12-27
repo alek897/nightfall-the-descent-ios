@@ -270,6 +270,8 @@ func trigger_aggro(stars: int = 2) -> void:
 		_attack_timer = randf_range(0.85, 1.45)
 
 func take_damage(amount: float, from_head: bool = false, hit_pos: Vector3 = Vector3.ZERO, hit_dir: Vector3 = Vector3.ZERO) -> void:
+	if hit_pos != Vector3.ZERO and hp > 0.0:
+		_add_wound(hit_pos, hit_dir)
 	if state == State.DEFEATED:
 		return
 	trigger_aggro(3)
@@ -879,6 +881,9 @@ func _fire_ak74() -> void:
 			target_player.take_damage(1.5)  # кузов гасит большую часть урона
 			CombatVFX.bullet_impact(vfx_root, res, shot_dir)
 		elif col == target_player:
+			target_player.bullet_wound(hit_end, (hit_end - muzzle_pos).normalized())
+			if target_player.glasses != null:
+				target_player.glasses.bullet(muzzle_pos, hit_end)
 			target_player.take_damage(3.5)
 			CombatVFX.spawn_blood_burst(vfx_root, hit_end, res["normal"], shot_dir)
 		else:
@@ -959,3 +964,15 @@ func _compute_mesh_aabb(node: Node) -> AABB:
 			result = result.merge(sub) if has_aabb else sub
 			has_aabb = true
 	return result
+
+var _wounds: Node = null
+
+func _add_wound(at: Vector3, dir: Vector3) -> void:
+	if _wounds == null:
+		var sk := find_children("*", "Skeleton3D", true, false)
+		if sk.is_empty():
+			return
+		_wounds = preload("res://scripts/Wounds.gd").new()
+		add_child(_wounds)
+		_wounds.setup(sk[0])
+	_wounds.add_wound(at, dir)

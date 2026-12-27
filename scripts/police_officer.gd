@@ -865,6 +865,8 @@ func _fire_ak74() -> void:
 		if along > 0.0 and (muzzle_pos + shot_dir * along).distance_to(head) < 1.0 and randf() < 0.6:
 			AudioManager.play_at("whizz", muzzle_pos + shot_dir * along, -1.0)
 	CombatVFX.muzzle(vfx_root, muzzle_pos, shot_dir, 0.75)
+	if target_player.cap != null:
+		target_player.cap.bullet(muzzle_pos, hit_end)
 	CombatVFX.spawn_tracer(vfx_root, muzzle_pos, hit_end)
 
 func _face_direction(dir: Vector3, delta: float) -> void:

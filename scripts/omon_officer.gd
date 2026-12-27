@@ -674,6 +674,8 @@ func _fire_ak74() -> void:
 			else:
 				CombatVFX.bullet_impact(vfx_root, res, hit_end - muzzle_pos)
 	CombatVFX.muzzle(vfx_root, muzzle_pos, (hit_end - muzzle_pos).normalized(), 0.85)
+	if target_player.cap != null:
+		target_player.cap.bullet(muzzle_pos, hit_end)
 	CombatVFX.spawn_tracer(vfx_root, muzzle_pos, hit_end)
 
 func _face_direction(dir: Vector3, delta: float) -> void:

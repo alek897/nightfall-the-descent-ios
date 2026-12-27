@@ -148,6 +148,7 @@ var _muzzle_timer: float = 0.0
 
 # Одежда из магазина (худи)
 var _hoody_pivot: Node3D = null
+var cap: Node = null
 var _torso_idx: int = -1
 var _torso_rest_y: float = 0.0
 
@@ -194,6 +195,9 @@ func _load_player_model() -> void:
 	_anim_player = _find_animation_player(inst)
 	_attach_ak74_to_hand(inst)
 	_attach_hoody(inst)
+	cap = preload("res://scripts/Cap.gd").new()
+	add_child(cap)
+	cap.setup(self, _skel)
 
 
 func _attach_hoody(char_root: Node3D) -> void:
@@ -225,6 +229,8 @@ func _attach_hoody(char_root: Node3D) -> void:
 	update_clothing_visibility()
 
 func update_clothing_visibility() -> void:
+	if cap != null:
+		cap.refresh()
 	if _hoody_pivot == null:
 		return
 	var show_hoody := false
@@ -1039,6 +1045,9 @@ func take_damage(amount: float) -> void:
 	if camera_rig != null:
 		camera_rig.add_shake(clampf(amount * 0.055, 0.18, 0.5))
 	var heavy_blow: bool = amount >= 6.0
+	# сильный удар может сбить кепку
+	if heavy_blow and cap != null and randf() < 0.4:
+		cap.knock_off(Vector3(randf_range(-1.5, 1.5), 0.0, randf_range(-1.5, 1.5)))
 	if armor > 0.0:
 		var absorbed := minf(armor, amount * 0.65)
 		armor -= absorbed
@@ -1046,6 +1055,8 @@ func take_damage(amount: float) -> void:
 	hp = maxf(0.0, hp - amount)
 	if hp <= 0.0:
 		is_dead = true
+		if cap != null:
+			cap.knock_off(-model_pivot.global_basis.z.normalized() * 1.2)
 		is_fire_held = false
 		is_aiming = false
 		_cancel_melee()
@@ -1139,6 +1150,8 @@ func respawn() -> void:
 		camera_rig.is_crouching = false
 		camera_rig.is_aiming = false
 	is_dead = false
+	if cap != null:
+		cap.refresh()
 	Engine.time_scale = 1.0
 	is_aiming = false
 	is_on_phone = false

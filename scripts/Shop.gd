@@ -6,6 +6,12 @@ const PLAYER_MODEL_PATH := "res://characters/player.glb"
 const HOODY_MODEL_PATH := "res://assets/models/hoody.glb"
 
 const HOODY_PRICE: int = 90000
+const CAP_PRICE: int = 15000
+const CAP_ICON := "res://assets/textures/cap_shop.png"
+var _sel := "hoody"
+var _title_lbl: Label
+var _cap_badge: Label
+var _preview_cap: Node3D
 
 var _money_lbl: Label
 var _status_lbl: Label
@@ -130,6 +136,11 @@ func _build_3d_showcase() -> void:
 					ap.get_animation(an).loop_mode = Animation.LOOP_LINEAR
 					ap.play(an)
 					break
+
+	if _preview_player != null:
+		var sk := _preview_player.find_children("*", "Skeleton3D", true, false)
+		if not sk.is_empty():
+			_preview_cap = preload("res://scripts/Cap.gd").build_on(sk[0])
 
 	# Загружаем реальную 3D-модель худи на торс персонажа
 	var h_packed: PackedScene = load(HOODY_MODEL_PATH) as PackedScene
@@ -294,9 +305,13 @@ func _build_left_categories() -> void:
 	_update_category_styles()
 
 func _on_category_pressed(idx: int, label: String) -> void:
+	if idx == 3:
+		_select("cap")
 	if idx == 0:
+		_select("hoody")
+	if idx == 0 or idx == 3:
 		AudioManager.play_ui_apply(-2.0, 1.05)
-		_active_cat = 0
+		_active_cat = idx
 		_update_category_styles()
 	else:
 		AudioManager.play_ui_back(-2.0, 1.0)
@@ -342,9 +357,7 @@ func _build_center_grid() -> void:
 	_item_card_btn.add_theme_stylebox_override("normal", _make_sb(Color(0.22, 0.14, 0.30, 0.86), Color(0.86, 0.46, 1.0, 0.96), 10, 2))
 	_item_card_btn.add_theme_stylebox_override("hover", _make_sb(Color(0.28, 0.16, 0.38, 0.92), Color(1.0, 0.62, 1.0, 1.0), 10, 2))
 	_item_card_btn.pressed.connect(func():
-		_previewing_hoody = true
-		if _preview_hoody != null:
-			_preview_hoody.visible = true
+		_select("hoody")
 		AudioManager.play_ui_apply(-2.0, 1.08)
 	)
 	grid.add_child(_item_card_btn)
@@ -387,8 +400,39 @@ func _build_center_grid() -> void:
 	pr.add_theme_color_override("font_color", Color(1.0, 0.84, 0.42, 0.96))
 	v.add_child(pr)
 
-	# Слоты 2–9: аккуратные заглушки «Скоро»
-	for i in range(8):
+	# Слот 2: кепка с картинкой
+	var cb := Button.new()
+	cb.custom_minimum_size = Vector2(124, 140)
+	cb.focus_mode = Control.FOCUS_NONE
+	cb.add_theme_stylebox_override("normal", _make_sb(Color(0.22, 0.14, 0.30, 0.86), Color(0.86, 0.46, 1.0, 0.96), 10, 2))
+	cb.add_theme_stylebox_override("hover", _make_sb(Color(0.28, 0.16, 0.38, 0.92), Color(1.0, 0.62, 1.0, 1.0), 10, 2))
+	cb.pressed.connect(func():
+		_select("cap")
+		AudioManager.play_ui_apply(-2.0, 1.08)
+	)
+	grid.add_child(cb)
+	var pic := TextureRect.new()
+	pic.texture = load(CAP_ICON)
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	pic.position = Vector2(8, 14)
+	pic.size = Vector2(108, 88)
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cb.add_child(pic)
+	var cl := Label.new()
+	cl.text = "Бейсболка\n₽ 15,000"
+	cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cl.position = Vector2(0, 102)
+	cl.size = Vector2(124, 36)
+	cl.add_theme_font_size_override("font_size", 12)
+	cl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cb.add_child(cl)
+	_cap_badge = Label.new()
+	_cap_badge.position = Vector2(104, 4)
+	cb.add_child(_cap_badge)
+
+	# Слоты 3–9: аккуратные заглушки «Скоро»
+	for i in range(7):
 		var slot := PanelContainer.new()
 		slot.custom_minimum_size = Vector2(124, 140)
 		slot.add_theme_stylebox_override("panel", _make_sb(Color(0.11, 0.10, 0.17, 0.50), Color(1, 1, 1, 0.10), 10, 1))
@@ -425,6 +469,7 @@ func _build_right_buy_card() -> void:
 	m.add_child(v)
 
 	var t := Label.new()
+	_title_lbl = t
 	t.text = "Худи"
 	t.add_theme_font_size_override("font_size", 20)
 	t.add_theme_color_override("font_color", Color(1, 1, 1, 0.98))
@@ -458,7 +503,32 @@ func _build_right_buy_card() -> void:
 	_action_btn.pressed.connect(_on_action_pressed)
 	v.add_child(_action_btn)
 
+func _select(item: String) -> void:
+	_sel = item
+	_previewing_hoody = item == "hoody"
+	_refresh_shop_ui()
+
+func _cap_action() -> void:
+	if not SettingsManager.owns_cap:
+		if SettingsManager.player_money < CAP_PRICE:
+			AudioManager.play_ui_back()
+			_show_toast("Не хватает ₽ " + _fmt_money(CAP_PRICE - SettingsManager.player_money))
+			return
+		SettingsManager.player_money -= CAP_PRICE
+		SettingsManager.owns_cap = true
+		SettingsManager.equipped_cap = true
+		_show_toast("КЕПКА КУПЛЕНА И НАДЕТА!")
+	else:
+		SettingsManager.equipped_cap = not SettingsManager.equipped_cap
+		_show_toast("КЕПКА НАДЕТА" if SettingsManager.equipped_cap else "КЕПКА СНЯТА")
+	SettingsManager.save_settings()
+	AudioManager.play_ui_apply()
+
 func _on_action_pressed() -> void:
+	if _sel == "cap":
+		_cap_action()
+		_refresh_shop_ui()
+		return
 	if not SettingsManager.owns_hoody:
 		if SettingsManager.player_money >= HOODY_PRICE:
 			SettingsManager.player_money -= HOODY_PRICE
@@ -483,6 +553,19 @@ func _on_action_pressed() -> void:
 	_refresh_shop_ui()
 
 func _refresh_shop_ui() -> void:
+	_refresh_hoody_ui()
+	var own := SettingsManager.owns_cap
+	var on := own and SettingsManager.equipped_cap
+	_cap_badge.text = "✓" if on else ("●" if own else "★")
+	if _preview_cap != null:
+		_preview_cap.visible = on or (not own and _sel == "cap")
+	_title_lbl.text = "Бейсболка" if _sel == "cap" else "Худи"
+	_status_lbl.text = "Серая кепка. Слетает от удара, пули и смерти." if _sel == "cap" else "Стильная уличная худи для города."
+	if _sel == "cap":
+		_price_lbl.text = "НАДЕТО" if on else ("КУПЛЕНО" if own else "₽ 15,000")
+		_action_btn.text = "Снять" if on else ("Надеть" if own else "🛒  Купить")
+
+func _refresh_hoody_ui() -> void:
 	_money_lbl.text = "₽ " + _fmt_money(SettingsManager.player_money)
 	if not SettingsManager.owns_hoody:
 		_price_lbl.text = "₽ 90,000"

@@ -17,7 +17,9 @@ const DEFAULT_AUTO_AIM := true
 # Default Shop & Wardrobe state
 const DEFAULT_PLAYER_MONEY := 0
 const DEFAULT_OWNS_HOODY := false
+const DEFAULT_OWNS_CAP := false
 const DEFAULT_EQUIPPED_HOODY := false
+const DEFAULT_EQUIPPED_CAP := false
 
 # Active settings
 var video_quality: int = DEFAULT_VIDEO_QUALITY
@@ -32,7 +34,9 @@ var auto_aim: bool = DEFAULT_AUTO_AIM
 
 var player_money: int = DEFAULT_PLAYER_MONEY
 var owns_hoody: bool = DEFAULT_OWNS_HOODY
+var owns_cap: bool = DEFAULT_OWNS_CAP
 var equipped_hoody: bool = DEFAULT_EQUIPPED_HOODY
+var equipped_cap: bool = DEFAULT_EQUIPPED_CAP
 
 # Persistent subtle parallax offset shared seamlessly between scenes
 var parallax_offset: Vector2 = Vector2.ZERO
@@ -80,7 +84,9 @@ func save_settings() -> void:
 	cfg.set_value("shop", "player_money", player_money)
 	cfg.set_value("shop", "money_version", 2)
 	cfg.set_value("shop", "owns_hoody", owns_hoody)
+	cfg.set_value("shop", "owns_cap", owns_cap)
 	cfg.set_value("shop", "equipped_hoody", equipped_hoody)
+	cfg.set_value("shop", "equipped_cap", equipped_cap)
 
 	cfg.save(SETTINGS_PATH)
 
@@ -100,10 +106,14 @@ func load_settings() -> void:
 
 	player_money = int(cfg.get_value("shop", "player_money", DEFAULT_PLAYER_MONEY))
 	owns_hoody = bool(cfg.get_value("shop", "owns_hoody", DEFAULT_OWNS_HOODY))
+	owns_cap = bool(cfg.get_value("shop", "owns_cap", DEFAULT_OWNS_CAP))
 	equipped_hoody = bool(cfg.get_value("shop", "equipped_hoody", DEFAULT_EQUIPPED_HOODY))
+	equipped_cap = bool(cfg.get_value("shop", "equipped_cap", DEFAULT_EQUIPPED_CAP))
 	if int(cfg.get_value("shop", "money_version", 1)) < 2:
 		player_money = DEFAULT_PLAYER_MONEY  # разовый сброс старого стартового баланса
 		save_settings()
+	if not owns_cap:
+		equipped_cap = false
 	if not owns_hoody:
 		equipped_hoody = false
 

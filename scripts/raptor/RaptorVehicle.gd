@@ -162,6 +162,7 @@ func _load_raptor_model() -> void:
 		_model_root.scale = Vector3.ONE * scale_f
 		_model_root.position.y = -aabb.position.y * scale_f + 0.06
 
+	_model_root.rotation.y = PI # перед модели смотрел в -Z: отсюда «газ = назад»
 	_anim_player = _find_anim_player(_model_root)
 	_door_fl = _find_node(_model_root, "door_dside_f")
 	_door_fr = _find_node(_model_root, "door_pside_f")
@@ -177,6 +178,29 @@ func _load_raptor_model() -> void:
 		_steer_wheel_rest_rot = _steering_wheel.rotation
 
 	_collect_parts(_model_root)
+
+	# У всех деталей GLB ось в центре машины — ставим правильные оси (колёса, петли)
+	var wf: Array[Node3D] = []
+	var wr: Array[Node3D] = []
+	for w in _wheel_meshes_front + _wheel_meshes_rear:
+		if _part_box(w).size == Vector3.ZERO:
+			continue
+		var box: AABB = _part_box(w)
+		var p: Node3D = _hinge(w, box.get_center())
+		if box.get_center().z < 0.0:
+			wf.append(p)
+		else:
+			wr.append(p)
+	_wheel_meshes_front = wf
+	_wheel_meshes_rear = wr
+	# петля: доли габарита по x, y, z
+	_door_fl = _hinge_at(_door_fl, Vector3(0.1, 0.5, 0.05))
+	_bonnet = _hinge_at(_bonnet, Vector3(0.5, 0.95, 1.0))
+	_boot = _hinge_at(_boot, Vector3(0.5, 0.0, 0.0))
+	if _steering_wheel != null:
+		_steering_wheel = _hinge(_steering_wheel, _part_box(_steering_wheel).get_center())
+	_door_fl_rest_rot = Vector3.ZERO
+	_steer_wheel_rest_rot = Vector3.ZERO
 
 func _calc_aabb(node: Node3D) -> AABB:
 	var result := AABB()
@@ -207,6 +231,54 @@ func _find_anim_player(node: Node) -> AnimationPlayer:
 			return f
 	return null
 
+func _part_box(n: Node3D) -> AABB:
+	var inv: Transform3D = _model_root.global_transform.affine_inverse()
+	var list: Array = n.find_children("*", "MeshInstance3D", true, false)
+	if n is MeshInstance3D:
+		list.append(n)
+	var box := AABB()
+	var first := true
+	for m in list:
+		var b: AABB = (inv * m.global_transform) * m.get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	return box
+
+func _hinge(n: Node3D, at: Vector3) -> Node3D:
+	var p := Node3D.new()
+	_model_root.add_child(p)
+	p.position = at
+	n.reparent(p)
+	return p
+
+func _hinge_at(n: Node3D, k: Vector3) -> Node3D:
+	if n == null:
+		return null
+	var box: AABB = _part_box(n)
+	return _hinge(n, box.position + box.size * k)
+
+var _hood_open := false
+var _trunk_open := false
+var _look_idle := 0.0
+
+func toggle_hood() -> void:
+	_hood_open = not _hood_open
+	_swing(_bonnet, 50.0 if _hood_open else 0.0)
+
+func toggle_trunk() -> void:
+	_trunk_open = not _trunk_open
+	_swing(_boot, 85.0 if _trunk_open else 0.0)
+
+func _swing(n: Node3D, deg: float) -> void:
+	if n != null:
+		create_tween().tween_property(n, "rotation:x", deg_to_rad(deg), 0.45).set_trans(Tween.TRANS_CUBIC)
+		_audio.play_door(deg > 0.0)
+
+func orbit(rel: Vector2) -> void:
+	_look_idle = 0.0
+	_cam_pivot.rotation.y -= rel.x * 0.006
+	_cam_pivot.rotation.x = clampf(_cam_pivot.rotation.x + rel.y * 0.004, -0.25, 0.55)
+
 func _collect_parts(root: Node) -> void:
 	for c in root.get_children():
 		var nl: String = c.name.to_lower()
@@ -234,7 +306,7 @@ func _find_node(root: Node, key: String) -> Node3D:
 
 func _build_seat_and_camera() -> void:
 	_exit_point = Node3D.new()
-	_exit_point.position = Vector3(-1.95, 0.25, 0.35)
+	_exit_point.position = Vector3(1.95, 0.25, 0.35)
 	add_child(_exit_point)
 
 	_cam_pivot = Node3D.new()
@@ -255,7 +327,7 @@ var _flip_time: float = 0.0
 
 func _safe_exit_position() -> Vector3:
 	var from: Vector3 = global_position + Vector3.UP
-	for off in [_exit_point.position, Vector3(1.95, 0.25, 0.35), Vector3(0.0, 0.25, -3.8)]:
+	for off in [_exit_point.position, Vector3(-1.95, 0.25, 0.35), Vector3(0.0, 0.25, -3.8)]:
 		var to: Vector3 = to_global(off)
 		var q := PhysicsRayQueryParameters3D.create(from, Vector3(to.x, from.y, to.z), 1)
 		if get_world_3d().direct_space_state.intersect_ray(q).is_empty():
@@ -286,10 +358,16 @@ func _physics_process(delta: float) -> void:
 	if speed_ms > 0.05:
 		_wheel_spin += (speed_ms * fwd_sign / 0.48) * delta
 	for wf in _wheel_meshes_front:
-		wf.rotation.x = _wheel_spin
+		wf.rotation.x = -_wheel_spin
 		wf.rotation.y = _current_steer
 	for wr in _wheel_meshes_rear:
-		wr.rotation.x = _wheel_spin
+		wr.rotation.x = -_wheel_spin
+
+	# камера плавно возвращается назад, когда едем и не крутим её
+	_look_idle += delta
+	if _look_idle > 2.0 and speed_ms > 3.0:
+		_cam_pivot.rotation.y = lerp_angle(_cam_pivot.rotation.y, 0.0, delta * 2.0)
+		_cam_pivot.rotation.x = lerpf(_cam_pivot.rotation.x, 0.0, delta * 2.0)
 
 	if speed_ms > 1.0:
 		apply_central_force(-linear_velocity.normalized() * (speed_ms * speed_ms * drag_coeff * mass))
@@ -346,7 +424,7 @@ func _physics_process(delta: float) -> void:
 		_body_pivot.rotation = Vector3(_smooth_pitch, 0.0, _smooth_roll)
 
 	if _steering_wheel != null:
-		_steering_wheel.rotation = _steer_wheel_rest_rot + Vector3(0.0, 0.0, -_current_steer * 7.5)
+		_steering_wheel.rotation = _steer_wheel_rest_rot + Vector3(0.0, 0.0, _current_steer * 7.5)
 
 	_update_lights()
 	_audio.update_engine(rpm, max_rpm, throttle_input)
@@ -376,15 +454,6 @@ func _get_gear_label() -> String:
 
 func toggle_driver_door(open: bool) -> void:
 	_audio.play_door(open)
-	if _anim_player != null:
-		for anim_name in _anim_player.get_animation_list():
-			var al: String = str(anim_name).to_lower()
-			if "door" in al or "object_93" in al:
-				if open:
-					_anim_player.play(anim_name)
-				else:
-					_anim_player.play_backwards(anim_name)
-				break
 	if _door_fl != null:
 		var tw := create_tween()
 		# Левая водительская дверь открывается НАРУЖУ (отрицательный угол вокруг Y)
@@ -426,7 +495,7 @@ func try_enter(driver: Node3D) -> bool:
 	return true
 
 func try_exit() -> bool:
-	if drive_state != DriveState.DRIVING or speed_kmh > max_exit_speed_kmh:
+	if drive_state != DriveState.DRIVING or _driver_node == null or speed_kmh > max_exit_speed_kmh:
 		return false
 	drive_state = DriveState.EXITING
 	current_gear = Gear.P

@@ -59,6 +59,8 @@ func _ready() -> void:
 		if vehicle != null:
 			vehicle.try_exit()
 	)
+	_make_tap_btn(root, "КАПОТ", Control.PRESET_TOP_RIGHT, Vector2(-180, 84), Vector2(132, 48), func(): vehicle.toggle_hood())
+	_make_tap_btn(root, "БАГАЖНИК", Control.PRESET_TOP_RIGHT, Vector2(-328, 84), Vector2(132, 48), func(): vehicle.toggle_trunk())
 	if vehicle != null and vehicle.has_method("toggle_siren"):
 		_make_tap_btn(root, "СИРЕНА", Control.PRESET_TOP_RIGHT, Vector2(-328, 26), Vector2(132, 48), func():
 			vehicle.call("toggle_siren")
@@ -82,6 +84,8 @@ func _input(event: InputEvent) -> void:
 					t[1].call()
 	elif event is InputEventScreenDrag:
 		_set_finger(event.index, event.position)
+		if not _fingers.has(event.index) and vehicle != null:
+			vehicle.orbit(event.relative)
 
 func _set_finger(idx: int, pos: Vector2) -> void:
 	var hit: Array = []

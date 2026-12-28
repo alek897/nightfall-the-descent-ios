@@ -221,7 +221,7 @@ func _load_raptor_model() -> void:
 func _find_wheels(n: Node, out: Array) -> void:
 	for c in n.get_children():
 		var nl: String = c.name.to_lower()
-		if c is Node3D and "wheel" in nl and not ("steering" in nl):
+		if c is Node3D and "wheel" in nl and not ("steering" in nl) and (c is MeshInstance3D or not c.find_children("*", "MeshInstance3D", true, false).is_empty()):
 			out.append(c)
 		else:
 			_find_wheels(c, out)
@@ -482,6 +482,8 @@ func _physics_process(delta: float) -> void:
 	apply_torque(global_basis.y.cross(Vector3.UP) * mass * 3.0 - fwd * angular_velocity.dot(fwd) * mass * 0.9)
 
 	_update_wheels(delta, forward_speed)
+	if _wrecked:
+		engine_force = 0.0
 
 	var active: bool = drive_state == DriveState.DRIVING
 	_audio.set_running(active)
@@ -663,6 +665,8 @@ func _deform(at: Vector3, inward: Vector3, depth: float) -> void:
 
 func apply_damage(amount: float) -> void:
 	health = maxf(0.0, health - amount)
+	if health <= 0.0 and not _wrecked:
+		_explode()
 	if health < 55.0 and _smoke == null:
 		_smoke = CPUParticles3D.new()
 		var q := QuadMesh.new()
@@ -742,7 +746,7 @@ func on_bullet(body: Node3D, at: Vector3, normal: Vector3, dir: Vector3) -> void
 		fx.impact(at, normal, dir, "dirt")
 		return
 	fx.impact(at, normal, dir, "metal", body)
-	apply_damage(1.1)
+	apply_damage(2.2)
 
 ## наезд на бойцов: машина не проходит сквозь людей
 func _run_over(speed_ms: float) -> void:
@@ -892,3 +896,52 @@ func try_exit() -> bool:
 	_show_ui(false)
 	driver_exited.emit(exited)
 	return true
+
+var _wrecked: bool = false
+
+func _explode() -> void:
+	_wrecked = true
+	var at: Vector3 = global_position + Vector3.UP
+	apply_central_impulse(Vector3.UP * mass * 5.0)
+	apply_torque_impulse(global_basis.z * mass * 1.5)
+	var burnt := StandardMaterial3D.new()
+	burnt.albedo_color = Color(0.05, 0.045, 0.04)
+	burnt.roughness = 1.0
+	for mi in find_children("*", "MeshInstance3D", true, false):
+		mi.material_override = burnt
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.5, 0.15)
+	light.light_energy = 12.0
+	light.omni_range = 16.0
+	light.position = Vector3.UP * 1.5
+	add_child(light)
+	create_tween().tween_property(light, "light_energy", 1.5, 1.2)
+	var fire := CPUParticles3D.new()
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.25
+	mesh.height = 0.5
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(1.0, 0.45, 0.05)
+	mesh.material = m
+	fire.mesh = mesh
+	fire.amount = 40
+	fire.lifetime = 0.8
+	fire.local_coords = false
+	fire.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	fire.emission_sphere_radius = 1.2
+	fire.gravity = Vector3(0, 4.0, 0)
+	var curve := Curve.new()
+	curve.add_point(Vector2(0, 1))
+	curve.add_point(Vector2(1, 0))
+	fire.scale_amount_curve = curve
+	fire.position = Vector3.UP
+	add_child(fire)
+	AudioManager.play_at("tyre_burst", at, 12.0, 0.35)
+	for n in get_tree().get_nodes_in_group("police") + get_tree().root.find_children("*", "CharacterBody3D", true, false).filter(func(x): return x is Player):
+		var d: float = (n as Node3D).global_position.distance_to(at)
+		if d < 7.0 and n.has_method("take_damage"):
+			if n is Player:
+				n.take_damage(60.0 * (1.0 - d / 7.0))
+			else:
+				n.take_damage(160.0 * (1.0 - d / 7.0), false, at, (n.global_position - at).normalized())

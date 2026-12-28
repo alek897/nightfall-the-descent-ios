@@ -89,7 +89,7 @@ func _ready() -> void:
 	_col_shape = CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.31
-	cap.height = 1.86
+	cap.height = 2.0
 	_col_shape.shape = cap
 	_col_shape.position = Vector3(0.0, 0.93, 0.0)
 	add_child(_col_shape)

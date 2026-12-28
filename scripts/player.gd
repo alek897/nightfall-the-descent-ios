@@ -42,7 +42,7 @@ enum GaitMode {
 @export var gravity: float = 18.0
 @export var max_slope_deg: float = 45.0
 @export var floor_snap_dist: float = 0.35
-@export var target_model_height: float = 1.8
+@export var target_model_height: float = 2.0
 @export var respawn_min_y: float = -2.0
 
 @export_group("Audio & Footsteps")

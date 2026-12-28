@@ -105,7 +105,7 @@ func _ready() -> void:
 	_col_shape = CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.30
-	cap.height = 1.80
+	cap.height = 2.0
 	_col_shape.shape = cap
 	_col_shape.position = Vector3(0.0, 0.90, 0.0)
 	add_child(_col_shape)
@@ -210,7 +210,7 @@ func _load_model() -> void:
 	var aabb: AABB = _compute_mesh_aabb(inst)
 	var sc: float = 1.0
 	if aabb.size.y > 0.05:
-		sc = 1.80 / aabb.size.y
+		sc = 2.0 / aabb.size.y
 	inst.scale = Vector3.ONE * sc
 	inst.position = Vector3(0.0, -aabb.position.y * sc, 0.0)
 
@@ -635,7 +635,7 @@ func _update_capsule() -> void:
 	var cap := _col_shape.shape as CapsuleShape3D
 	if cap == null:
 		return
-	var h: float = 1.8 - 0.62 * _crouch
+	var h: float = 2.0 - 0.62 * _crouch
 	if absf(cap.height - h) > 0.02:
 		cap.height = h
 		_col_shape.position.y = h * 0.5

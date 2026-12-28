@@ -14,7 +14,7 @@ const FRAMES: Dictionary = {
 	"sprint":  [0.44, 0.46, 2.55, 54.0, -7.0],
 	"melee":   [0.39, 0.45, 2.15, 47.0, -9.0],
 }
-const HEAD_STAND: float = 1.66
+const HEAD_STAND: float = 1.84
 const DEPTH_PRESETS: Array = [0.85, 1.0, 1.2]
 
 @export_group("Rotation & Limits")

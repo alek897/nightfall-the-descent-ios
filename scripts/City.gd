@@ -103,29 +103,6 @@ func _spawn_player_raptor() -> void:
 	raptor.rotation_degrees = Vector3(0.0, 90.0, 0.0)
 	add_child(raptor)
 
-	var ctrl := RaptorController.new()
-	ctrl.name = "RaptorController"
-	ctrl.vehicle = raptor
-	raptor.add_child(ctrl)
-
-	var ui := RaptorTouchUI.new()
-	ui.name = "RaptorTouchUI"
-	ui.controller = ctrl
-	ui.vehicle = raptor
-	ui.visible = false
-	raptor.add_child(ui)
-
-	raptor.driver_entered.connect(func(_d):
-		ui.visible = true
-		if touch_controls != null:
-			touch_controls.visible = false
-	)
-	raptor.driver_exited.connect(func(_d):
-		ui.visible = false
-		if touch_controls != null:
-			touch_controls.visible = true
-	)
-
 func _setup_omon_ai_manager() -> void:
 	_omon_squad_manager = OMONSquadManager.new()
 	_omon_squad_manager.name = "OMONSquadManager"
@@ -175,7 +152,7 @@ func _dispatch_omon_squad() -> void:
 	add_child(omon_car)
 
 	var squad: Array[Node3D] = []
-	for i in 5:
+	for i in 4:
 		var trooper: Node3D = omon_script.new() as Node3D
 		trooper.position = spawn_pos
 		add_child(trooper)
@@ -246,7 +223,7 @@ func _check_police_reinforcements() -> void:
 	for c in all_cops:
 		if c == null or not (c is Node3D):
 			continue
-		if c.get("state") != null and int(c.get("state")) == 4:
+		if c.get("hp") != null and float(c.get("hp")) <= 0.0:
 			dead_cops.append(c as Node3D)
 		else:
 			alive_cops += 1

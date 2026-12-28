@@ -4,9 +4,10 @@ extends CharacterBody3D
 const MODEL_PATH: String = "res://assets/models/omon.glb"
 const AK74_MODEL_PATH: String = "res://assets/models/ak74.glb"
 const CombatVFX = preload("res://scripts/CombatVFX.gd")
+const CopSpacing = preload("res://scripts/combat/CopSpacing.gd")
 const CopBody = preload("res://scripts/combat/CopBody.gd")
 
-enum State { IN_VEHICLE, EXIT_VEHICLE, TACTICAL_ADVANCE, COMBAT_HOLD, HIT_STUN, DEFEATED }
+enum State { IN_VEHICLE, EXIT_VEHICLE, TACTICAL_ADVANCE, COMBAT_HOLD, HIT_STUN, DEFEATED, DOOR_COVER }
 
 @export var max_hp: float = 135.0
 @export var walk_speed: float = 2.05
@@ -50,6 +51,12 @@ var _state_timer: float = 0.0
 var _is_crouched: bool = false
 var _hit_count: int = 0
 var _burst_left: int = 0
+var disarmed: bool = false
+var cover_car: Node3D = null
+var _cover_time: float = 0.0
+var _cover_low: bool = false
+var _exit_step: int = 0
+var _shout_cd: float = 2.0
 var _death_variant: int = 0
 
 # Бой: падение тела, реакция на пули и удары
@@ -75,7 +82,7 @@ func _ready() -> void:
 	add_to_group("police")
 	add_to_group("omon")
 	collision_layer = 4
-	collision_mask = 1 | 2
+	collision_mask = 1 | 2 | 4
 	hp = max_hp
 	_death_variant = randi() % 2
 
@@ -146,11 +153,12 @@ func deploy_from_vehicle(exit_start: Vector3, exit_out: Vector3, assigned_tactic
 	tactical_pos = assigned_tactical
 	visible = true
 	state = State.EXIT_VEHICLE
-	_state_timer = 0.85
+	_state_timer = 2.2
+	_exit_step = 0
 	_weapon_visible = true
 	is_aggro = true
 	collision_layer = 4
-	collision_mask = 1 | 2
+	collision_mask = 1  # пока выходит из кабины, борт машины не мешает
 	var out_dir: Vector3 = exit_out - exit_start
 	out_dir.y = 0.0
 	if out_dir.length_squared() > 0.01:
@@ -254,6 +262,14 @@ func melee_hit(dmg: float, heavy: bool, dir: Vector3, at: Vector3) -> void:
 	if not heavy and state != State.HIT_STUN and randf() < 0.22:
 		dmg *= 0.35
 		AudioManager.play_at("impact_wood", at, -4.0, 0.7)
+	if not disarmed and _weapon_visible and randf() < (0.6 if heavy else 0.25):
+		disarmed = true
+		_weapon_visible = false
+		_burst_left = 0
+		if _ak74_pivot != null:
+			_ak74_pivot.visible = false
+		AudioManager.play_at("weapon_knock", at, 4.0)
+		preload("res://scripts/Pickup.gd").drop(get_parent(), "ak74", global_position + Vector3.UP * 1.25, dir * 2.2 + Vector3.UP * 1.8)
 	hp = maxf(0.0, hp - dmg)
 	_flinch = 1.25
 	_flinch_dir = dir
@@ -425,7 +441,7 @@ func _update_weapon_ik() -> void:
 		CopBody.twist_bone(_skel, _head_idx, axis, _flinch * 0.3)
 	if _ak74_pivot == null:
 		return
-	_ak74_pivot.visible = visible and _weapon_visible and state != State.DEFEATED and state != State.IN_VEHICLE
+	_ak74_pivot.visible = visible and _weapon_visible and not disarmed and state != State.DEFEATED and state != State.IN_VEHICLE
 	if not _ak74_pivot.visible:
 		return
 	var fwd: Vector3 = _model_pivot.global_basis.z.normalized()
@@ -536,23 +552,37 @@ func _physics_process(delta: float) -> void:
 		_apply_gravity_and_move(delta)
 		return
 	elif state == State.HIT_STUN:
-		state = State.COMBAT_HOLD
+		collision_mask = 1 | 2 | 4
+		var back_to_cover: bool = cover_car != null and is_instance_valid(cover_car) and global_position.distance_to(tactical_pos) < 0.6
+		state = State.DOOR_COVER if back_to_cover else State.COMBAT_HOLD
+		_cover_low = false
 
 	if state == State.EXIT_VEHICLE:
+		# из сиденья на подножку, затем за открытую дверь
 		_state_timer -= delta
-		var to_ex: Vector3 = _exit_target - global_position
+		var goal: Vector3 = _exit_target if _exit_step == 0 else tactical_pos
+		var to_ex: Vector3 = goal - global_position
 		to_ex.y = 0.0
-		if to_ex.length() > 0.2:
-			var ed: Vector3 = to_ex.normalized()
-			velocity.x = ed.x * 2.2
-			velocity.z = ed.z * 2.2
-			_face_direction(ed, delta)
+		if to_ex.length() > 0.1:
+			global_position += to_ex.normalized() * minf(2.6 * delta, to_ex.length())
+			_face_direction(to_ex.normalized(), delta)
+			_play_anim("crouch_fwd", 0.15, 1.3)
+		elif _exit_step == 0:
+			_exit_step = 1
 		else:
-			velocity.x = 0.0
-			velocity.z = 0.0
-		_apply_gravity_and_move(delta)
+			_state_timer = 0.0
 		if _state_timer <= 0.0:
-			state = State.TACTICAL_ADVANCE
+			collision_mask = 1 | 2 | 4
+			velocity = Vector3.ZERO
+			state = State.DOOR_COVER
+			_cover_time = 0.0
+			_cover_low = true
+			_play_anim("crouch_enter", 0.15, 1.3, true)
+			AudioManager.play_at("cop_shout", head_point(), 3.0)
+		return
+
+	if state == State.DOOR_COVER:
+		_update_door_cover(delta)
 		return
 
 	if not is_aggro or target_player == null or target_player.is_dead:
@@ -578,6 +608,15 @@ func _physics_process(delta: float) -> void:
 			_attack_timer = 1.65
 			AudioManager.play_at("whoosh", global_position + Vector3.UP, -4.0)
 			_melee_t = 0.36
+		_apply_gravity_and_move(delta)
+		return
+
+	if disarmed:  # без автомата идёт в рукопашную
+		var rush: Vector3 = _steer(p_dir)
+		velocity.x = rush.x * sprint_speed
+		velocity.z = rush.z * sprint_speed
+		_face_direction(rush, delta)
+		_play_anim("sprint", 0.16, 1.0)
 		_apply_gravity_and_move(delta)
 		return
 
@@ -619,6 +658,49 @@ func _physics_process(delta: float) -> void:
 			_attack_timer = 0.24 if _burst_left > 0 else (shoot_cooldown + randf_range(0.25, 0.75))
 
 	_apply_gravity_and_move(delta)
+
+## огонь из-за двери: присел — поднялся — очередь — присел
+func _update_door_cover(delta: float) -> void:
+	_cover_time += delta
+	var leave: bool = target_player == null or cover_car == null or not is_instance_valid(cover_car)
+	if not leave:
+		var to_p: Vector3 = target_player.global_position - global_position
+		to_p.y = 0.0
+		var front: float = cover_car.global_basis.z.dot(to_p.normalized())
+		leave = cover_car.drive_state != 0 or to_p.length() < 5.0 or to_p.length() > 34.0 or front < -0.15 or _cover_time > 22.0
+		if not leave:
+			_face_direction(to_p.normalized(), delta)
+	if leave:
+		state = State.COMBAT_HOLD
+		_is_crouched = false
+		tactical_pos = global_position
+		cover_car = null
+		_play_anim("pistol_idle", 0.2, 1.0, true)
+		return
+	velocity.x = 0.0
+	velocity.z = 0.0
+	_apply_gravity_and_move(delta)
+	if not is_aggro or target_player.is_dead:
+		return
+	var los: bool = _has_los()
+	if _attack_timer <= 0.0 and los:
+		if _cover_low:
+			_cover_low = false
+			_play_anim("pistol_idle", 0.18, 1.0, true)
+			_attack_timer = 0.3
+			return
+		if _burst_left <= 0:
+			_burst_left = randi_range(2, 4)
+		_fire_ak74()
+		_burst_left -= 1
+		_attack_timer = 0.16 if _burst_left > 0 else randf_range(1.0, 2.0)
+	elif not _cover_low and _burst_left <= 0 and _attack_timer < 0.8:
+		_cover_low = true
+		_play_anim("crouch_enter", 0.18, 1.4, true)
+	_shout_cd -= delta
+	if _shout_cd <= 0.0:
+		_shout_cd = randf_range(5.0, 10.0)
+		AudioManager.play_at("cop_shout", head_point(), 2.0, 0.92)
 
 func _has_los() -> bool:
 	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 1.45, target_player.global_position + Vector3.UP * 1.2, 1)
@@ -663,14 +745,12 @@ func _fire_ak74() -> void:
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
 	var hit_end: Vector3 = aim_target
 	if space != null:
-		var q := PhysicsRayQueryParameters3D.create(muzzle_pos, aim_target + (aim_target - muzzle_pos).normalized() * 3.5, 1 | 2 | (4 if target_player.vehicle != null else 0))
-		q.exclude = [get_rid()]
-		var res: Dictionary = space.intersect_ray(q)
+		var res: Dictionary = CombatVFX.resolve_ray(space, muzzle_pos, aim_target + (aim_target - muzzle_pos).normalized() * 3.5, 1 | 2 | (4 if target_player.vehicle != null else 0), [get_rid()], cover_car)
 		if not res.is_empty():
 			hit_end = res["position"]
 			var col: Object = res["collider"]
 			var n: Vector3 = res["normal"]
-			if col == target_player.vehicle and col != null:
+			if target_player.vehicle != null and col.has_meta("car") and col.get_meta("car") == target_player.vehicle:
 				target_player.take_damage(1.5)  # кузов гасит большую часть урона
 				CombatVFX.bullet_impact(vfx_root, res, hit_end - muzzle_pos)
 			elif col == target_player:
@@ -695,7 +775,10 @@ func _apply_gravity_and_move(delta: float) -> void:
 		velocity.y -= gravity * delta
 	elif velocity.y < 0.0:
 		velocity.y = -0.1
+	var apart: Vector3 = CopSpacing.push(self)
+	velocity += apart
 	move_and_slide()
+	velocity -= apart
 
 func _play_anim(key: String, blend: float = 0.16, speed: float = 1.0, force: bool = false) -> void:
 	if _anim_player == null:

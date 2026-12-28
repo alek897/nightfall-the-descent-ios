@@ -4,6 +4,7 @@ extends CharacterBody3D
 const MODEL_PATH: String = "res://assets/models/police_officer.glb"
 const AK74_MODEL_PATH: String = "res://assets/models/makarov_pm.glb"
 const CombatVFX = preload("res://scripts/CombatVFX.gd")
+const CopSpacing = preload("res://scripts/combat/CopSpacing.gd")
 const CopBody = preload("res://scripts/combat/CopBody.gd")
 
 # удары копа: [анимация, с какой секунды, скорость] — попадание через 0.38 с
@@ -97,7 +98,7 @@ var _head_idx: int = -1
 func _ready() -> void:
 	add_to_group("police")
 	collision_layer = 4
-	collision_mask = 1 | 2
+	collision_mask = 1 | 2 | 4
 	hp = max_hp
 
 	# Коллайдер-капсула полицейского
@@ -347,6 +348,7 @@ func melee_hit(dmg: float, heavy: bool, dir: Vector3, at: Vector3) -> void:
 	trigger_aggro(2)
 	if _weapon_visible and not disarmed and randf() < (0.85 if heavy else 0.6):
 		disarmed = true
+		AudioManager.play_at("weapon_knock", head_point() + Vector3.DOWN * 0.4, 4.0)
 		_weapon_visible = false
 		_burst_left = 0
 		if _ak74_pivot != null:
@@ -871,13 +873,11 @@ func _fire_ak74() -> void:
 	var shot_dir: Vector3 = (aim_target - muzzle_pos).normalized()
 	var hit_end: Vector3 = muzzle_pos + shot_dir * 35.0
 	var col: Object = null
-	var q := PhysicsRayQueryParameters3D.create(muzzle_pos, aim_target + shot_dir * 3.5, 1 | 2 | (4 if target_player.vehicle != null else 0))
-	q.exclude = [get_rid()]
-	var res: Dictionary = space.intersect_ray(q)
+	var res: Dictionary = CombatVFX.resolve_ray(get_world_3d().direct_space_state, muzzle_pos, aim_target + shot_dir * 3.5, 1 | 2 | (4 if target_player.vehicle != null else 0), [get_rid()])
 	if not res.is_empty():
 		hit_end = res["position"]
 		col = res["collider"]
-		if target_player.vehicle != null and col == target_player.vehicle:
+		if target_player.vehicle != null and col.has_meta("car") and col.get_meta("car") == target_player.vehicle:
 			target_player.take_damage(1.5)  # кузов гасит большую часть урона
 			CombatVFX.bullet_impact(vfx_root, res, shot_dir)
 		elif col == target_player:
@@ -908,7 +908,10 @@ func _apply_gravity_and_move(delta: float) -> void:
 		velocity.y -= gravity * delta
 	elif velocity.y < 0.0:
 		velocity.y = -0.1
+	var apart: Vector3 = CopSpacing.push(self)
+	velocity += apart
 	move_and_slide()
+	velocity -= apart
 
 func _play_anim(key: String, blend: float = 0.16, speed: float = 1.0, force: bool = false) -> void:
 	if _anim_player == null:

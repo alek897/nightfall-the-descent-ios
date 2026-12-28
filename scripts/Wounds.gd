@@ -98,6 +98,7 @@ func add_wound(at: Vector3, dir: Vector3) -> void:
 	var att := BoneAttachment3D.new()
 	att.bone_name = skel.get_bone_name(bone)
 	skel.add_child(att)
+	att.bone_idx = bone
 	var sf := skel.global_transform
 	var pos: Vector3 = sf * (hit["pos"] as Vector3)
 	var nrm: Vector3 = (sf.basis * (hit["normal"] as Vector3)).normalized()
@@ -106,7 +107,8 @@ func add_wound(at: Vector3, dir: Vector3) -> void:
 	var basis := Basis(nrm.cross(-down).normalized(), -down, nrm)
 	var root := Node3D.new()
 	att.add_child(root)
-	root.global_transform = Transform3D(basis, pos + nrm * 0.008)
+	var bone_world: Transform3D = sf * skel.get_bone_global_pose(bone)
+	root.transform = bone_world.affine_inverse() * Transform3D(basis, pos + nrm * 0.008)
 	_quad(root, _hole, Vector2(0.065, 0.065), Vector3.ZERO)
 	var streak := _quad(root, _streak, Vector2(0.04, 0.22), Vector3(0, -0.11, -0.002))
 	var drip_from := Node3D.new()

@@ -1106,9 +1106,7 @@ func fire_weapon() -> bool:
 		var ray_dir: Vector3 = cam.project_ray_normal(center)
 		# начинаем луч на уровне персонажа, чтобы не цеплять то, что позади него
 		ray_origin += ray_dir * maxf(0.0, (global_position + Vector3.UP * 1.4 - ray_origin).dot(ray_dir))
-		var query := PhysicsRayQueryParameters3D.create(ray_origin, ray_origin + ray_dir * 60.0, 1 | 4)
-		query.exclude = [get_rid()]
-		var res: Dictionary = space.intersect_ray(query)
+		var res: Dictionary = CombatVFX.resolve_ray(space, ray_origin, ray_origin + ray_dir * 60.0, 1 | 4, [get_rid()])
 		shot_dir = ray_dir
 		if not res.is_empty():
 			hit_end = res["position"]

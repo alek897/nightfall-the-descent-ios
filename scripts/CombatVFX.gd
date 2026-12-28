@@ -24,6 +24,24 @@ static func surface_of(collider: Object, at: Vector3) -> String:
 		return "glass" if (collider as Node3D).to_local(at).y > 1.6 else "metal"
 	return "concrete"
 
+## луч пули: коробки кузова пропускаются, попадание считается по точной геометрии машины
+static func resolve_ray(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3, mask: int, exclude: Array, own_car: Node = null) -> Dictionary:
+	var q := PhysicsRayQueryParameters3D.create(from, to, mask | 32)
+	var skip: Array[RID] = []
+	for r in exclude:
+		skip.append(r)
+	for i in 10:
+		q.exclude = skip
+		var res: Dictionary = space.intersect_ray(q)
+		if res.is_empty():
+			return res
+		var col: Object = res["collider"]
+		if col is VehicleBody3D or (own_car != null and col.has_meta("car") and col.get_meta("car") == own_car):
+			skip.append(res["rid"])
+			continue
+		return res
+	return {}
+
 static func spawn_tracer(root: Node, start_pos: Vector3, end_pos: Vector3) -> void:
 	var h = host(root)
 	if h != null:
@@ -37,6 +55,11 @@ static func bullet_impact(root: Node, res: Dictionary, dir: Vector3) -> void:
 	var col: Object = res["collider"]
 	var at: Vector3 = res["position"]
 	var n: Vector3 = res["normal"]
+	if col != null and col.has_meta("car"):
+		var car = col.get_meta("car")
+		if is_instance_valid(car):
+			car.on_bullet(col, at, n, dir.normalized())
+		return
 	var surf: String = surface_of(col, at)
 	h.impact(at, n, dir.normalized(), surf)
 	if surf == "glass" and col != null and col.has_meta("pane_box"):

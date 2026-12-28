@@ -1,8 +1,8 @@
 extends Node
 ## Бейсболка: крепится к кости Head, сбивается ударом / пулей / смертью и падает по физике.
 const ITEMS := {
-	"cap": ["res://assets/models/baseball_cap.glb", Transform3D(Basis(Vector3(-0.00043738, 0.00000000, -0.00040093), Vector3(-0.00029555, 0.00040093, 0.00032242), Vector3(0.00034985, 0.00056480, -0.00038165)), Vector3(-0.018831, 0.054129, 0.025149))],
-	"glasses": ["res://assets/models/glasses.glb", Transform3D(Basis(Vector3(-0.00026715,0.0,-0.00024489),Vector3(-0.00018052,0.00024489,0.00019693),Vector3(0.00016548,0.00026715,-0.00018052)),Vector3(0.01302827,0.07747113,-0.01421263))],
+	"cap": ["res://assets/models/baseball_cap.glb", Transform3D(Basis(Vector3(-0.00044613, 0.0, -0.00040895), Vector3(-0.00031589, 0.00036538, 0.00034461), Vector3(0.00032202, 0.00060972, -0.00035129)), Vector3(-0.023528, 0.055168, 0.030308))],
+	"glasses": ["res://assets/models/glasses.glb", Transform3D(Basis(Vector3(-0.00026047, 0.0, -0.00023877), Vector3(-0.00019555, 0.00021816, 0.00021333), Vector3(0.00014742, 0.00028939, -0.00016081)), Vector3(0.011253, 0.078091, -0.012205))],
 }
 var item := "cap"
 # посадка в локальных координатах кости Head (подогнана по вершинам головы player.glb)
@@ -95,6 +95,11 @@ func knock_off(impulse: Vector3) -> void:
 	body.angular_velocity = Vector3(randf_range(-6, 6), randf_range(-4, 4), randf_range(-6, 6))
 	_holder.visible = false
 	_dropped = body
+	var sound: String = item + "_off"
+	AudioManager.play_at(sound, xf.origin, 3.0)
+	get_tree().create_timer(0.65).timeout.connect(func():
+		if is_instance_valid(body):
+			AudioManager.play_at(item + "_land", body.global_position, -3.0))
 	_age = 0.0
 
 # живой игрок может подобрать кепку, просто подойдя к ней

@@ -1,9 +1,5 @@
 extends Node3D
 
-const CUSTOM_CITY_MODEL_PATH: String = "res://assets/models/city.glb"
-const MILITARY_BASE_MODEL_PATH: String = "res://assets/models/military_base.glb"
-const MILITARY_BASE_POS: Vector3 = Vector3(53.06, 0.18, 56.15) # центр базы на (48.0, 0.0, 54.0)
-const BASE_ROAD_X: float = 48.0
 const CITY_SCALE: float = 0.01
 const CITY_OFFSET: Vector3 = Vector3(143.0, 0.0, 71.5)
 
@@ -23,36 +19,35 @@ var _evasion_check_cd: float = 0.0
 
 # Дальние точки спавна подкреплений вдоль открытого бульвара (чтобы копы не появлялись перед глазами)
 var _city_spawn_points: Array[Vector3] = [
-	Vector3(-88.0, 0.05, 2.0),
-	Vector3(-76.0, 0.05, 14.0),
-	Vector3(-62.0, 0.05, 19.0),
-	Vector3(62.0, 0.05, 19.0),
-	Vector3(76.0, 0.05, 14.0),
-	Vector3(88.0, 0.05, 2.0),
-	Vector3(-48.0, 0.05, 22.0),
-	Vector3(48.0, 0.05, 22.0),
+	Vector3(-60, 0.05, 60), Vector3(48, 0.05, 61), Vector3(-60, 0.05, -82), Vector3(20, 0.05, -82),
+	Vector3(-58, 0.05, 136), Vector3(40, 0.05, 137), Vector3(-10, 0.05, 1), Vector3(30, 0.05, -105),
 ]
+var _world: Node3D
 
 var _sun: DirectionalLight3D
 
 func _ready() -> void:
 	_build_gta6_environment()
 	_build_gta6_lighting()
-	var world: Node3D = preload("res://scripts/TokyoWorld.gd").new()
+	var world: Node3D = preload("res://scripts/KvartalWorld.gd").new()
 	world.player = player
 	add_child(world)
 	world.build()
+	_world = world
+	set_meta("kvartal", true)
 	# ждём, пока физика увидит новые коллизии
 	player.set_physics_process(false)
 	await get_tree().physics_frame
 	await get_tree().physics_frame
-	var spawn: Vector3 = world.ground(3.0, 3.0)
+	var spawn: Vector3 = world.ground(-22.0, 60.0)
 	player.spawn_position = spawn
 	player.global_position = spawn
 	touch_controls.setup(player, player.camera_rig)
 	_setup_omon_ai_manager()
 	_spawn_player_raptor()
 	_spawn_initial_police()
+	for k in 3: # патрульные Dodge на дорогах
+		_road_car(false, null, k * world.data.loop.size() / 3 + 4)
 	_add_heli(_open_pad(world), false)
 	var cycle: Node3D = preload("res://scripts/WorldCycle.gd").new()
 	cycle.sun = _sun
@@ -91,15 +86,18 @@ func _process(delta: float) -> void:
 		_omon_dispatched = false
 		_cleanup_omon()
 
-	if player.wanted_stars == 0:
-		_patrol_sent = false
-	elif player.wanted_stars >= 2 and player.wanted_stars < 5 and not _patrol_sent:
-		_patrol_sent = true
-		_dispatch_patrol()
-
+	_response_cd -= delta
+	if player.wanted_stars >= 2 and _response_cd <= 0.0:
+		_response_cd = 16.0
+		_respond()
 	if player.wanted_stars >= 5 and not _omon_dispatched:
 		_omon_dispatched = true
 		_dispatch_omon_squad()
+	elif player.wanted_stars >= 5 and not get_tree().get_nodes_in_group("omon").any(func(u): return float(u.get("hp")) > 0.0):
+		_omon_wait += delta
+		if _omon_wait > 20.0: # отряд уничтожен — высылаем новый
+			_omon_wait = 0.0
+			_omon_dispatched = false
 
 	if player.wanted_stars >= 1:
 		_evasion_check_cd -= delta
@@ -136,7 +134,7 @@ func _spawn_player_raptor() -> void:
 		return
 	var raptor := RaptorVehicle.new()
 	raptor.name = "FordRaptor"
-	raptor.position = Vector3(8.5, 0.6, 2.5)
+	raptor.position = Vector3(-30.0, 0.6, 60.0)
 	raptor.rotation_degrees = Vector3(0.0, 90.0, 0.0)
 	add_child(raptor)
 
@@ -145,11 +143,9 @@ func _setup_omon_ai_manager() -> void:
 	_omon_squad_manager.name = "OMONSquadManager"
 	add_child(_omon_squad_manager)
 	var covers: Array[Vector3] = []
-	for x in [-60.0, -36.0, -18.0, 0.0, 18.0, 36.0, 56.0, 74.0]:
-		covers.append(Vector3(x, 0.05, -2.5))
-		covers.append(Vector3(x, 0.05, 13.8))
-	covers.append(Vector3(44.0, 0.05, 28.0))
-	covers.append(Vector3(52.0, 0.05, 34.0))
+	for x in [-50.0, -35.0, -20.0, -5.0, 10.0, 25.0, 40.0]:
+		covers.append(Vector3(x, 0.05, 58.0))
+		covers.append(Vector3(x, 0.05, -83.0))
 	_omon_squad_manager.register_cover_points(covers)
 	_omon_squad_manager.radio_event.connect(func(_sender: String, phrase: String):
 		if touch_controls != null and touch_controls.has_method("_show_toast"):
@@ -169,42 +165,63 @@ func _cleanup_omon() -> void:
 	for n in get_tree().get_nodes_in_group("omon"):
 		n.queue_free()
 	for n in get_children():
-		if n is OMONRaptorVehicle and player.vehicle != n and not n.has_meta("keep"):
+		if n is OMONRaptorVehicle and not n is DodgeVehicle and player.vehicle != n and not n.has_meta("keep"):
 			n.queue_free()
 
-var _patrol_sent: bool = false
-var _patrol_car: DodgeVehicle = null
+var _response_cd := 0.0
+var _omon_wait := 0.0
 
-func _dispatch_patrol() -> void:
-	if is_instance_valid(_patrol_car) and player.vehicle != _patrol_car:
-		for u in _patrol_car.get_meta("crew"):
-			if is_instance_valid(u):
-				u.queue_free()
-		_patrol_car.queue_free()
-	var spawn_pos := Vector3(-1.0, 0.8, 55.0)
-	for road in [Vector3(-55.0, 0.8, -4.0), Vector3(55.0, 0.8, -4.0), Vector3(-1.0, 0.8, -55.0)]:
-		if absf(road.distance_to(player.global_position) - 50.0) < absf(spawn_pos.distance_to(player.global_position) - 50.0):
-			spawn_pos = road
-	var to_player: Vector3 = player.global_position - spawn_pos
-	var car := DodgeVehicle.new()
-	car.position = spawn_pos
-	car.rotation.y = atan2(to_player.x, to_player.z)
+func _road_car(omon: bool, target: Node3D, k: int) -> Node:
+	var car: OMONRaptorVehicle = OMONRaptorVehicle.new() if omon else DodgeVehicle.new()
+	var d := preload("res://scripts/police/RoadDriver.gd").new()
+	d.vehicle = car
+	d.target = target
+	d.loop = _world.data.loop
+	d.jumps = _world.data.jumps.map(func(v): return int(v))
 	car.set_meta("keep", true)
+	car.set_meta("police_car", true)
 	add_child(car)
-	_patrol_car = car
-	var crew: Array[Node3D] = []
-	for i in randi_range(1, 2):
-		var cop: Node3D = _spawn_cop(spawn_pos, [])
-		cop.call("set_in_vehicle")
-		crew.append(cop)
-	car.set_meta("crew", crew)
-	var ai := OMONRaptorAI.new()
-	ai.vehicle = car
-	ai.target = player
-	ai.squad_units = crew
-	car.add_child(ai)
-	car.start_pursuit(player)
-	preload("res://scripts/police/CopSeat.gd").fill(car, crew)
+	d.place(k)
+	if not omon:
+		var crew: Array[Node3D] = []
+		for n in 2:
+			var cop: Node3D = _spawn_cop(car.position, [])
+			cop.call("set_in_vehicle")
+			crew.append(cop)
+		car.set_meta("crew", crew)
+		d.crew = crew
+		car.add_child(d)
+		car.start_pursuit(target if target != null else player)
+		car.set_siren(target != null)
+		preload("res://scripts/police/CopSeat.gd").fill(car, crew)
+	return d
+
+# точка выезда: за 80 м по полосе до ближайшего к игроку участка дороги
+func _start_index() -> int:
+	var loop: Array = _world.data.loop
+	var best := 0
+	for k in loop.size():
+		var a := Vector2(loop[k][0], loop[k][1])
+		var p := Vector2(player.global_position.x, player.global_position.z)
+		if a.distance_to(p) < Vector2(loop[best][0], loop[best][1]).distance_to(p):
+			best = k
+	return posmod(best - 14, loop.size())
+
+func _respond() -> void:
+	var cars: Array = get_children().filter(func(n): return n.has_meta("police_car") and player.vehicle != n)
+	# брошенные машины остаются; убираем только самые дальние, чтобы iPhone не тормозил
+	while cars.size() > 6:
+		cars.sort_custom(func(a, b): return a.global_position.distance_to(player.global_position) > b.global_position.distance_to(player.global_position))
+		cars.pop_front().queue_free()
+	# свободные патрули едут на вызов
+	for car in cars:
+		for d in car.get_children():
+			if d.get_script() == preload("res://scripts/police/RoadDriver.gd") and d.target == null:
+				d.target = player
+				car.set_siren(true)
+	var alive := get_tree().get_nodes_in_group("police").filter(func(c): return float(c.get("hp")) > 0.0).size()
+	if alive < 4 + player.wanted_stars * 2:
+		_road_car(false, player, _start_index())
 
 func _dispatch_omon_squad() -> void:
 	_cleanup_omon()
@@ -212,20 +229,9 @@ func _dispatch_omon_squad() -> void:
 	var omon_script := load("res://scripts/omon_officer.gd") as GDScript
 	if omon_script == null:
 		return
-	# Спавним новый полицейский Ford F-150 Raptor ОМОН далеко по бульвару
-	# точки на дорогах Токио: берём ту, что примерно в 55 м от игрока
-	var spawn_pos := Vector3(-1.0, 0.8, 55.0)
-	for road in [Vector3(-55.0, 0.8, -4.0), Vector3(55.0, 0.8, -4.0), Vector3(-1.0, 0.8, -55.0), Vector3(-90.0, 0.8, -4.0), Vector3(115.0, 0.8, -4.0)]:
-		if absf(road.distance_to(player.global_position) - 55.0) < absf(spawn_pos.distance_to(player.global_position) - 55.0):
-			spawn_pos = road
-	var to_player: Vector3 = player.global_position - spawn_pos
-
-	var omon_car := OMONRaptorVehicle.new()
-	omon_car.name = "OmonRaptorTruck"
-	omon_car.position = spawn_pos
-	omon_car.rotation.y = atan2(to_player.x, to_player.z)
-	add_child(omon_car)
-
+	var driver := _road_car(true, player, _start_index() - 6)
+	var omon_car: OMONRaptorVehicle = driver.vehicle
+	var spawn_pos: Vector3 = omon_car.position
 	var squad: Array[Node3D] = []
 	for i in 4:
 		# по одному бойцу за кадр — без рывка при спавне отряда
@@ -245,11 +251,8 @@ func _dispatch_omon_squad() -> void:
 		_omon_squad_manager.create_squad(self, squad)
 		_omon_squad_manager.on_wanted_level_changed(player.wanted_stars)
 
-	var ai := OMONRaptorAI.new()
-	ai.vehicle = omon_car
-	ai.target = player
-	ai.squad_units = squad
-	omon_car.add_child(ai)
+	driver.crew = squad
+	omon_car.add_child(driver)
 
 	omon_car.start_pursuit(player)
 	preload("res://scripts/police/CopSeat.gd").fill(omon_car, squad)
@@ -386,9 +389,9 @@ func _pick_realistic_spawn_point(existing_cops: Array) -> Vector3:
 func _spawn_initial_police() -> void:
 	# Спокойный патруль из 3 копов на безопасном расстоянии друг от друга
 	var routes: Array = [
-		[Vector3(-1.0, 0.1, 30.0), Vector3(-1.0, 0.1, 55.0)],
-		[Vector3(-60.0, 0.1, -4.0), Vector3(-25.0, 0.1, -4.0)],
-		[Vector3(-86.0, 0.2, -4.0), Vector3(-72.0, 0.2, -4.0)],
+		[Vector3(-45, 0.1, 61), Vector3(-60, 0.1, 61)],
+		[Vector3(20, 0.1, -83), Vector3(-30, 0.1, -83)],
+		[Vector3(10, 0.1, 137), Vector3(40, 0.1, 137)],
 	]
 	for r in routes:
 		_spawn_cop(r[0], r)
@@ -415,8 +418,8 @@ func _build_moscow_city_backdrop() -> void:
 	if tex == null:
 		return
 	var cyl := CylinderMesh.new()
-	cyl.top_radius = 190.0
-	cyl.bottom_radius = 190.0
+	cyl.top_radius = 330.0
+	cyl.bottom_radius = 330.0
 	cyl.height = 108.0
 	cyl.radial_segments = 48
 	cyl.rings = 1
@@ -544,127 +547,6 @@ func _build_ground_and_road() -> void:
 	sidewalk.material_override = sw_mat
 	sidewalk.position = Vector3(0.0, 0.02, -5.2)
 	add_child(sidewalk)
-
-func _build_city_geometry() -> void:
-	if ResourceLoader.exists(CUSTOM_CITY_MODEL_PATH):
-		var packed: PackedScene = load(CUSTOM_CITY_MODEL_PATH) as PackedScene
-		if packed != null:
-			var city_node: Node3D = packed.instantiate() as Node3D
-			city_node.name = "CustomCity"
-			city_node.scale = Vector3(CITY_SCALE, CITY_SCALE, CITY_SCALE)
-			city_node.position = CITY_OFFSET
-			add_child(city_node)
-			_add_building_colliders(city_node)
-			return
-
-func _build_military_base_and_road() -> void:
-	# Подъездная двухполосная дорога от главного бульвара (Z=14) прямо к КПП военной базы (Z=38)
-	var road_mat := StandardMaterial3D.new()
-	road_mat.albedo_color = Color(0.12, 0.12, 0.15, 1.0)
-	road_mat.roughness = 0.48
-	road_mat.metallic = 0.08
-
-	var access_road := MeshInstance3D.new()
-	var arm := BoxMesh.new()
-	arm.size = Vector3(12.0, 0.03, 25.5)
-	access_road.mesh = arm
-	access_road.material_override = road_mat
-	access_road.position = Vector3(BASE_ROAD_X, 0.002, 26.2)
-	add_child(access_road)
-
-	# Бетонная площадка-плац под самой военной базой (чтобы забор и вышки стояли на ровном бетоне)
-	var pad := MeshInstance3D.new()
-	var pm := BoxMesh.new()
-	pm.size = Vector3(56.0, 0.04, 40.0)
-	pad.mesh = pm
-	var pad_mat := StandardMaterial3D.new()
-	pad_mat.albedo_color = Color(0.24, 0.24, 0.22, 1.0)
-	pad_mat.roughness = 0.88
-	pad.material_override = pad_mat
-	pad.position = Vector3(BASE_ROAD_X, 0.001, 54.0)
-	add_child(pad)
-
-	# Жёлтая осевая и белые боковые линии подъезда
-	var y_mat := StandardMaterial3D.new()
-	y_mat.albedo_color = Color(0.98, 0.78, 0.24, 1.0)
-	var w_mat := StandardMaterial3D.new()
-	w_mat.albedo_color = Color(0.92, 0.92, 0.96, 0.90)
-
-	for i in range(4):
-		var dash := MeshInstance3D.new()
-		var dm := BoxMesh.new()
-		dm.size = Vector3(0.20, 0.02, 3.6)
-		dash.mesh = dm
-		dash.material_override = y_mat
-		dash.position = Vector3(BASE_ROAD_X, 0.012, 19.0 + float(i) * 5.2)
-		add_child(dash)
-
-	for sx in [-5.4, 5.4]:
-		var edge := MeshInstance3D.new()
-		var em := BoxMesh.new()
-		em.size = Vector3(0.18, 0.02, 23.5)
-		edge.mesh = em
-		edge.material_override = w_mat
-		edge.position = Vector3(BASE_ROAD_X + sx, 0.012, 26.2)
-		add_child(edge)
-
-	# Пешеходный переход (зебра) на съезде с главного бульвара
-	for s in range(-4, 5):
-		var stripe := MeshInstance3D.new()
-		var sm := BoxMesh.new()
-		sm.size = Vector3(0.55, 0.02, 2.2)
-		stripe.mesh = sm
-		stripe.material_override = w_mat
-		stripe.position = Vector3(BASE_ROAD_X + float(s) * 1.15, 0.014, 15.2)
-		add_child(stripe)
-
-	# Фонари-прожекторы вдоль подъезда и у ворот базы
-	var pole_mat := StandardMaterial3D.new()
-	pole_mat.albedo_color = Color(0.20, 0.22, 0.20, 1.0)
-	var amber_col := Color(1.0, 0.72, 0.30, 1.0)
-	for lp in [
-		Vector3(BASE_ROAD_X - 7.0, 0.0, 20.0),
-		Vector3(BASE_ROAD_X + 7.0, 0.0, 20.0),
-		Vector3(BASE_ROAD_X - 7.5, 0.0, 34.5),
-		Vector3(BASE_ROAD_X + 7.5, 0.0, 34.5),
-	]:
-		var pole := MeshInstance3D.new()
-		var bp := BoxMesh.new()
-		bp.size = Vector3(0.20, 6.2, 0.20)
-		pole.mesh = bp
-		pole.material_override = pole_mat
-		pole.position = lp + Vector3(0.0, 3.1, 0.0)
-		add_child(pole)
-
-		var lamp := OmniLight3D.new()
-		lamp.position = lp + Vector3(0.0, 6.2, 0.0)
-		lamp.light_color = amber_col
-		lamp.light_energy = 3.2
-		lamp.omni_range = 20.0
-		add_child(lamp)
-
-	# Сама модель военной базы с коллизиями стен, заборов и вышек
-	if ResourceLoader.exists(MILITARY_BASE_MODEL_PATH):
-		var packed: PackedScene = load(MILITARY_BASE_MODEL_PATH) as PackedScene
-		if packed != null:
-			var base_node: Node3D = packed.instantiate() as Node3D
-			base_node.name = "MilitaryBase"
-			base_node.position = MILITARY_BASE_POS
-			add_child(base_node)
-			_add_military_colliders(base_node)
-
-func _add_military_colliders(node: Node) -> void:
-	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
-		var mi := node as MeshInstance3D
-		var aabb: AABB = mi.mesh.get_aabb()
-		if aabb.size.length() >= 0.9:
-			mi.create_trimesh_collision()
-			for ch in mi.get_children():
-				if ch is StaticBody3D:
-					(ch as StaticBody3D).collision_layer = 1
-					(ch as StaticBody3D).collision_mask = 0
-	for ch in node.get_children():
-		_add_military_colliders(ch)
 
 func _build_gta6_lighting() -> void:
 	var sun := DirectionalLight3D.new()
@@ -822,10 +704,10 @@ func _open_pad(world: Node3D) -> Vector3:
 	for r in range(9, 90, 4):
 		for i in 16:
 			var a := TAU * i / 16.0
-			var g: Vector3 = world.ground(3.0 + cos(a) * r, 3.0 + sin(a) * r)
+			var g: Vector3 = world.ground(-22.0 + cos(a) * r, 60.0 + sin(a) * r)
 			if absf(g.y - player.spawn_position.y) > 1.0:
 				continue
 			q.transform = Transform3D(Basis(), g + Vector3.UP * 15.6)
 			if get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty():
 				return g + Vector3.UP * 0.2
-	return world.ground(-9.0, 9.0)
+	return world.ground(-40.0, 60.0)

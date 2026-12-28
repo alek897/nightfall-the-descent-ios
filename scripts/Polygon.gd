@@ -123,6 +123,11 @@ func _slab(at: Vector3, size: Vector3, color: Color) -> void:
 	body.add_child(cs)
 	add_child(body)
 
+func _physics_process(_d: float) -> void:
+	if player.global_position.y < -3.0:
+		player.global_position = player.spawn_position
+		player.velocity = Vector3.ZERO
+
 func _exit_tree() -> void:
 	Engine.time_scale = 1.0
 	SettingsManager.player_money = _saved[0]

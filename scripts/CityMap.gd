@@ -3,8 +3,8 @@ extends CanvasLayer
 var player: Node3D
 var car: Node3D
 var touch: CanvasLayer
-const AREA := Rect2(-160, -115, 385, 230) # x, z в метрах
-const POINTS := [["ДОМОЙ", Vector2(6, 3), Color(0.3, 1, 0.45)], ["ВОЕННАЯ БАЗА", Vector2(-115, -4), Color(1, 0.3, 0.3)], ["ЦЕНТР ГОРОДА", Vector2(-1, -5), Color(0.4, 0.8, 1)]]
+const AREA := Rect2(-110, -192, 220, 380) # x, z в метрах
+const POINTS := [["ДОМОЙ", Vector2(-17, 60), Color(0.3, 1, 0.45)]]
 var _vp: SubViewport
 var _ui: Control
 var _open := false
@@ -12,7 +12,7 @@ var _open := false
 func _ready() -> void:
 	layer = maxi(touch.layer, 1) + 1
 	_vp = SubViewport.new()
-	_vp.size = Vector2i(1440, 920)
+	_vp.size = Vector2i(660, 1140)
 	_vp.world_3d = get_viewport().find_world_3d()
 	_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(_vp)

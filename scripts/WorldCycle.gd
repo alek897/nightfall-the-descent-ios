@@ -57,11 +57,12 @@ func _process(delta: float) -> void:
 	var col := Color(1.0, 0.95, 0.88).lerp(Color(1.0, 0.55, 0.36), dusk)
 	if sun != null:
 		sun.light_color = Color(0.45, 0.55, 0.9).lerp(col, day)
-		sun.light_energy = lerpf(0.25, 1.6, day) * (1.0 - 0.6 * _wet) + _flash * 2.0
+		sun.light_energy = lerpf(0.55, 1.6, day) * (1.0 - 0.6 * _wet) + _flash * 2.0
 		sun.rotation_degrees = Vector3(-maxf(12.0, absf(elev) * 65.0), -58.0 + (hour - 12.0) * 6.0, 0.0)
+	get_tree().call_group("night_windows", "set_visible", day < 0.45)
 	if env != null:
-		env.background_energy_multiplier = lerpf(0.12, 1.0, day) * (1.0 - 0.45 * _wet) + _flash
-		env.ambient_light_energy = lerpf(0.35, 0.9, day) * (1.0 - 0.25 * _wet)
+		env.background_energy_multiplier = lerpf(0.35, 1.0, day) * (1.0 - 0.45 * _wet) + _flash
+		env.ambient_light_energy = lerpf(0.85, 0.9, day) * (1.0 - 0.25 * _wet)
 		env.fog_enabled = _wet > 0.05
 		env.fog_density = 0.022 * _wet
 		env.fog_light_color = Color(0.08, 0.1, 0.18).lerp(Color(0.55, 0.58, 0.66), day)

@@ -743,6 +743,8 @@ func _has_los() -> bool:
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 func _steer(dir: Vector3) -> Vector3:
+	if is_instance_valid(target_player):
+		dir = CityNav.guide(self, target_player.global_position, dir)
 	var from: Vector3 = global_position + Vector3.UP * 0.7
 	for ang in [0.0, 0.8, -0.8, 1.6, -1.6]:
 		var d: Vector3 = dir.rotated(Vector3.UP, ang)

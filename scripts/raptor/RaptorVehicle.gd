@@ -17,10 +17,10 @@ signal speed_changed(speed_kmh: float, rpm: float, gear_label: String)
 
 @export_group("Модель")
 @export var model_path: String = "res://assets/models/ford_f150_raptor.glb"
-@export var target_length_m: float = 5.6
+@export var target_length_m: float = 6.1
 
 @export_group("Двигатель и КПП (6-ступ. автомат)")
-@export var max_engine_force: float = 2900.0  # на каждое из 4 колёс (полный привод)
+@export var max_engine_force: float = 3500.0  # на каждое из 4 колёс (полный привод)
 @export var max_brake_force: float = 70.0
 @export var max_handbrake_force: float = 90.0
 @export var final_drive_ratio: float = 4.10
@@ -38,14 +38,14 @@ signal speed_changed(speed_kmh: float, rpm: float, gear_label: String)
 @export_group("Аэродинамика и инерция кузова")
 @export var drag_coeff: float = 0.0020
 @export var downforce_coeff: float = 0.0022
-@export var body_roll_deg: float = 3.6
-@export var body_pitch_deg: float = 2.6
+@export var body_roll_deg: float = 5.0
+@export var body_pitch_deg: float = 3.8
 
 @export_group("Посадка / высадка")
 @export var interact_distance: float = 3.5
 
 const WHEEL_REST := 0.2
-const SUSP_STIFF := 45.0
+const SUSP_STIFF := 32.0
 const CombatVFX = preload("res://scripts/CombatVFX.gd")
 @export var max_exit_speed_kmh: float = 4.0
 
@@ -81,6 +81,7 @@ var _reverse_lights: Array[MeshInstance3D] = []
 var _door_fl_rest_rot: Vector3 = Vector3.ZERO
 var _steer_wheel_rest_rot: Vector3 = Vector3.ZERO
 var _current_steer: float = 0.0
+var _drift: float = 0.0
 var _smooth_roll: float = 0.0
 var _smooth_pitch: float = 0.0
 var _prev_speed_ms: float = 0.0
@@ -111,7 +112,7 @@ var _look_yaw: float = 0.0
 var _look_pitch: float = 0.0
 var _look_idle: float = 10.0
 var cam_preset: int = 1
-const CAM_PRESETS: Array = [[5.8, 1.3], [7.6, 1.7], [10.8, 2.9]]  # дистанция, высота
+const CAM_PRESETS: Array = [[6.4, 1.7], [8.4, 2.3], [10.8, 2.9]]  # дистанция, высота
 
 func _ready() -> void:
 	mass = 2500.0
@@ -151,11 +152,11 @@ func _make_wheel(pos: Vector3, is_steer: bool) -> VehicleWheel3D:
 	w.wheel_radius = _ref_r
 	w.wheel_rest_length = WHEEL_REST
 	w.wheel_friction_slip = 3.0
-	w.suspension_travel = 0.22
+	w.suspension_travel = 0.3
 	w.suspension_stiffness = SUSP_STIFF
 	w.suspension_max_force = 40000.0
-	w.damping_compression = 4.2
-	w.damping_relaxation = 6.0
+	w.damping_compression = 3.4
+	w.damping_relaxation = 4.6
 	w.wheel_roll_influence = 0.12
 	add_child(w)
 	return w
@@ -501,7 +502,7 @@ func _physics_process(delta: float) -> void:
 		return
 
 	# педали нажимаются не мгновенно — машина разгоняется и тормозит плавно
-	_thr = move_toward(_thr, throttle_input, delta * (2.2 if throttle_input > _thr else 5.0))
+	_thr = move_toward(_thr, throttle_input, delta * (2.8 if throttle_input > _thr else 5.0))
 	_brk = move_toward(_brk, brake_input, delta * (3.0 if brake_input > _brk else 8.0))
 
 	var speed_t: float = clampf(speed_kmh / 110.0, 0.0, 1.0)
@@ -515,7 +516,7 @@ func _physics_process(delta: float) -> void:
 	if not handbrake_input and speed_ms > 3.0:
 		var want_yaw: float = forward_speed * tan(_current_steer) / 3.4
 		want_yaw = clampf(want_yaw, -1.3, 1.3)
-		apply_torque(global_basis.y * (want_yaw - angular_velocity.dot(global_basis.y)) * mass * 1.6)
+		apply_torque(global_basis.y * (want_yaw - angular_velocity.dot(global_basis.y)) * mass * (0.6 if _drift > 0.3 else 1.6))
 
 	if current_gear == Gear.D and brake_input > 0.5 and throttle_input < 0.1 and forward_speed < 0.8:
 		current_gear = Gear.R
@@ -575,6 +576,9 @@ func _physics_process(delta: float) -> void:
 
 func _update_wheels(delta: float, forward_speed: float) -> void:
 	_wheel_spin += forward_speed / _ref_r * delta
+	# занос: газ в повороте на скорости срывает задние колёса
+	var want_drift: float = clampf((absf(steer_input) - 0.5) * 2.0, 0.0, 1.0) * clampf(throttle_input, 0.0, 1.0) * clampf((speed_kmh - 35.0) / 40.0, 0.0, 1.0)
+	_drift = move_toward(_drift, want_drift, delta * (1.6 if want_drift > _drift else 2.5))
 	for w in _wheels:
 		var phys: VehicleWheel3D = w["phys"]
 		var pivot: Node3D = w["pivot"]
@@ -583,9 +587,9 @@ func _update_wheels(delta: float, forward_speed: float) -> void:
 			y -= 0.07
 		pivot.position.y = lerpf(pivot.position.y, y, 1.0 - exp(-25.0 * delta))
 		pivot.rotation = Vector3(_wheel_spin, _current_steer if w["front"] else 0.0, 0.0)
-		var grip: float = 3.0
+		var grip: float = 3.2
 		if not w["front"]:
-			grip = 1.25 if handbrake_input else 2.9
+			grip = 1.0 if handbrake_input else lerpf(3.0, 1.9, _drift)
 		if w["flat"]:
 			grip *= 0.45
 		phys.wheel_friction_slip = lerpf(phys.wheel_friction_slip, grip, 1.0 - exp(-6.0 * delta))
@@ -790,7 +794,7 @@ func _process(delta: float) -> void:
 		_cam.current = true
 	var fwd: Vector3 = global_basis.z
 	if Vector2(fwd.x, fwd.z).length() > 0.25:
-		_cam_yaw = lerp_angle(_cam_yaw, atan2(fwd.x, fwd.z), 1.0 - exp(-4.5 * delta))
+		_cam_yaw = lerp_angle(_cam_yaw, atan2(fwd.x, fwd.z), 1.0 - exp(-3.2 * delta))
 	_look_idle += delta
 	if _look_idle > 2.0 and speed_kmh > 6.0:
 		_look_yaw = lerp_angle(_look_yaw, 0.0, 1.0 - exp(-3.0 * delta))
@@ -810,7 +814,7 @@ func _process(delta: float) -> void:
 	_shake = maxf(0.0, _shake - delta * 2.5)
 	_cam.global_position = want + Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * _shake * 0.18
 	_cam.look_at(focus - back * 2.5 - Vector3.UP * 0.3, Vector3.UP)
-	_cam.fov = lerpf(_cam.fov, 62.0 + clampf(speed_kmh / 165.0, 0.0, 1.0) * 14.0, 1.0 - exp(-3.0 * delta))
+	_cam.fov = lerpf(_cam.fov, 56.0 + clampf(speed_kmh / 165.0, 0.0, 1.0) * 16.0, 1.0 - exp(-3.0 * delta))
 
 func _update_lights() -> void:
 	var braking: bool = (brake_input > 0.08 and current_gear != Gear.R) or handbrake_input

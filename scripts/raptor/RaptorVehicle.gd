@@ -249,12 +249,17 @@ func _pivot_at(n: Node3D, at: Vector3) -> Node3D:
 	n.reparent(pivot, true)
 	return pivot
 
-# лёгкая копия геометрии кузова для точных попаданий: металл, стёкла, шины
-func _build_hit_geometry() -> void:
-	var f := FileAccess.open(model_path.get_basename() + "_hit.bin", FileAccess.READ)
+# геометрия попаданий читается с диска один раз и общая для всех машин этой модели
+static var _hit_cache: Dictionary = {}
+
+static func hit_data(path: String) -> Array:
+	if _hit_cache.has(path):
+		return _hit_cache[path]
+	var out: Array = []
+	var f := FileAccess.open(path.get_basename() + "_hit.bin", FileAccess.READ)
 	if f == null:
 		push_warning("RaptorVehicle: нет файла геометрии попаданий")
-		return
+		return out
 	for i in f.get_32():
 		var node_name: String = f.get_buffer(f.get_32()).get_string_from_utf8()
 		var kind: int = f.get_32()
@@ -264,6 +269,19 @@ func _build_hit_geometry() -> void:
 		faces.resize(count)
 		for k in count:
 			faces[k] = Vector3(raw[k * 3], raw[k * 3 + 1], raw[k * 3 + 2])
+		var shape := ConcavePolygonShape3D.new()
+		shape.backface_collision = true
+		shape.set_faces(faces)
+		out.append([node_name, kind, faces, shape])
+	_hit_cache[path] = out
+	return out
+
+# лёгкая копия геометрии кузова для точных попаданий: металл, стёкла, шины
+func _build_hit_geometry() -> void:
+	for entry in hit_data(model_path):
+		var node_name: String = entry[0]
+		var kind: int = entry[1]
+		var faces: PackedVector3Array = entry[2]
 		var part: Node3D = _find_node(self, node_name)
 		if part == null:
 			continue
@@ -274,10 +292,7 @@ func _build_hit_geometry() -> void:
 		body.set_meta("kind", kind)
 		body.set_meta("pane", node_name)
 		var cs := CollisionShape3D.new()
-		var sh := ConcavePolygonShape3D.new()
-		sh.backface_collision = true
-		sh.set_faces(faces)
-		cs.shape = sh
+		cs.shape = entry[3]
 		body.add_child(cs)
 		_model_root.add_child(body)
 		body.reparent(part, true)
@@ -352,6 +367,8 @@ func _collect_lights(n: Node, lamp: bool) -> void:
 			if mat is StandardMaterial3D:
 				var dup: StandardMaterial3D = mat.duplicate()
 				dup.emission = Color(1.0, 0.05, 0.03)
+				dup.emission_enabled = true
+				dup.emission_energy_multiplier = 0.0
 				n.set_surface_override_material(s, dup)
 				_brake_mats.append(dup)
 	for c in n.get_children():
@@ -631,11 +648,14 @@ func _check_crash(delta: float) -> void:
 
 ## вмятина: сдвигаем вершины кузова вокруг точки удара
 func _deform(at: Vector3, inward: Vector3, depth: float) -> void:
-	if _deforms >= 8 or _model_root == null:
+	if _deforms >= 4 or _model_root == null:
 		return
 	_deforms += 1
 	inward.y = 0.0
 	inward = inward.normalized()
+	# точка удара в координатах машины: она едет, пока вмятина считается по кадрам
+	var local_at: Vector3 = to_local(at)
+	var local_in: Vector3 = global_basis.inverse() * inward
 	for key in ["bodyshell", "bonnet", "boot", "bumper_f", "door_dside_f", "door_pside_f", "door_dside_r", "door_pside_r"]:
 		var part: Node3D = _find_node(self, key)
 		if part == null:
@@ -648,12 +668,16 @@ func _deform(at: Vector3, inward: Vector3, depth: float) -> void:
 			if mesh == null:
 				continue
 			var inv: Transform3D = mi.global_transform.affine_inverse()
-			var p: Vector3 = inv * at
+			var p: Vector3 = inv * to_global(local_at)
 			var unit: float = mi.global_basis.get_scale().x
 			var r: float = 0.8 / unit
 			if not mesh.get_aabb().grow(r).has_point(p):
 				continue
-			var push: Vector3 = inv.basis * (inward * depth)
+			# по одной детали за кадр, чтобы авария не подвешивала игру
+			await get_tree().process_frame
+			if not is_instance_valid(mi) or _wrecked:
+				return
+			var push: Vector3 = inv.basis * (global_basis * local_in * depth)
 			var out := ArrayMesh.new()
 			for s in mesh.get_surface_count():
 				var arr: Array = mesh.surface_get_arrays(s)
@@ -677,17 +701,9 @@ func apply_damage(amount: float) -> void:
 		_smoke = CPUParticles3D.new()
 		var q := QuadMesh.new()
 		q.size = Vector2(0.55, 0.55)
-		var m := StandardMaterial3D.new()
-		m.albedo_texture = load("res://assets/textures/fx/smoke_1.png")
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-		m.particles_anim_h_frames = 1
-		m.particles_anim_v_frames = 1
-		m.vertex_color_use_as_albedo = true
-		q.material = m
+		q.material = Prewarm.smoke_mat
 		_smoke.mesh = q
-		_smoke.amount = 26
+		_smoke.amount = 14
 		_smoke.lifetime = 2.0
 		_smoke.local_coords = false
 		_smoke.direction = Vector3.UP
@@ -711,14 +727,11 @@ func break_pane(key: String) -> void:
 	var box := _pane_box(key)
 	panes[key]["broken"] = true
 	panes[key]["body"].collision_layer = 0
-	var clear := StandardMaterial3D.new()
-	clear.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	clear.albedo_color = Color(1, 1, 1, 0)
 	for mi in panes[key]["meshes"]:
 		for s in mi.mesh.get_surface_count():
 			var mat = mi.mesh.surface_get_material(s)
 			if mat != null and mat.resource_name.begins_with("glass"):
-				mi.set_surface_override_material(s, clear)
+				mi.set_surface_override_material(s, Prewarm.clear_mat)
 	for c in panes[key]["body"].get_children():
 		if c is MeshInstance3D:
 			c.visible = false
@@ -819,8 +832,7 @@ func _process(delta: float) -> void:
 func _update_lights() -> void:
 	var braking: bool = (brake_input > 0.08 and current_gear != Gear.R) or handbrake_input
 	for m in _brake_mats:
-		m.emission_enabled = braking
-		m.emission_energy_multiplier = 3.0
+		m.emission_energy_multiplier = 3.0 if braking else 0.0
 
 func _get_gear_label() -> String:
 	match current_gear:
@@ -993,11 +1005,8 @@ func _explode() -> void:
 	var at: Vector3 = global_position + Vector3.UP
 	apply_central_impulse(Vector3.UP * mass * 5.0)
 	apply_torque_impulse(global_basis.z * mass * 1.5)
-	var burnt := StandardMaterial3D.new()
-	burnt.albedo_color = Color(0.05, 0.045, 0.04)
-	burnt.roughness = 1.0
 	for mi in find_children("*", "MeshInstance3D", true, false):
-		mi.material_override = burnt
+		mi.material_override = Prewarm.burnt_mat
 	_break_apart()
 	var light := OmniLight3D.new()
 	light.light_color = Color(1.0, 0.5, 0.15)
@@ -1010,12 +1019,11 @@ func _explode() -> void:
 	var mesh := SphereMesh.new()
 	mesh.radius = 0.25
 	mesh.height = 0.5
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.albedo_color = Color(1.0, 0.45, 0.05)
-	mesh.material = m
+	mesh.radial_segments = 6
+	mesh.rings = 3
+	mesh.material = Prewarm.fire_mat
 	fire.mesh = mesh
-	fire.amount = 40
+	fire.amount = 24
 	fire.lifetime = 0.8
 	fire.local_coords = false
 	fire.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE

@@ -49,6 +49,7 @@ func _ready() -> void:
 
 	_bind_builtin_lightbar()
 	_setup_siren_lights_and_audio()
+	_apply_lightbar_state(0.0, 0.0, 0.0)
 
 	driver_entered.connect(func(d):
 		ai_state = AIState.PLAYER_DRIVEN
@@ -79,16 +80,19 @@ func _scan_lightbar_materials(node: Node) -> void:
 					var dup := mat.duplicate() as StandardMaterial3D
 					if dup != null:
 						mi.set_surface_override_material(s, dup)
+						dup.emission_enabled = true
 						_red_mats.append(dup)
 				elif "led__roof_blue" in mn or "roof_blue" in mn:
 					var dup := mat.duplicate() as StandardMaterial3D
 					if dup != null:
 						mi.set_surface_override_material(s, dup)
+						dup.emission_enabled = true
 						_blue_mats.append(dup)
 				elif "spotlight_emis" in mn or "cencom_emissive" in mn:
 					var dup := mat.duplicate() as StandardMaterial3D
 					if dup != null:
 						mi.set_surface_override_material(s, dup)
+						dup.emission_enabled = true
 						_strobe_mats.append(dup)
 	for c in node.get_children():
 		_scan_lightbar_materials(c)
@@ -151,15 +155,12 @@ func _physics_process(delta: float) -> void:
 
 func _apply_lightbar_state(red_e: float, blue_e: float, strobe_e: float) -> void:
 	for m in _red_mats:
-		m.emission_enabled = red_e > 0.01
 		m.emission = Color(1.0, 0.08, 0.12, 1.0)
 		m.emission_energy_multiplier = red_e
 	for m in _blue_mats:
-		m.emission_enabled = blue_e > 0.01
 		m.emission = Color(0.10, 0.38, 1.0, 1.0)
 		m.emission_energy_multiplier = blue_e
 	for m in _strobe_mats:
-		m.emission_enabled = strobe_e > 0.01
 		m.emission = Color(1.0, 0.96, 0.90, 1.0)
 		m.emission_energy_multiplier = strobe_e
 	if _red_light != null:

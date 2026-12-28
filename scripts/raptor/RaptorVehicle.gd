@@ -32,8 +32,8 @@ signal speed_changed(speed_kmh: float, rpm: float, gear_label: String)
 
 @export_group("Рулевое управление")
 @export var max_steer_low_speed_deg: float = 34.0
-@export var max_steer_high_speed_deg: float = 9.0
-@export var steer_response: float = 1.9
+@export var max_steer_high_speed_deg: float = 7.5
+@export var steer_response: float = 1.6
 
 @export_group("Аэродинамика и инерция кузова")
 @export var drag_coeff: float = 0.0020

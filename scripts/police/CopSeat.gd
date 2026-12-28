@@ -1,7 +1,7 @@
 extends RefCounted
 const Pose = preload("res://scripts/police/Pose.gd")
 # x: влево+, y: высота таза, z: вперёд+ (подстройте под кузов)
-const SEATS := [Vector3(0.45, 1.05, 0.25), Vector3(-0.45, 1.05, 0.25), Vector3(0.45, 1.05, -0.65), Vector3(-0.45, 1.05, -0.65)]
+const SEATS := [Vector3(0.45, 0.90, 0.25), Vector3(-0.45, 0.90, 0.25), Vector3(0.45, 0.90, -0.65), Vector3(-0.45, 0.90, -0.65)]
 
 static func fill(car: Node3D, crew: Array) -> void:
 	for i in mini(crew.size(), SEATS.size()):
@@ -18,6 +18,7 @@ static func _sit(cop: Node3D, car: Node3D, i: int) -> void:
 	cop.set_meta("seat_xf", pivot.transform)
 	pivot.reparent(car, false)
 	pivot.transform = Transform3D.IDENTITY
+	pivot.scale = Vector3.ONE * 0.83  # голова не пробивает крышу
 	sk.reset_bone_poses()
 	var driver := i == 0
 	Pose.limbs(sk, pivot, Vector3(0, -0.15, 1), Vector3(0, -1, 0.3), Vector3(0, -0.8, 0.45), Vector3(0, 0.1 if driver else -0.45, 1), 0.12)
@@ -38,4 +39,4 @@ static func leave(cop: Node3D) -> void:
 	# плавный выход с сиденья на асфальт
 	var target := pivot.position
 	pivot.global_position = from
-	cop.create_tween().tween_property(pivot, "position", target, 0.55).set_trans(Tween.TRANS_SINE)
+	cop.create_tween().tween_property(pivot, "position", target, 0.8).set_trans(Tween.TRANS_SINE)

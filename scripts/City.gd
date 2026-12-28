@@ -75,6 +75,12 @@ func _process(delta: float) -> void:
 		_omon_dispatched = false
 		_cleanup_omon()
 
+	if player.wanted_stars == 0:
+		_patrol_sent = false
+	elif player.wanted_stars >= 2 and player.wanted_stars < 5 and not _patrol_sent:
+		_patrol_sent = true
+		_dispatch_patrol()
+
 	if player.wanted_stars >= 5 and not _omon_dispatched:
 		_omon_dispatched = true
 		_dispatch_omon_squad()
@@ -131,6 +137,39 @@ func _cleanup_omon() -> void:
 	for n in get_children():
 		if n is OMONRaptorVehicle and player.vehicle != n and not n.has_meta("keep"):
 			n.queue_free()
+
+var _patrol_sent: bool = false
+var _patrol_car: DodgeVehicle = null
+
+func _dispatch_patrol() -> void:
+	if is_instance_valid(_patrol_car) and player.vehicle != _patrol_car:
+		for u in _patrol_car.get_meta("crew"):
+			if is_instance_valid(u):
+				u.queue_free()
+		_patrol_car.queue_free()
+	var spawn_pos := Vector3(-1.0, 0.8, 55.0)
+	for road in [Vector3(-55.0, 0.8, -4.0), Vector3(55.0, 0.8, -4.0), Vector3(-1.0, 0.8, -55.0)]:
+		if absf(road.distance_to(player.global_position) - 50.0) < absf(spawn_pos.distance_to(player.global_position) - 50.0):
+			spawn_pos = road
+	var to_player: Vector3 = player.global_position - spawn_pos
+	var car := DodgeVehicle.new()
+	car.position = spawn_pos
+	car.rotation.y = atan2(to_player.x, to_player.z)
+	car.set_meta("keep", true)
+	add_child(car)
+	_patrol_car = car
+	var crew: Array[Node3D] = []
+	for i in randi_range(1, 2):
+		var cop: Node3D = _spawn_cop(spawn_pos, [])
+		cop.call("set_in_vehicle")
+		crew.append(cop)
+	car.set_meta("crew", crew)
+	var ai := OMONRaptorAI.new()
+	ai.vehicle = car
+	ai.target = player
+	ai.squad_units = crew
+	car.add_child(ai)
+	car.start_pursuit(player)
 
 func _dispatch_omon_squad() -> void:
 	_cleanup_omon()

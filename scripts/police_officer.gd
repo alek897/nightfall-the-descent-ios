@@ -122,6 +122,54 @@ func _ready() -> void:
 		_spine_idx = _skel.find_bone("Spine01")
 		_head_idx = _skel.find_bone("Head")
 
+var cover_car = null
+
+func set_in_vehicle() -> void:
+	visible = false
+	process_mode = Node.PROCESS_MODE_DISABLED
+
+func deploy_from_vehicle(_start: Vector3, out: Vector3, door: Vector3) -> void:
+	global_position = out
+	visible = true
+	process_mode = Node.PROCESS_MODE_INHERIT
+	set_meta("door", door)
+	trigger_aggro(2)
+
+# рядом — стрельба из-за двери, далеко — бегом к игроку
+func _car_tactics(dist: float, dir: Vector3, delta: float) -> bool:
+	if not is_instance_valid(cover_car) or cover_car.drive_state != 0:
+		return false
+	if dist > 24.0:
+		var go: Vector3 = _steer(dir)
+		velocity.x = go.x * 5.0
+		velocity.z = go.z * 5.0
+		_crouch_target = 0.0
+		_face_direction(go, delta)
+		_play_anim("run", 0.16, 1.1)
+		return true
+	var to_door: Vector3 = get_meta("door") - global_position
+	to_door.y = 0.0
+	if dist < 5.0 or to_door.length() > 9.0:
+		return false
+	_attack_timer -= delta
+	if to_door.length() > 0.4:
+		var d: Vector3 = _steer(to_door.normalized())
+		velocity.x = d.x * 3.0
+		velocity.z = d.z * 3.0
+		_crouch_target = 0.0
+		_face_direction(d, delta)
+		_play_anim("walk", 0.16, 1.4)
+		return true
+	velocity.x = 0.0
+	velocity.z = 0.0
+	_face_direction(dir, delta)
+	_crouch_target = 1.0 if _attack_timer > 0.45 else 0.0
+	_play_anim("idle", 0.2, 1.0)
+	if _attack_timer <= 0.0 and _has_los():
+		_fire_ak74()
+		_attack_timer = shoot_cooldown + randf_range(0.2, 0.7)
+	return true
+
 func setup(p: Player) -> void:
 	target_player = p
 
@@ -709,6 +757,8 @@ func _update_combat(delta: float) -> void:
 	to_p.y = 0.0
 	var dist: float = to_p.length()
 	var dir: Vector3 = (to_p / dist) if dist > 0.01 else Vector3.FORWARD
+	if _car_tactics(dist, dir, delta):
+		return
 
 	_shout_cd -= delta
 	if _shout_cd <= 0.0:

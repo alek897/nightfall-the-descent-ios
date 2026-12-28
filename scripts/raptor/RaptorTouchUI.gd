@@ -2,8 +2,8 @@ class_name RaptorTouchUI
 extends CanvasLayer
 ## HUD водителя по макету 1451x671: всё рисуется кодом и масштабируется по высоте.
 
-var vehicle: RaptorVehicle
-var controller: RaptorController
+var vehicle
+var controller
 
 var _root: Control
 var _fingers: Dictionary = {}   # палец -> id кнопки

@@ -54,6 +54,7 @@ func _ready() -> void:
 	_setup_omon_ai_manager()
 	_spawn_player_raptor()
 	_spawn_initial_police()
+	_add_heli(_open_pad(world), false)
 	var cycle: Node3D = preload("res://scripts/WorldCycle.gd").new()
 	cycle.sun = _sun
 	cycle.player = player
@@ -73,6 +74,7 @@ func _process(delta: float) -> void:
 		ar.name = "Arrest"
 		ar.player = player
 		add_child(ar)
+	_update_heli(delta)
 	if player == null or player.is_dead:
 		return
 
@@ -747,3 +749,47 @@ func _add_building_colliders(node: Node) -> void:
 					(ch as StaticBody3D).collision_mask = 0
 	for ch in node.get_children():
 		_add_building_colliders(ch)
+
+var _air: PoliceHeli = null
+var _air_cd: float = 0.0
+
+func _add_heli(at: Vector3, hunting: bool) -> PoliceHeli:
+	var h := PoliceHeli.new()
+	h.ai = hunting
+	h.target = player
+	h.position = at
+	add_child(h)
+	return h
+
+func _update_heli(delta: float) -> void:
+	if player == null:
+		return
+	_air_cd -= delta
+	var alive := is_instance_valid(_air) and not _air.is_wrecked()
+	if player.wanted_stars >= 5 and not player.is_dead:
+		if (not alive or _air.leaving) and _air_cd <= 0.0:
+			_air = _add_heli(player.global_position + Vector3(90, 45, 60), true)
+			_air_cd = 45.0
+			if touch_controls != null:
+				touch_controls.call("_show_toast", "5★ ПОДНЯТ ПОЛИЦЕЙСКИЙ ВЕРТОЛЁТ")
+	elif alive and (player.wanted_stars == 0 or player.is_dead):
+		_air.leaving = true
+		_air_cd = 0.0
+
+# ближайшая к старту открытая площадка: ничего нет над землёй в объёме вертолёта
+func _open_pad(world: Node3D) -> Vector3:
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(11.0, 30.0, 11.0)
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = shape
+	q.collision_mask = 1
+	for r in range(9, 90, 4):
+		for i in 16:
+			var a := TAU * i / 16.0
+			var g: Vector3 = world.ground(3.0 + cos(a) * r, 3.0 + sin(a) * r)
+			if absf(g.y - player.spawn_position.y) > 1.0:
+				continue
+			q.transform = Transform3D(Basis(), g + Vector3.UP * 15.6)
+			if get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty():
+				return g + Vector3.UP * 0.2
+	return world.ground(-9.0, 9.0)

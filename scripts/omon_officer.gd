@@ -148,6 +148,7 @@ func _enter_vehicle_hidden() -> void:
 	_play_anim("driving", 0.0, 1.0)
 
 func deploy_from_vehicle(exit_start: Vector3, exit_out: Vector3, assigned_tactical: Vector3) -> void:
+	preload("res://scripts/police/CopSeat.gd").leave(self)
 	global_position = exit_start
 	_exit_target = exit_out
 	tactical_pos = assigned_tactical

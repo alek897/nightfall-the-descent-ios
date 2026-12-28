@@ -38,6 +38,8 @@ var auto_aim: bool = DEFAULT_AUTO_AIM
 
 var player_money: int = DEFAULT_PLAYER_MONEY
 var owns_hoody: bool = DEFAULT_OWNS_HOODY
+var skin: String = ""
+var owned_skins: Array = []
 var owns_pm := false
 var pm_ammo := 0
 var owns_cap: bool = DEFAULT_OWNS_CAP
@@ -94,6 +96,8 @@ func save_settings() -> void:
 	cfg.set_value("shop", "player_money", player_money)
 	cfg.set_value("shop", "money_version", 2)
 	cfg.set_value("shop", "owns_hoody", owns_hoody)
+	cfg.set_value("shop", "skin", skin)
+	cfg.set_value("shop", "owned_skins", owned_skins)
 	cfg.set_value("shop", "owns_cap", owns_cap)
 	cfg.set_value("shop", "owns_uniform", owns_uniform)
 	cfg.set_value("shop", "owns_glasses", owns_glasses)
@@ -122,6 +126,8 @@ func load_settings() -> void:
 
 	player_money = int(cfg.get_value("shop", "player_money", DEFAULT_PLAYER_MONEY))
 	owns_hoody = bool(cfg.get_value("shop", "owns_hoody", DEFAULT_OWNS_HOODY))
+	skin = String(cfg.get_value("shop", "skin", ""))
+	owned_skins = cfg.get_value("shop", "owned_skins", [])
 	owns_pm = bool(cfg.get_value("inv", "owns_pm", false))
 	pm_ammo = int(cfg.get_value("inv", "pm_ammo", 0))
 	owns_cap = bool(cfg.get_value("shop", "owns_cap", DEFAULT_OWNS_CAP))

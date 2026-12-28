@@ -129,6 +129,7 @@ func set_in_vehicle() -> void:
 	process_mode = Node.PROCESS_MODE_DISABLED
 
 func deploy_from_vehicle(_start: Vector3, out: Vector3, door: Vector3) -> void:
+	preload("res://scripts/police/CopSeat.gd").leave(self)
 	global_position = out
 	visible = true
 	process_mode = Node.PROCESS_MODE_INHERIT

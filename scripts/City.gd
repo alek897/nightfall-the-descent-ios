@@ -68,6 +68,11 @@ func _ready() -> void:
 	add_child(map)
 
 func _process(delta: float) -> void:
+	if player != null and not has_node("Arrest"):
+		var ar := preload("res://scripts/police/PoliceArrest.gd").new()
+		ar.name = "Arrest"
+		ar.player = player
+		add_child(ar)
 	if player == null or player.is_dead:
 		return
 
@@ -170,6 +175,7 @@ func _dispatch_patrol() -> void:
 	ai.squad_units = crew
 	car.add_child(ai)
 	car.start_pursuit(player)
+	preload("res://scripts/police/CopSeat.gd").fill(car, crew)
 
 func _dispatch_omon_squad() -> void:
 	_cleanup_omon()
@@ -212,6 +218,7 @@ func _dispatch_omon_squad() -> void:
 	omon_car.add_child(ai)
 
 	omon_car.start_pursuit(player)
+	preload("res://scripts/police/CopSeat.gd").fill(omon_car, squad)
 	if touch_controls != null and touch_controls.has_method("_show_toast"):
 		touch_controls.call("_show_toast", "5★ ВЫЕХАЛ FORD RAPTOR ОМОНА")
 

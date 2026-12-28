@@ -205,6 +205,7 @@ func _load_player_model() -> void:
 	_anim_player = _find_animation_player(inst)
 	_attach_ak74_to_hand(inst)
 	_attach_hoody(inst)
+	preload("res://scripts/police/PlayerSkins.gd").apply(inst, SettingsManager.skin)
 	cap = preload("res://scripts/Cap.gd").new()
 	add_child(cap)
 	cap.setup(self, _skel)
@@ -1124,7 +1125,10 @@ func fire_weapon() -> bool:
 				if col.get("hp") <= 0.0:
 					_on_kill(col)
 			else:
-				CombatVFX.bullet_impact(vfx_root, res, ray_dir)
+				if col != null and col.has_method("on_shot"):
+					col.call("on_shot", hit_end, ray_dir)
+				else:
+					CombatVFX.bullet_impact(vfx_root, res, ray_dir)
 		else:
 			hit_end = ray_origin + ray_dir * 35.0
 

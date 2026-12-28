@@ -42,6 +42,7 @@ var _active_cat: int = 0
 var _previewing_hoody: bool = true
 
 func _ready() -> void:
+	(func(): preload("res://scripts/police/PlayerSkins.gd").shop_panel(self)).call_deferred()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_previewing_hoody = true
 	_build_background()

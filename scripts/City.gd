@@ -420,8 +420,8 @@ func _build_gta6_environment() -> void:
 		sky_mat = pm
 	else:
 		var proc := ProceduralSkyMaterial.new()
-		proc.sky_top_color = Color(0.14, 0.11, 0.34, 1.0)
-		proc.sky_horizon_color = Color(0.96, 0.42, 0.50, 1.0)
+		proc.sky_top_color = Color(0.22, 0.42, 0.72, 1.0)
+		proc.sky_horizon_color = Color(0.72, 0.80, 0.88, 1.0)
 		sky_mat = proc
 
 	var sky := Sky.new()
@@ -431,20 +431,20 @@ func _build_gta6_environment() -> void:
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_sky_contribution = 0.55
-	env.ambient_light_color = Color(0.86, 0.52, 0.72, 1.0)
+	env.ambient_light_color = Color(0.62, 0.68, 0.78, 1.0)
 	env.ambient_light_energy = 0.85
 
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.76, 0.34, 0.52, 1.0)
+	env.fog_light_color = Color(0.68, 0.74, 0.82, 1.0)
 	env.fog_light_energy = 0.65
-	env.fog_density = 0.0028
+	env.fog_density = 0.0012
 	env.fog_sky_affect = 0.32
 
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 1.02
 	env.glow_enabled = true
 	env.glow_intensity = 0.22
-	env.glow_bloom = 0.12
+	env.glow_bloom = 0.03
 	env.glow_hdr_threshold = 1.05
 
 	we.environment = env
@@ -636,19 +636,19 @@ func _add_military_colliders(node: Node) -> void:
 
 func _build_gta6_lighting() -> void:
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-16.0, -58.0, 0.0)
-	sun.light_color = Color(1.0, 0.62, 0.44, 1.0)
+	sun.rotation_degrees = Vector3(-42.0, -58.0, 0.0)
+	sun.light_color = Color(1.0, 0.95, 0.86, 1.0)
 	sun.light_energy = 1.65
 	sun.shadow_enabled = true
 	sun.shadow_bias = 0.05
-	sun.directional_shadow_max_distance = 65.0
+	sun.directional_shadow_max_distance = 90.0
 	add_child(sun)
 	_sun = sun
 
 	var rim := DirectionalLight3D.new()
 	rim.rotation_degrees = Vector3(-28.0, 128.0, 0.0)
 	rim.light_color = Color(0.32, 0.72, 1.0, 1.0)
-	rim.light_energy = 0.42
+	rim.light_energy = 0.12
 	add_child(rim)
 
 func _build_neon_boulevard_lamps() -> void:

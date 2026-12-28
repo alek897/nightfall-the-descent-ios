@@ -19,7 +19,7 @@ const DEPTH_PRESETS: Array = [0.85, 1.0, 1.2]
 
 @export_group("Rotation & Limits")
 @export var min_pitch_deg: float = -45.0
-@export var max_pitch_deg: float = 32.0
+@export var max_pitch_deg: float = 72.0
 @export var sensitivity_x: float = 1.0
 @export var sensitivity_y: float = 0.85
 @export var invert_y: bool = false

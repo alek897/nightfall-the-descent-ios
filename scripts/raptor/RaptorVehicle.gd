@@ -20,20 +20,20 @@ signal speed_changed(speed_kmh: float, rpm: float, gear_label: String)
 @export var target_length_m: float = 5.6
 
 @export_group("Двигатель и КПП (6-ступ. автомат)")
-@export var max_engine_force: float = 4600.0
-@export var max_brake_force: float = 110.0
-@export var max_handbrake_force: float = 180.0
+@export var max_engine_force: float = 2900.0  # на каждое из 4 колёс (полный привод)
+@export var max_brake_force: float = 70.0
+@export var max_handbrake_force: float = 90.0
 @export var final_drive_ratio: float = 4.10
 @export var gear_ratios: Array[float] = [4.17, 2.34, 1.52, 1.14, 0.86, 0.69]
 @export var reverse_ratio: float = 3.40
 @export var idle_rpm: float = 780.0
 @export var max_rpm: float = 5800.0
-@export var max_speed_kmh: float = 185.0
+@export var max_speed_kmh: float = 165.0
 
 @export_group("Рулевое управление")
-@export var max_steer_low_speed_deg: float = 32.0
-@export var max_steer_high_speed_deg: float = 13.0
-@export var steer_response: float = 6.5
+@export var max_steer_low_speed_deg: float = 34.0
+@export var max_steer_high_speed_deg: float = 9.0
+@export var steer_response: float = 1.9
 
 @export_group("Аэродинамика и инерция кузова")
 @export var drag_coeff: float = 0.0020
@@ -43,6 +43,10 @@ signal speed_changed(speed_kmh: float, rpm: float, gear_label: String)
 
 @export_group("Посадка / высадка")
 @export var interact_distance: float = 3.5
+
+const WHEEL_REST := 0.2
+const SUSP_STIFF := 45.0
+const CombatVFX = preload("res://scripts/CombatVFX.gd")
 @export var max_exit_speed_kmh: float = 4.0
 
 var drive_state: DriveState = DriveState.PARKED
@@ -87,52 +91,63 @@ var _cam_pivot: Node3D = null
 var _cam: Camera3D = null
 var _exit_point: Node3D = null
 
+var health: float = 100.0
+var panes: Dictionary = {}          # имя узла стекла -> {body, meshes, hits, broken}
+var ai_throttle_active: bool = false
+var _wheels: Array = []             # {phys, pivot, base_y, front, flat}
+var _doors: Dictionary = {}         # "fl"/"fr"/"rl"/"rr" -> {pivot, side}
+var _thr: float = 0.0
+var _brk: float = 0.0
+var _prev_vel: Vector3 = Vector3.ZERO
+var _crash_cd: float = 0.0
+var _deforms: int = 0
+var _smoke: CPUParticles3D = null
+var _shake: float = 0.0
+var _cam_yaw: float = 0.0
+var _ref_r: float = 0.43
+
 func _ready() -> void:
 	mass = 2500.0
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
-	center_of_mass = Vector3(0.0, 0.25, 0.0)
+	center_of_mass = Vector3(0.0, 0.5, 0.05)
+	angular_damp = 0.6
 	collision_layer = 4
 	collision_mask = 1 | 2 | 4
 	add_to_group("enterable_vehicle")
+	add_to_group("car_body")
 
 	_audio = RaptorAudio.new()
 	add_child(_audio)
 
 	_build_chassis_collider()
-	_build_wheels()
 	_load_raptor_model()
 	_build_seat_and_camera()
+	_build_controls()
 
 func _build_chassis_collider() -> void:
-	var col := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = Vector3(2.05, 1.45, 5.25)
-	col.shape = box
-	col.position = Vector3(0.0, 1.38, 0.0)
-	add_child(col)
+	# нижний корпус и кабина отдельно: по ним считаются столкновения, а пули бьют по точной геометрии
+	for d in [[Vector3(1.9, 0.62, 5.15), Vector3(0.0, 0.86, -0.05)], [Vector3(1.74, 0.72, 2.3), Vector3(0.0, 1.52, -0.05)]]:
+		var col := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = d[0]
+		col.shape = box
+		col.position = d[1]
+		add_child(col)
 
-func _build_wheels() -> void:
-	# Высоко настроенные VehicleWheel3D чтобы кузов НИКОГДА не проваливался в асфальт
-	_make_wheel("WheelFL", Vector3(-0.96, 0.62, 1.72), true, false)
-	_make_wheel("WheelFR", Vector3(0.96, 0.62, 1.72), true, false)
-	_make_wheel("WheelRL", Vector3(-0.96, 0.62, -1.72), false, true)
-	_make_wheel("WheelRR", Vector3(0.96, 0.62, -1.72), false, true)
-
-func _make_wheel(wname: String, pos: Vector3, is_steer: bool, is_drive: bool) -> VehicleWheel3D:
+func _make_wheel(pos: Vector3, is_steer: bool) -> VehicleWheel3D:
 	var w := VehicleWheel3D.new()
-	w.name = wname
 	w.position = pos
 	w.use_as_steering = is_steer
-	w.use_as_traction = is_drive
-	w.wheel_radius = 0.48
-	w.wheel_rest_length = 0.22
-	w.wheel_friction_slip = 3.4
-	w.suspension_travel = 0.26
-	w.suspension_stiffness = 78.0
-	w.suspension_max_force = 22000.0
-	w.damping_compression = 4.6
-	w.damping_relaxation = 6.2
-	w.wheel_roll_influence = 0.08
+	w.use_as_traction = true
+	w.wheel_radius = _ref_r
+	w.wheel_rest_length = WHEEL_REST
+	w.wheel_friction_slip = 3.0
+	w.suspension_travel = 0.22
+	w.suspension_stiffness = SUSP_STIFF
+	w.suspension_max_force = 40000.0
+	w.damping_compression = 4.2
+	w.damping_relaxation = 6.0
+	w.wheel_roll_influence = 0.12
 	add_child(w)
 	return w
 
@@ -142,8 +157,6 @@ func _load_raptor_model() -> void:
 	add_child(_body_pivot)
 
 	var packed: PackedScene = load(model_path) as PackedScene
-	if packed == null and ResourceLoader.exists("res://assets/models/ford_f150_raptor_police.glb"):
-		packed = load("res://assets/models/ford_f150_raptor_police.glb") as PackedScene
 	if packed == null:
 		push_warning("RaptorVehicle: модель не найдена — " + model_path)
 		visible = false
@@ -154,53 +167,181 @@ func _load_raptor_model() -> void:
 	_model_root.name = "FordRaptorGLB"
 	_body_pivot.add_child(_model_root)
 
-	# Автовыравнивание по нижней точке AABB, чтобы колёса стояли РОВНО на асфальте
 	var aabb := _calc_aabb(_model_root)
-	if aabb.size.length() > 0.1:
-		var scale_f: float = target_length_m / maxf(maxf(aabb.size.x, aabb.size.z), 0.1)
-		scale_f = clampf(scale_f, 0.5, 2.0)
-		_model_root.scale = Vector3.ONE * scale_f
-		_model_root.position.y = -aabb.position.y * scale_f + 0.06
+	var scale_f: float = clampf(target_length_m / maxf(aabb.size.z, 0.1), 0.5, 2.0)
+	# нос модели смотрит в -Z, а машина едет в +Z — разворачиваем на 180°
+	_model_root.transform = Transform3D(Basis(Vector3.UP, PI).scaled(Vector3.ONE * scale_f), Vector3(0, 0, aabb.get_center().z * scale_f))
 
-	_model_root.rotation.y = PI # перед модели смотрел в -Z: отсюда «газ = назад»
-	_anim_player = _find_anim_player(_model_root)
-	_door_fl = _find_node(_model_root, "door_dside_f")
-	_door_fr = _find_node(_model_root, "door_pside_f")
-	_door_rl = _find_node(_model_root, "door_dside_r")
-	_door_rr = _find_node(_model_root, "door_pside_r")
-	_bonnet = _find_node(_model_root, "bonnet")
-	_boot = _find_node(_model_root, "boot")
+	# колёса: ставим кузов так, чтобы шины касались асфальта (одно колесо в модели крупнее остальных)
+	var found: Array = []
+	_find_wheels(_model_root, found)
+	var boxes: Array[AABB] = []
+	_ref_r = 10.0
+	for n in found:
+		var bx := _node_box(n)
+		boxes.append(bx)
+		_ref_r = minf(_ref_r, bx.size.y * 0.5)
+	if found.size() > 0:
+		var bottom: float = 0.0
+		for bx in boxes:
+			if bx.size.y * 0.5 <= _ref_r * 1.05:
+				bottom = bx.get_center().y - _ref_r
+		_model_root.position.y -= bottom
+	var sag: float = 9.8 / (4.0 * SUSP_STIFF)
+	for n in found:
+		var bx := _node_box(n)
+		var c := bx.get_center()
+		var pivot := Node3D.new()
+		add_child(pivot)
+		pivot.position = c
+		n.reparent(pivot, true)
+		pivot.scale = Vector3.ONE * (_ref_r / maxf(bx.size.y * 0.5, 0.01))
+		pivot.position.y = _ref_r
+		var phys := _make_wheel(Vector3(c.x, _ref_r + WHEEL_REST - sag, c.z), c.z > 0.0)
+		_wheels.append({"phys": phys, "pivot": pivot, "front": c.z > 0.0, "flat": false})
+
+	_build_hit_geometry()
+	_build_doors()
 	_steering_wheel = _find_node(_model_root, "steeringwheel")
-
-	if _door_fl != null:
-		_door_fl_rest_rot = _door_fl.rotation
 	if _steering_wheel != null:
-		_steer_wheel_rest_rot = _steering_wheel.rotation
+		var sp := _pivot_at(_steering_wheel, _node_box(_steering_wheel).get_center())
+		_steering_wheel = sp
+	_collect_lights(_model_root, false)
 
-	_collect_parts(_model_root)
-
-	# У всех деталей GLB ось в центре машины — ставим правильные оси (колёса, петли)
-	var wf: Array[Node3D] = []
-	var wr: Array[Node3D] = []
-	for w in _wheel_meshes_front + _wheel_meshes_rear:
-		if _part_box(w).size == Vector3.ZERO:
-			continue
-		var box: AABB = _part_box(w)
-		var p: Node3D = _hinge(w, box.get_center())
-		if box.get_center().z < 0.0:
-			wf.append(p)
+func _find_wheels(n: Node, out: Array) -> void:
+	for c in n.get_children():
+		var nl: String = c.name.to_lower()
+		if c is Node3D and "wheel" in nl and not ("steering" in nl):
+			out.append(c)
 		else:
-			wr.append(p)
-	_wheel_meshes_front = wf
-	_wheel_meshes_rear = wr
-	# петля: доли габарита по x, y, z
-	_door_fl = _hinge_at(_door_fl, Vector3(0.1, 0.5, 0.05))
-	_bonnet = _hinge_at(_bonnet, Vector3(0.5, 0.95, 1.0))
-	_boot = _hinge_at(_boot, Vector3(0.5, 0.0, 0.0))
-	if _steering_wheel != null:
-		_steering_wheel = _hinge(_steering_wheel, _part_box(_steering_wheel).get_center())
-	_door_fl_rest_rot = Vector3.ZERO
-	_steer_wheel_rest_rot = Vector3.ZERO
+			_find_wheels(c, out)
+
+# габариты узла в координатах машины
+func _node_box(n: Node) -> AABB:
+	var box := AABB()
+	var first := true
+	var list: Array = n.find_children("*", "MeshInstance3D", true, false)
+	if n is MeshInstance3D:
+		list.append(n)
+	for mi in list:
+		if mi.mesh == null:
+			continue
+		var b: AABB = global_transform.affine_inverse() * mi.global_transform * mi.mesh.get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	return box
+
+func _pivot_at(n: Node3D, at: Vector3) -> Node3D:
+	var pivot := Node3D.new()
+	_body_pivot.add_child(pivot)
+	pivot.position = at
+	n.reparent(pivot, true)
+	return pivot
+
+# лёгкая копия геометрии кузова для точных попаданий: металл, стёкла, шины
+func _build_hit_geometry() -> void:
+	var f := FileAccess.open(model_path.get_basename() + "_hit.bin", FileAccess.READ)
+	if f == null:
+		push_warning("RaptorVehicle: нет файла геометрии попаданий")
+		return
+	for i in f.get_32():
+		var node_name: String = f.get_buffer(f.get_32()).get_string_from_utf8()
+		var kind: int = f.get_32()
+		var count: int = f.get_32()
+		var raw := f.get_buffer(count * 12).to_float32_array()
+		var faces := PackedVector3Array()
+		faces.resize(count)
+		for k in count:
+			faces[k] = Vector3(raw[k * 3], raw[k * 3 + 1], raw[k * 3 + 2])
+		var part: Node3D = _find_node(self, node_name)
+		if part == null:
+			continue
+		var body := StaticBody3D.new()
+		body.collision_layer = 32
+		body.collision_mask = 0
+		body.set_meta("car", self)
+		body.set_meta("kind", kind)
+		body.set_meta("pane", node_name)
+		var cs := CollisionShape3D.new()
+		var sh := ConcavePolygonShape3D.new()
+		sh.backface_collision = true
+		sh.set_faces(faces)
+		cs.shape = sh
+		body.add_child(cs)
+		_model_root.add_child(body)
+		body.reparent(part, true)
+		if kind == 1:
+			var meshes: Array = part.find_children("*", "MeshInstance3D", true, false)
+			if part is MeshInstance3D:
+				meshes.append(part)
+			var box := AABB(faces[0], Vector3.ZERO)
+			for v in faces:
+				box = box.expand(v)
+			# габариты самого стекла в координатах его тела
+			box = body.global_transform.affine_inverse() * _model_root.global_transform * box
+			panes[node_name] = {"body": body, "meshes": meshes, "box": box, "hits": 0, "broken": false}
+
+func _build_doors() -> void:
+	# ключ двери, узел двери, узел стекла, который ездит вместе с ней
+	for d in [["fl", "door_dside_f", ""], ["fr", "door_pside_f", "window_rf"], ["rl", "door_dside_r", "window_lr"], ["rr", "door_pside_r", "window_rr"]]:
+		var door: Node3D = _find_node(_model_root, d[1])
+		if door == null:
+			continue
+		var bx := _node_box(door)
+		var side: float = signf(bx.get_center().x)
+		var pivot := _pivot_at(door, Vector3(side * 0.9, bx.get_center().y, bx.end.z - 0.04))
+		if d[2] != "":
+			var win: Node3D = _find_node(_model_root, d[2])
+			if win != null:
+				win.reparent(pivot, true)
+		_doors[d[0]] = {"pivot": pivot, "side": side}
+
+func set_door(key: String, open: bool) -> void:
+	if not _doors.has(key):
+		return
+	var d: Dictionary = _doors[key]
+	var p: Node3D = d["pivot"]
+	var tw := create_tween()
+	tw.tween_property(p, "rotation:y", -float(d["side"]) * deg_to_rad(68.0) if open else 0.0, 0.42).set_trans(Tween.TRANS_BACK if open else Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT if open else Tween.EASE_IN)
+	_audio.play_door(open)
+
+func _collect_lights(n: Node, lamp: bool) -> void:
+	var nl: String = n.name.to_lower()
+	var is_lamp := lamp or "brakelight" in nl or "taillight" in nl
+	if is_lamp and n is MeshInstance3D and n.mesh != null:
+		for s in n.mesh.get_surface_count():
+			var mat = n.get_active_material(s)
+			if mat is StandardMaterial3D:
+				var dup: StandardMaterial3D = mat.duplicate()
+				dup.emission = Color(1.0, 0.05, 0.03)
+				n.set_surface_override_material(s, dup)
+				_brake_mats.append(dup)
+	for c in n.get_children():
+		_collect_lights(c, is_lamp)
+
+var _brake_mats: Array[StandardMaterial3D] = []
+var _ui: CanvasLayer = null
+
+func _build_controls() -> void:
+	var ctrl := RaptorController.new()
+	ctrl.name = "RaptorController"
+	ctrl.vehicle = self
+	add_child(ctrl)
+	_ui = RaptorTouchUI.new()
+	_ui.name = "RaptorTouchUI"
+	_ui.set("controller", ctrl)
+	_ui.set("vehicle", self)
+	_ui.visible = false
+	add_child(_ui)
+
+func _show_ui(on: bool) -> void:
+	if _ui != null:
+		_ui.visible = on
+	var scene := get_tree().current_scene
+	if scene != null:
+		var touch := scene.get_node_or_null("TouchControls")
+		if touch != null:
+			touch.visible = not on
 
 func _calc_aabb(node: Node3D) -> AABB:
 	var result := AABB()
@@ -231,73 +372,10 @@ func _find_anim_player(node: Node) -> AnimationPlayer:
 			return f
 	return null
 
-func _part_box(n: Node3D) -> AABB:
-	var inv: Transform3D = _model_root.global_transform.affine_inverse()
-	var list: Array = n.find_children("*", "MeshInstance3D", true, false)
-	if n is MeshInstance3D:
-		list.append(n)
-	var box := AABB()
-	var first := true
-	for m in list:
-		var b: AABB = (inv * m.global_transform) * m.get_aabb()
-		box = b if first else box.merge(b)
-		first = false
-	return box
-
-func _hinge(n: Node3D, at: Vector3) -> Node3D:
-	var p := Node3D.new()
-	_model_root.add_child(p)
-	p.position = at
-	n.reparent(p)
-	return p
-
-func _hinge_at(n: Node3D, k: Vector3) -> Node3D:
-	if n == null:
-		return null
-	var box: AABB = _part_box(n)
-	return _hinge(n, box.position + box.size * k)
-
-var _hood_open := false
-var _trunk_open := false
-var _look_idle := 0.0
-
-func toggle_hood() -> void:
-	_hood_open = not _hood_open
-	_swing(_bonnet, 50.0 if _hood_open else 0.0)
-
-func toggle_trunk() -> void:
-	_trunk_open = not _trunk_open
-	_swing(_boot, 85.0 if _trunk_open else 0.0)
-
-func _swing(n: Node3D, deg: float) -> void:
-	if n != null:
-		create_tween().tween_property(n, "rotation:x", deg_to_rad(deg), 0.45).set_trans(Tween.TRANS_CUBIC)
-		_audio.play_door(deg > 0.0)
-
-func orbit(rel: Vector2) -> void:
-	_look_idle = 0.0
-	_cam_pivot.rotation.y -= rel.x * 0.006
-	_cam_pivot.rotation.x = clampf(_cam_pivot.rotation.x + rel.y * 0.004, -0.25, 0.55)
-
-func _collect_parts(root: Node) -> void:
-	for c in root.get_children():
-		var nl: String = c.name.to_lower()
-		if c is Node3D and "wheel" in nl and not ("steering" in nl):
-			if "lf" in nl or "rf" in nl or "_f" in nl:
-				_wheel_meshes_front.append(c as Node3D)
-			else:
-				_wheel_meshes_rear.append(c as Node3D)
-		if c is MeshInstance3D:
-			if "brakelight" in nl or "taillight" in nl:
-				_brake_lights.append(c as MeshInstance3D)
-			elif "reversinglight" in nl:
-				_reverse_lights.append(c as MeshInstance3D)
-		_collect_parts(c)
-
 func _find_node(root: Node, key: String) -> Node3D:
 	var kl: String = key.to_lower()
 	for c in root.get_children():
-		if c is Node3D and kl in c.name.to_lower():
+		if c is Node3D and not (c is StaticBody3D) and kl in c.name.to_lower():
 			return c as Node3D
 		var found := _find_node(c, key)
 		if found != null:
@@ -306,20 +384,13 @@ func _find_node(root: Node, key: String) -> Node3D:
 
 func _build_seat_and_camera() -> void:
 	_exit_point = Node3D.new()
-	_exit_point.position = Vector3(1.95, 0.25, 0.35)
+	_exit_point.position = Vector3(1.9, 0.15, 0.35)
 	add_child(_exit_point)
-
-	_cam_pivot = Node3D.new()
-	_cam_pivot.position = Vector3(0.0, 2.65, 0.0)
-	add_child(_cam_pivot)
-
-	# Камера смотрит СЗАДИ на машину и вперёд по ходу движения
 	_cam = Camera3D.new()
-	_cam.position = Vector3(0.0, 1.55, -8.2)
-	_cam.look_at_from_position(Vector3(0.0, 1.55, -8.2), Vector3(0.0, 0.25, 3.0), Vector3.UP)
-	_cam.fov = 60.0
+	_cam.top_level = true
+	_cam.fov = 62.0
 	_cam.current = false
-	_cam_pivot.add_child(_cam)
+	add_child(_cam)
 
 var _driver_layer: int = 2
 var _driver_mask: int = 5
@@ -327,7 +398,7 @@ var _flip_time: float = 0.0
 
 func _safe_exit_position() -> Vector3:
 	var from: Vector3 = global_position + Vector3.UP
-	for off in [_exit_point.position, Vector3(-1.95, 0.25, 0.35), Vector3(0.0, 0.25, -3.8)]:
+	for off in [_exit_point.position, Vector3(-1.9, 0.15, 0.35), Vector3(0.0, 0.15, -3.8)]:
 		var to: Vector3 = to_global(off)
 		var q := PhysicsRayQueryParameters3D.create(from, Vector3(to.x, from.y, to.z), 1)
 		if get_world_3d().direct_space_state.intersect_ray(q).is_empty():
@@ -342,107 +413,325 @@ func _physics_process(delta: float) -> void:
 			linear_velocity *= 0.2
 			speed_kmh = 0.0
 			try_exit()
-	# перевернулись — ставим на колёса через 2 секунды
 	_flip_time = _flip_time + delta if global_basis.y.y < 0.3 and linear_velocity.length() < 2.0 else 0.0
 	if _flip_time > 2.0:
 		_flip_time = 0.0
 		global_transform = Transform3D(Basis(Vector3.UP, global_rotation.y), global_position + Vector3.UP * 1.2)
 		angular_velocity = Vector3.ZERO
+
+	var fwd: Vector3 = global_basis.z
+	var forward_speed: float = linear_velocity.dot(fwd)
 	var speed_ms: float = linear_velocity.length()
-	var fwd_sign: float = 1.0 if linear_velocity.dot(global_transform.basis.z) >= 0.0 else -1.0
 	speed_kmh = speed_ms * 3.6
-	var accel_ms: float = (speed_ms - _prev_speed_ms) / maxf(delta, 0.001)
-	_prev_speed_ms = speed_ms
-
-	# Вращаем реальные меши колёс модели пропорционально скорости
-	if speed_ms > 0.05:
-		_wheel_spin += (speed_ms * fwd_sign / 0.48) * delta
-	for wf in _wheel_meshes_front:
-		wf.rotation.x = -_wheel_spin
-		wf.rotation.y = _current_steer
-	for wr in _wheel_meshes_rear:
-		wr.rotation.x = -_wheel_spin
-
-	# камера плавно возвращается назад, когда едем и не крутим её
-	_look_idle += delta
-	if _look_idle > 2.0 and speed_ms > 3.0:
-		_cam_pivot.rotation.y = lerp_angle(_cam_pivot.rotation.y, 0.0, delta * 2.0)
-		_cam_pivot.rotation.x = lerpf(_cam_pivot.rotation.x, 0.0, delta * 2.0)
+	_check_crash(delta)
+	_run_over(speed_ms)
 
 	if speed_ms > 1.0:
-		apply_central_force(-linear_velocity.normalized() * (speed_ms * speed_ms * drag_coeff * mass))
-		apply_central_force(Vector3.DOWN * (speed_ms * speed_ms * downforce_coeff * mass))
+		apply_central_force(-linear_velocity * speed_ms * 0.9)
+		apply_central_force(Vector3.DOWN * speed_ms * speed_ms * 3.0)
+	# стабилизация: кузов не заваливается в поворотах
+	apply_torque(global_basis.y.cross(Vector3.UP) * mass * 3.0 - fwd * angular_velocity.dot(fwd) * mass * 0.9)
 
-	if drive_state != DriveState.DRIVING:
+	_update_wheels(delta, forward_speed)
+
+	var active: bool = drive_state == DriveState.DRIVING
+	_audio.set_running(active)
+	if not active:
 		engine_force = 0.0
-		brake = max_handbrake_force * 0.65
-		steering = move_toward(steering, 0.0, delta * 3.5)
+		brake = max_handbrake_force
+		steering = move_toward(steering, 0.0, delta * 2.0)
+		_current_steer = steering
+		_thr = 0.0
+		_brk = 0.0
 		rpm = move_toward(rpm, idle_rpm, delta * 900.0)
-		_audio.update_engine(rpm, max_rpm, 0.0)
+		_audio.update_skid(0.0)
 		return
 
-	var speed_t: float = clampf(speed_kmh / 120.0, 0.0, 1.0)
-	var max_steer_rad: float = deg_to_rad(lerpf(max_steer_low_speed_deg, max_steer_high_speed_deg, speed_t))
-	_current_steer = move_toward(_current_steer, steer_input * max_steer_rad, delta * steer_response)
+	# педали нажимаются не мгновенно — машина разгоняется и тормозит плавно
+	_thr = move_toward(_thr, throttle_input, delta * (2.2 if throttle_input > _thr else 5.0))
+	_brk = move_toward(_brk, brake_input, delta * (3.0 if brake_input > _brk else 8.0))
+
+	var speed_t: float = clampf(speed_kmh / 110.0, 0.0, 1.0)
+	var max_steer_rad: float = deg_to_rad(lerpf(max_steer_low_speed_deg, max_steer_high_speed_deg, sqrt(speed_t)))
+	var target_steer: float = steer_input * max_steer_rad
+	var rate: float = steer_response if absf(target_steer) > absf(_current_steer) else steer_response * 2.0
+	_current_steer = move_toward(_current_steer, target_steer, delta * rate * (1.0 - speed_t * 0.45))
 	steering = _current_steer
 
-	var forward_speed: float = linear_velocity.dot(global_transform.basis.z)
+	# курсовая устойчивость (без ручника нос не срывает в занос)
+	if not handbrake_input and speed_ms > 3.0:
+		var want_yaw: float = forward_speed * tan(_current_steer) / 3.4
+		want_yaw = clampf(want_yaw, -1.3, 1.3)
+		apply_torque(global_basis.y * (want_yaw - angular_velocity.dot(global_basis.y)) * mass * 1.6)
+
 	if current_gear == Gear.D and brake_input > 0.5 and throttle_input < 0.1 and forward_speed < 0.8:
 		current_gear = Gear.R
 	elif current_gear == Gear.R and throttle_input > 0.1 and forward_speed > -0.8:
 		current_gear = Gear.D
+
+	var power: float = 1.0 if health > 55.0 else (0.75 if health > 25.0 else (0.45 if health > 0.0 else 0.2))
 	if current_gear == Gear.D:
-		auto_gear_index = clampi(int(speed_kmh / 28.0), 0, gear_ratios.size() - 1)
-		var g_ratio: float = gear_ratios[auto_gear_index]
-		var torque_norm: float = _torque_curve(rpm / max_rpm)
-		var eff_force: float = throttle_input * max_engine_force * torque_norm * (g_ratio / gear_ratios[0])
-		if speed_kmh >= max_speed_kmh:
-			eff_force = 0.0
-		engine_force = eff_force
-		rpm = lerpf(rpm, clampf(idle_rpm + (speed_kmh * g_ratio * 22.0) + throttle_input * 950.0, idle_rpm, max_rpm), delta * 6.5)
+		var v: float = clampf(speed_kmh / max_speed_kmh, 0.0, 1.0)
+		var shift := [0.0, 22.0, 42.0, 66.0, 95.0, 128.0, 175.0]
+		var g := 0
+		while g < 5 and speed_kmh > shift[g + 1]:
+			g += 1
+		if g != auto_gear_index:
+			_thr *= 0.55  # ощутимое переключение передачи
+			auto_gear_index = g
+		engine_force = _thr * max_engine_force * (1.0 - v * v) * lerpf(1.0, 0.6, v) * power
+		var band: float = clampf((speed_kmh - shift[g]) / (shift[g + 1] - shift[g]), 0.0, 1.0)
+		rpm = lerpf(rpm, lerpf(1100.0 if g == 0 else 2400.0, 5300.0, band) + _thr * 350.0, 1.0 - exp(-8.0 * delta))
 	elif current_gear == Gear.R:
-		engine_force = -brake_input * max_engine_force * 0.60 if speed_kmh < 30.0 else 0.0
-		rpm = lerpf(rpm, clampf(idle_rpm + speed_kmh * 85.0 + throttle_input * 700.0, idle_rpm, max_rpm), delta * 6.5)
+		engine_force = -_brk * max_engine_force * 0.45 * power if speed_kmh < 28.0 else 0.0
+		rpm = lerpf(rpm, idle_rpm + speed_kmh * 110.0 + _brk * 600.0, 1.0 - exp(-8.0 * delta))
 	else:
 		engine_force = 0.0
-		rpm = lerpf(rpm, idle_rpm + throttle_input * 1800.0, delta * 6.0)
+		rpm = lerpf(rpm, idle_rpm + _thr * 2600.0, 1.0 - exp(-6.0 * delta))
 
 	if handbrake_input:
-		brake = max_handbrake_force
+		brake = max_handbrake_force * 0.6
+		engine_force = 0.0
 	elif current_gear == Gear.R:
-		brake = throttle_input * max_brake_force
-	elif brake_input > 0.05:
-		brake = brake_input * max_brake_force
+		brake = _thr * max_brake_force
+	elif _brk > 0.05:
+		brake = _brk * max_brake_force
 	else:
-		brake = 0.0
+		brake = 5.0 if _thr < 0.05 else 0.0  # торможение двигателем
 
 	if _body_pivot != null:
-		var target_roll: float = -steer_input * speed_t * deg_to_rad(body_roll_deg)
-		var target_pitch: float = clampf(-accel_ms * 0.007, -deg_to_rad(body_pitch_deg), deg_to_rad(body_pitch_deg))
-		_smooth_roll = lerpf(_smooth_roll, target_roll, delta * 5.2)
-		_smooth_pitch = lerpf(_smooth_pitch, target_pitch, delta * 5.2)
+		var accel: float = (forward_speed - _prev_speed_ms) / maxf(delta, 0.001)
+		_smooth_roll = lerpf(_smooth_roll, steer_input * speed_t * deg_to_rad(body_roll_deg), 1.0 - exp(-4.0 * delta))
+		_smooth_pitch = lerpf(_smooth_pitch, clampf(-accel * 0.004, -deg_to_rad(body_pitch_deg), deg_to_rad(body_pitch_deg)), 1.0 - exp(-4.0 * delta))
 		_body_pivot.rotation = Vector3(_smooth_pitch, 0.0, _smooth_roll)
+	_prev_speed_ms = forward_speed
 
 	if _steering_wheel != null:
-		_steering_wheel.rotation = _steer_wheel_rest_rot + Vector3(0.0, 0.0, _current_steer * 7.5)
+		_steering_wheel.rotation.z = -_current_steer * 7.0
 
+	var side_slip: float = absf(linear_velocity.dot(global_basis.x))
+	var slip: float = clampf((side_slip - 2.0) / 6.0, 0.0, 1.0)
+	if handbrake_input and speed_kmh > 15.0:
+		slip = maxf(slip, 0.7)
+	if _brk > 0.8 and forward_speed > 12.0:
+		slip = maxf(slip, 0.45)
+	_audio.update_skid(slip)
 	_update_lights()
-	_audio.update_engine(rpm, max_rpm, throttle_input)
+	_audio.update_engine(rpm, max_rpm, _thr)
 	speed_changed.emit(speed_kmh, rpm, _get_gear_label())
 
-func _torque_curve(rpm_norm: float) -> float:
-	if rpm_norm < 0.30:
-		return lerpf(0.70, 1.0, rpm_norm / 0.30)
-	if rpm_norm < 0.82:
-		return 1.0
-	return lerpf(1.0, 0.74, (rpm_norm - 0.82) / 0.18)
+func _update_wheels(delta: float, forward_speed: float) -> void:
+	_wheel_spin += forward_speed / _ref_r * delta
+	for w in _wheels:
+		var phys: VehicleWheel3D = w["phys"]
+		var pivot: Node3D = w["pivot"]
+		var y: float = clampf(phys.position.y, _ref_r - 0.11, _ref_r + 0.11)
+		if w["flat"]:
+			y -= 0.07
+		pivot.position.y = lerpf(pivot.position.y, y, 1.0 - exp(-25.0 * delta))
+		pivot.rotation = Vector3(_wheel_spin, _current_steer if w["front"] else 0.0, 0.0)
+		var grip: float = 3.0
+		if not w["front"]:
+			grip = 1.25 if handbrake_input else 2.9
+		if w["flat"]:
+			grip *= 0.45
+		phys.wheel_friction_slip = lerpf(phys.wheel_friction_slip, grip, 1.0 - exp(-6.0 * delta))
+
+# ---------- аварии и повреждения ----------
+func _check_crash(delta: float) -> void:
+	_crash_cd -= delta
+	var dv: Vector3 = linear_velocity - _prev_vel
+	_prev_vel = linear_velocity
+	dv.y = 0.0
+	var hit: float = dv.length()
+	if hit < 2.2 or _crash_cd > 0.0 or global_position.y < -20.0:
+		return
+	_crash_cd = 0.6
+	var d: Vector3 = global_basis.inverse() * (-dv.normalized())
+	var at: Vector3 = to_global(Vector3(clampf(d.x * 3.0, -0.95, 0.95), 0.95, clampf(d.z * 4.0, -2.6, 2.6)))
+	var hard: float = clampf((hit - 2.2) / 8.0, 0.0, 1.0)
+	_audio.play_crash(hard)
+	_shake = 0.25 + hard
+	apply_damage((hit - 2.0) * 5.5)
+	var fx = CombatVFX.host(get_tree().current_scene)
+	if fx != null:
+		fx.impact(at, (at - global_position).normalized(), -(at - global_position).normalized(), "metal")
+	if hit > 3.5:
+		_deform(at, -(at - global_position).normalized(), lerpf(0.07, 0.24, hard))
+	if hit > 6.0:
+		var best := ""
+		var bd := 2.6
+		for k in panes:
+			if not panes[k]["broken"]:
+				var dist: float = _pane_box(k).get_center().distance_to(at)
+				if dist < bd:
+					bd = dist
+					best = k
+		if best != "":
+			break_pane(best)
+	if is_instance_valid(_driver_node) and _driver_node is Player and hit > 7.0:
+		_driver_node.take_damage((hit - 6.0) * 2.0)
+
+## вмятина: сдвигаем вершины кузова вокруг точки удара
+func _deform(at: Vector3, inward: Vector3, depth: float) -> void:
+	if _deforms >= 8 or _model_root == null:
+		return
+	_deforms += 1
+	inward.y = 0.0
+	inward = inward.normalized()
+	for key in ["bodyshell", "bonnet", "boot", "bumper_f", "door_dside_f", "door_pside_f", "door_dside_r", "door_pside_r"]:
+		var part: Node3D = _find_node(self, key)
+		if part == null:
+			continue
+		var list: Array = part.find_children("*", "MeshInstance3D", true, false)
+		if part is MeshInstance3D:
+			list.append(part)
+		for mi in list:
+			var mesh: Mesh = mi.mesh
+			if mesh == null:
+				continue
+			var inv: Transform3D = mi.global_transform.affine_inverse()
+			var p: Vector3 = inv * at
+			var unit: float = mi.global_basis.get_scale().x
+			var r: float = 0.8 / unit
+			if not mesh.get_aabb().grow(r).has_point(p):
+				continue
+			var push: Vector3 = inv.basis * (inward * depth)
+			var out := ArrayMesh.new()
+			for s in mesh.get_surface_count():
+				var arr: Array = mesh.surface_get_arrays(s)
+				var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+				for i in v.size():
+					var dd: float = v[i].distance_to(p)
+					if dd < r:
+						var k: float = 1.0 - dd / r
+						var crumple: float = 0.75 + 0.5 * sin(v[i].x * unit * 23.0) * sin(v[i].z * unit * 19.0)
+						v[i] += push * k * k * (3.0 - 2.0 * k) * crumple
+				arr[Mesh.ARRAY_VERTEX] = v
+				out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+				out.surface_set_material(s, mesh.surface_get_material(s))
+			mi.mesh = out
+
+func apply_damage(amount: float) -> void:
+	health = maxf(0.0, health - amount)
+	if health < 55.0 and _smoke == null:
+		_smoke = CPUParticles3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2(0.55, 0.55)
+		var m := StandardMaterial3D.new()
+		m.albedo_texture = load("res://assets/textures/fx/smoke_1.png")
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		m.particles_anim_h_frames = 1
+		m.particles_anim_v_frames = 1
+		m.vertex_color_use_as_albedo = true
+		q.material = m
+		_smoke.mesh = q
+		_smoke.amount = 26
+		_smoke.lifetime = 2.0
+		_smoke.local_coords = false
+		_smoke.direction = Vector3.UP
+		_smoke.spread = 18.0
+		_smoke.gravity = Vector3(0, 0.5, 0)
+		_smoke.initial_velocity_min = 0.5
+		_smoke.initial_velocity_max = 1.1
+		_smoke.scale_amount_min = 0.6
+		_smoke.scale_amount_max = 1.7
+		_smoke.position = Vector3(0.0, 1.3, 2.0)
+		add_child(_smoke)
+	if _smoke != null:
+		_smoke.color = Color(0.75, 0.75, 0.78, 0.35) if health > 25.0 else Color(0.08, 0.08, 0.09, 0.7)
+
+func _pane_box(key: String) -> AABB:
+	return panes[key]["body"].global_transform * (panes[key]["box"] as AABB)
+
+func break_pane(key: String) -> void:
+	if not panes.has(key) or panes[key]["broken"]:
+		return
+	var box := _pane_box(key)
+	panes[key]["broken"] = true
+	panes[key]["body"].collision_layer = 0
+	var clear := StandardMaterial3D.new()
+	clear.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	clear.albedo_color = Color(1, 1, 1, 0)
+	for mi in panes[key]["meshes"]:
+		for s in mi.mesh.get_surface_count():
+			var mat = mi.mesh.surface_get_material(s)
+			if mat != null and mat.resource_name.begins_with("glass"):
+				mi.set_surface_override_material(s, clear)
+	for c in panes[key]["body"].get_children():
+		if c is MeshInstance3D:
+			c.visible = false
+	var fx = CombatVFX.host(get_tree().current_scene)
+	if fx != null:
+		fx.shatter(box, global_position.y)
+
+## точное попадание пули по кузову / стеклу / шине
+func on_bullet(body: Node3D, at: Vector3, normal: Vector3, dir: Vector3) -> void:
+	var fx = CombatVFX.host(get_tree().current_scene)
+	if fx == null:
+		return
+	var kind: int = int(body.get_meta("kind", 0))
+	if normal.dot(dir) > 0.0:
+		normal = -normal
+	if kind == 1:
+		var key: String = String(body.get_meta("pane"))
+		panes[key]["hits"] += 1
+		fx.impact(at, normal, dir, "glass", body)
+		if panes[key]["hits"] >= 3:
+			break_pane(key)
+		return
+	if kind == 2:
+		AudioManager.play_at("tyre_burst", at, 2.0)
+		var nearest = null
+		for w in _wheels:
+			if nearest == null or w["pivot"].global_position.distance_to(at) < nearest["pivot"].global_position.distance_to(at):
+				nearest = w
+		if nearest != null:
+			nearest["flat"] = true
+		fx.impact(at, normal, dir, "dirt")
+		return
+	fx.impact(at, normal, dir, "metal", body)
+	apply_damage(1.1)
+
+## наезд на бойцов: машина не проходит сквозь людей
+func _run_over(speed_ms: float) -> void:
+	if speed_ms < 3.0:
+		return
+	var move: float = signf(linear_velocity.dot(global_basis.z))
+	for c in get_tree().get_nodes_in_group("police"):
+		if not (c is Node3D) or not c.has_method("execute") or float(c.get("hp")) <= 0.0 or not c.visible:
+			continue
+		var l: Vector3 = to_local(c.global_position)
+		if absf(l.x) < 1.25 and l.z * move > 1.2 and l.z * move < 2.7 + speed_ms * 0.08 and absf(l.y) < 1.5:
+			AudioManager.play_at("bodyfall", c.global_position, 3.0)
+			AudioManager.play_at("car_crash", c.global_position, -8.0, 1.3)
+			c.call("execute", linear_velocity.normalized())
+
+func _process(delta: float) -> void:
+	if _cam == null or not _cam.current:
+		return
+	var fwd: Vector3 = global_basis.z
+	var yaw: float = atan2(fwd.x, fwd.z)
+	_cam_yaw = lerp_angle(_cam_yaw, yaw, 1.0 - exp(-4.5 * delta))
+	var back := Vector3(-sin(_cam_yaw), 0.0, -cos(_cam_yaw))
+	var focus: Vector3 = global_position + Vector3.UP * 1.5
+	var want: Vector3 = focus + back * (7.6 + speed_kmh * 0.012) + Vector3.UP * 1.7
+	var q := PhysicsRayQueryParameters3D.create(focus, want, 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty():
+		want = (hit["position"] as Vector3).lerp(focus, 0.08)
+	_shake = maxf(0.0, _shake - delta * 2.5)
+	_cam.global_position = want + Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * _shake * 0.18
+	_cam.look_at(focus - back * 2.5 - Vector3.UP * 0.3, Vector3.UP)
+	_cam.fov = lerpf(_cam.fov, 62.0 + clampf(speed_kmh / 165.0, 0.0, 1.0) * 14.0, 1.0 - exp(-3.0 * delta))
 
 func _update_lights() -> void:
-	var braking: bool = brake_input > 0.08 or handbrake_input
-	for m in _brake_lights:
-		m.visible = braking
-	for m in _reverse_lights:
-		m.visible = current_gear == Gear.R
+	var braking: bool = (brake_input > 0.08 and current_gear != Gear.R) or handbrake_input
+	for m in _brake_mats:
+		m.emission_enabled = braking
+		m.emission_energy_multiplier = 3.0
 
 func _get_gear_label() -> String:
 	match current_gear:
@@ -453,12 +742,7 @@ func _get_gear_label() -> String:
 	return "P"
 
 func toggle_driver_door(open: bool) -> void:
-	_audio.play_door(open)
-	if _door_fl != null:
-		var tw := create_tween()
-		# Левая водительская дверь открывается НАРУЖУ (отрицательный угол вокруг Y)
-		var target_y: float = _door_fl_rest_rot.y + (deg_to_rad(-54.0) if open else 0.0)
-		tw.tween_property(_door_fl, "rotation:y", target_y, 0.40).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	set_door("fl", open)
 	door_state_changed.emit("FL", open)
 
 func try_enter(driver: Node3D) -> bool:
@@ -490,7 +774,10 @@ func try_enter(driver: Node3D) -> bool:
 	drive_state = DriveState.DRIVING
 	current_gear = Gear.D
 	if _cam != null:
+		_cam_yaw = atan2(global_basis.z.x, global_basis.z.z)
+		_cam.global_position = global_position - global_basis.z * 7.6 + Vector3.UP * 3.2
 		_cam.current = true
+	_show_ui(true)
 	driver_entered.emit(driver)
 	return true
 
@@ -520,5 +807,6 @@ func try_exit() -> bool:
 	var exited := _driver_node
 	_driver_node = null
 	drive_state = DriveState.PARKED
+	_show_ui(false)
 	driver_exited.emit(exited)
 	return true

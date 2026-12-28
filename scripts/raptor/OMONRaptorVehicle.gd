@@ -44,8 +44,8 @@ func _ready() -> void:
 	add_to_group("omon_vehicle")
 	# Утяжелённый броне-обвес ОМОНа
 	mass = omon_mass_kg
-	max_engine_force = 4800.0
-	max_brake_force = 115.0
+	max_engine_force = 3300.0
+	max_brake_force = 80.0
 
 	_bind_builtin_lightbar()
 	_setup_siren_lights_and_audio()
@@ -169,7 +169,7 @@ func can_enter(player: Node3D) -> bool:
 	if allow_hijack_while_occupied:
 		return true
 	# По умолчанию: садиться можно только когда ОМОН уже высадился
-	return ai_state == AIState.ON_FOOT or drive_state == DriveState.PARKED
+	return ai_state != AIState.PURSUIT and ai_state != AIState.DEPLOYING and drive_state == DriveState.PARKED
 
 func start_pursuit(target: Node3D) -> void:
 	ai_state = AIState.PURSUIT
@@ -178,17 +178,12 @@ func start_pursuit(target: Node3D) -> void:
 	pursuit_started.emit(target)
 
 func open_all_doors(open: bool) -> void:
-	toggle_driver_door(open)
-	for d in [_door_fr, _door_rl, _door_rr]:
-		if d != null:
-			var tw := create_tween()
-			var ang: float = deg_to_rad(52.0 if open else 0.0)
-			if d == _door_fr or d == _door_rr:
-				ang = -ang
-			tw.tween_property(d, "rotation:y", ang, 0.42).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	for k in ["fl", "fr", "rl", "rr"]:
+		set_door(k, open)
 	if open:
 		doors_opened.emit("ALL")
 
+## высадка четырёх бойцов: каждый выходит из своей двери и встаёт за ней
 func deploy_squad(squad: Array[Node3D], target_player: Node3D) -> void:
 	if ai_state == AIState.PLAYER_DRIVEN or ai_state == AIState.ON_FOOT:
 		return
@@ -196,25 +191,21 @@ func deploy_squad(squad: Array[Node3D], target_player: Node3D) -> void:
 	drive_state = DriveState.PARKED
 	engine_force = 0.0
 	brake = max_handbrake_force
+	await get_tree().create_timer(0.35).timeout
 	open_all_doors(true)
-	await get_tree().create_timer(0.45).timeout
-	var offsets := [Vector3(-2.1, 0.1, 0.6), Vector3(2.1, 0.1, 0.6), Vector3(-2.2, 0.1, -1.0), Vector3(2.2, 0.1, -1.0)]
-	for i in squad.size():
+	await get_tree().create_timer(0.4).timeout
+	# сиденье -> ступенька -> позиция за открытой дверью (+X — левый борт)
+	var spots := [[Vector3(0.45, 0.0, 0.55), Vector3(1.75, 0.0, -0.05), Vector3(1.38, 0.0, 0.3)],
+		[Vector3(-0.45, 0.0, 0.55), Vector3(-1.75, 0.0, -0.05), Vector3(-1.38, 0.0, 0.3)],
+		[Vector3(0.45, 0.0, -0.45), Vector3(1.7, 0.0, -1.05), Vector3(1.36, 0.0, -0.75)],
+		[Vector3(-0.45, 0.0, -0.45), Vector3(-1.7, 0.0, -1.05), Vector3(-1.36, 0.0, -0.75)]]
+	for i in mini(squad.size(), 4):
 		var u := squad[i]
 		if not is_instance_valid(u):
 			continue
-		var off: Vector3 = offsets[i % offsets.size()]
-		var start_p: Vector3 = global_transform * off # выход сразу за кузовом
-		var out_p: Vector3 = global_transform * off
-		if u is PhysicsBody3D:
-			add_collision_exception_with(u)
-			u.add_collision_exception_with(self)
-		if u.has_method("deploy_from_vehicle"):
-			u.call("deploy_from_vehicle", start_p, out_p, out_p + (target_player.global_position - out_p).normalized() * 3.0)
-		else:
-			u.global_position = out_p
-			u.visible = true
+		var sp: Array = spots[i]
+		u.call("deploy_from_vehicle", to_global(sp[0]), to_global(sp[1]), to_global(sp[2]))
+		u.set("cover_car", self)
 		unit_deployed.emit(u)
-		await get_tree().create_timer(0.28).timeout
-	open_all_doors(false)
+		await get_tree().create_timer(0.18).timeout
 	ai_state = AIState.ON_FOOT

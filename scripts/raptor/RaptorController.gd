@@ -10,7 +10,7 @@ var touch_steer: float = 0.0
 var touch_handbrake: bool = false
 
 func _physics_process(_delta: float) -> void:
-	if vehicle == null or vehicle.drive_state != RaptorVehicle.DriveState.DRIVING:
+	if vehicle == null or vehicle.drive_state != RaptorVehicle.DriveState.DRIVING or vehicle._driver_node == null:
 		return
 	var kb_throttle: float = 1.0 if Input.is_key_pressed(KEY_W) else 0.0
 	var kb_brake: float = 1.0 if Input.is_key_pressed(KEY_S) else 0.0

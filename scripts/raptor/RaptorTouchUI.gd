@@ -1,186 +1,299 @@
 class_name RaptorTouchUI
 extends CanvasLayer
+## HUD водителя по макету 1451x671: всё рисуется кодом и масштабируется по высоте.
 
-## Неоновый стеклянный UI вождения в стиле GTA 6 / Россия X (safe-area под iPhone 11).
+var vehicle: RaptorVehicle
+var controller: RaptorController
 
-@export var controller: RaptorController
-@export var vehicle: RaptorVehicle
-var _speed_lbl: Label
-var _gear_lbl: Label
-var _holds: Array = []
-var _taps: Array = []
-var _fingers: Dictionary = {}
-var _look: Dictionary = {}   # палец -> последняя точка (камера)
+var _root: Control
+var _fingers: Dictionary = {}   # палец -> id кнопки
+var _look: Dictionary = {}
+var _speed: float = 0.0
+var _rpm: float = 780.0
+var _gear: String = "P"
+var _fuel: float = 1.0
+var _nitro: float = 1.0
+var _nos: bool = false
+var _hazard: bool = false
+var _lamps: Array[SpotLight3D] = []
+var _blink: Array[OmniLight3D] = []
+var _t: float = 0.0
+
+const CYAN := Color(0.45, 0.93, 1.0)
+const PINK := Color(0.82, 0.52, 1.0)
+const WHITE := Color(0.96, 0.97, 1.0)
+const FILL := Color(0.09, 0.09, 0.14, 0.70)
+const EDGE := Color(1, 1, 1, 0.34)
 
 func _ready() -> void:
-	var root := Control.new()
-	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(root)
-
-	# Стеклянная плашка спидометра (с отступом от выреза iPhone)
-	var hud_panel := PanelContainer.new()
-	hud_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	hud_panel.offset_left = 48
-	hud_panel.offset_top = 24
-	hud_panel.offset_right = 220
-	hud_panel.offset_bottom = 96
-	hud_panel.add_theme_stylebox_override("panel", _glass_style(Color(0.10, 0.06, 0.16, 0.80), Color(0.76, 0.34, 1.0, 0.90), 14, 2))
-	root.add_child(hud_panel)
-
-	var vbox := VBoxContainer.new()
-	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	hud_panel.add_child(vbox)
-
-	_speed_lbl = Label.new()
-	_speed_lbl.text = "0 КМ/Ч"
-	_speed_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_speed_lbl.add_theme_font_size_override("font_size", 24)
-	_speed_lbl.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 1.0))
-	vbox.add_child(_speed_lbl)
-
-	_gear_lbl = Label.new()
-	_gear_lbl.text = "P"
-	_gear_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_gear_lbl.add_theme_font_size_override("font_size", 15)
-	_gear_lbl.add_theme_color_override("font_color", Color(0.84, 0.48, 1.0, 1.0))
-	vbox.add_child(_gear_lbl)
-
-	# Кнопки руля (слева снизу)
-	var left := _make_hold_btn(root, "", Control.PRESET_BOTTOM_LEFT, Vector2(54, -138), Vector2(96, 96), func(p): controller.touch_steer = 1.0 if p else 0.0)
-	var right := _make_hold_btn(root, "", Control.PRESET_BOTTOM_LEFT, Vector2(168, -138), Vector2(96, 96), func(p): controller.touch_steer = -1.0 if p else 0.0)
-	# стрелки рисуем сами: значков ◀ ▶ нет в шрифте на iPhone
-	_add_arrow(left, -1.0)
-	_add_arrow(right, 1.0)
-
-	# Педали (справа снизу)
-	_make_hold_btn(root, "ГАЗ", Control.PRESET_BOTTOM_RIGHT, Vector2(-178, -162), Vector2(124, 124), func(p): controller.touch_throttle = 1.0 if p else 0.0, Color(0.18, 0.62, 0.42, 0.85))
-	_make_hold_btn(root, "ТОРМ", Control.PRESET_BOTTOM_RIGHT, Vector2(-312, -136), Vector2(114, 96), func(p): controller.touch_brake = 1.0 if p else 0.0, Color(0.68, 0.18, 0.28, 0.85))
-	_make_hold_btn(root, "РУЧ", Control.PRESET_BOTTOM_RIGHT, Vector2(-302, -234), Vector2(94, 78), func(p): controller.touch_handbrake = p)
-
-	# Верхние правые кнопки: ВЫЙТИ + СИРЕНА
-	var exit_btn := _make_tap_btn(root, "ВЫЙТИ", Control.PRESET_TOP_RIGHT, Vector2(-180, 26), Vector2(132, 48), func():
-		if vehicle != null:
-			vehicle.try_exit()
-	)
-	if vehicle != null and vehicle.has_method("toggle_siren"):
-		_make_tap_btn(root, "СИРЕНА", Control.PRESET_TOP_RIGHT, Vector2(-328, 26), Vector2(132, 48), func():
-			vehicle.call("toggle_siren")
-		, Color(0.22, 0.34, 0.90, 0.88))
-
-	_make_tap_btn(root, "БАГАЖНИК", Control.PRESET_TOP_RIGHT, Vector2(-328, 84), Vector2(132, 48), func():
-		if vehicle != null:
-			vehicle.toggle_lid("trunk")
-	)
-	_make_tap_btn(root, "КАПОТ", Control.PRESET_TOP_RIGHT, Vector2(-180, 84), Vector2(132, 48), func():
-		if vehicle != null:
-			vehicle.toggle_lid("hood")
-	)
-	_make_tap_btn(root, "КАМЕРА", Control.PRESET_TOP_LEFT, Vector2(48, 108), Vector2(172, 48), func():
-		if vehicle != null:
-			vehicle.cycle_camera()
-	)
-
+	layer = 5
+	_root = Control.new()
+	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.draw.connect(_paint)
+	add_child(_root)
 	if vehicle != null:
-		vehicle.speed_changed.connect(func(kmh: float, _rpm: float, g: String):
-			_speed_lbl.text = "%d КМ/Ч" % int(round(kmh))
-			_gear_lbl.text = g
+		vehicle.speed_changed.connect(func(kmh: float, rpm: float, g: String):
+			_speed = absf(kmh)
+			_rpm = rpm
+			_gear = g
 		)
 
+func _police() -> bool:
+	return vehicle != null and vehicle.has_method("toggle_siren")
+
+func _s() -> float:
+	return _root.size.y / 671.0
+
+# side: -1 левый край, 0 центр, 1 правый край
+func _pt(x: float, y: float, side: int) -> Vector2:
+	var s := _s()
+	var px: float = x * s
+	if side == 0:
+		px = _root.size.x * 0.5 + (x - 725.5) * s
+	elif side == 1:
+		px = _root.size.x - (1451.0 - x) * s
+	return Vector2(px, y * s)
+
+# id -> [центр x, y, полуширина, полувысота, край, подпись]
+func _buttons() -> Dictionary:
+	var b := {
+		"horn": [137, 415, 36, 36, -1, "СИГНАЛ"],
+		"left": [161, 544, 60, 60, -1, ""],
+		"right": [304, 544, 60, 60, -1, ""],
+		"lights": [415, 470, 36, 36, -1, "ФАРЫ"],
+		"hazard": [424, 571, 36, 36, -1, "АВАРИЙКА"],
+		"handbrake": [1025, 470, 36, 36, 1, "РУЧНИК"],
+		"nos": [1187, 415, 36, 36, 1, "NOS"],
+		"exit": [1312, 338, 36, 36, 1, "ВЫЙТИ"],
+		"brake": [1152, 553, 68, 50, 1, "ТОРМОЗ / НАЗАД"],
+		"gas": [1291, 516, 48, 88, 1, "ГАЗ"],
+		"camera": [725, 605, 80, 60, 0, ""],
+	}
+	if _police():
+		b["siren"] = [335, 415, 36, 36, -1, "СИРЕНА"]
+	return b
+
+func _hit(pos: Vector2) -> String:
+	var b := _buttons()
+	for id in b:
+		var v: Array = b[id]
+		var d: Vector2 = (pos - _pt(v[0], v[1], v[4])).abs()
+		if d.x <= v[2] * _s() * 1.08 and d.y <= v[3] * _s() * 1.08:
+			return id
+	return ""
+
 func _input(event: InputEvent) -> void:
-	if not visible:
+	if not visible or vehicle == null:
 		_release_all()
 		return
 	if event is InputEventScreenTouch:
-		if not event.pressed or event.canceled:
+		if event.pressed:
+			var id := _hit(event.position)
+			if id == "":
+				_look[event.index] = event.position
+			else:
+				_fingers[event.index] = id
+				_tap(id)
+		else:
 			_look.erase(event.index)
-			_set_finger(event.index, Vector2(-1, -1))
-			return
-		for t in _taps:
-			if t[0].get_global_rect().has_point(event.position):
-				t[1].call()
-				return
-		for h in _holds:
-			if h[0].get_global_rect().has_point(event.position):
-				_set_finger(event.index, event.position)
-				return
-		_look[event.index] = event.position
+			_fingers.erase(event.index)
+		_apply()
 	elif event is InputEventScreenDrag:
 		if _look.has(event.index):
-			if vehicle != null:
-				vehicle.cam_drag(event.position - _look[event.index])
+			vehicle.cam_drag(event.position - _look[event.index])
 			_look[event.index] = event.position
-		else:
-			_set_finger(event.index, event.position)
+		elif _fingers.has(event.index):
+			var id := _hit(event.position)
+			if id in ["left", "right", "gas", "brake"]:
+				_fingers[event.index] = id
+				_apply()
 
-func _add_arrow(b: Button, dir: float) -> void:
-	var p := Polygon2D.new()
-	p.polygon = PackedVector2Array([Vector2(18.0 * dir, 0), Vector2(-12.0 * dir, -20), Vector2(-12.0 * dir, 20)])
-	p.position = Vector2(48, 48)
-	b.add_child(p)
+func _tap(id: String) -> void:
+	match id:
+		"exit": vehicle.try_exit()
+		"camera": vehicle.cycle_camera()
+		"siren": vehicle.call("toggle_siren")
+		"horn": AudioManager.play_at("siren_yelp" if _police() else "tyre_burst", vehicle.global_position, -4.0, 0.55)
+		"lights": _toggle_lamps()
+		"hazard": _toggle_hazard()
 
-func _set_finger(idx: int, pos: Vector2) -> void:
-	var hit: Array = []
-	for h in _holds:
-		if h[0].get_global_rect().has_point(pos):
-			hit = h
-	var old: Array = _fingers.get(idx, [])
-	if old == hit:
+func _apply() -> void:
+	if controller == null:
 		return
-	if not old.is_empty():
-		old[1].call(false)
-		old[0].modulate = Color.WHITE
-	if hit.is_empty():
-		_fingers.erase(idx)
-	else:
-		_fingers[idx] = hit
-		hit[1].call(true)
-		hit[0].modulate = Color(1.5, 1.5, 1.5)
+	var held := _fingers.values()
+	controller.touch_steer = float("left" in held) - float("right" in held)
+	controller.touch_throttle = float("gas" in held or "nos" in held)
+	controller.touch_brake = float("brake" in held)
+	controller.touch_handbrake = "handbrake" in held
+	_nos = "nos" in held
 
 func _release_all() -> void:
 	_look.clear()
-	for idx in _fingers.keys():
-		_set_finger(idx, Vector2(-1, -1))
+	if not _fingers.is_empty():
+		_fingers.clear()
+		_apply()
 
-func _make_hold_btn(parent: Control, txt: String, preset: int, off: Vector2, sz: Vector2, cb: Callable, bg: Color = Color(0.12, 0.08, 0.20, 0.78)) -> Button:
-	var b := Button.new()
-	b.text = txt
-	b.set_anchors_preset(preset)
-	b.offset_left = off.x
-	b.offset_top = off.y
-	b.offset_right = off.x + sz.x
-	b.offset_bottom = off.y + sz.y
-	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_size_override("font_size", 18)
-	b.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 1.0))
-	b.add_theme_stylebox_override("normal", _glass_style(bg, Color(0.84, 0.48, 1.0, 0.82), 18, 2))
-	b.add_theme_stylebox_override("pressed", _glass_style(bg.lightened(0.25), Color(1.0, 1.0, 1.0, 1.0), 18, 2))
-	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_holds.append([b, cb])
-	parent.add_child(b)
-	return b
+func _toggle_lamps() -> void:
+	if _lamps.is_empty():
+		for x in [-0.75, 0.75]:
+			var l := SpotLight3D.new()
+			l.position = Vector3(x, 1.1, 2.7)
+			l.rotation.y = PI
+			l.spot_range = 35.0
+			l.spot_angle = 30.0
+			l.light_energy = 6.0
+			l.visible = false
+			vehicle.add_child(l)
+			_lamps.append(l)
+	for l in _lamps:
+		l.visible = not l.visible
 
-func _make_tap_btn(parent: Control, txt: String, preset: int, off: Vector2, sz: Vector2, cb: Callable, bg: Color = Color(0.56, 0.20, 0.86, 0.88)) -> Button:
-	var b := Button.new()
-	b.text = txt
-	b.set_anchors_preset(preset)
-	b.offset_left = off.x
-	b.offset_top = off.y
-	b.offset_right = off.x + sz.x
-	b.offset_bottom = off.y + sz.y
-	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_size_override("font_size", 16)
-	b.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 1.0))
-	b.add_theme_stylebox_override("normal", _glass_style(bg, Color(0.92, 0.72, 1.0, 0.90), 14, 2))
-	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_taps.append([b, cb])
-	parent.add_child(b)
-	return b
+func _toggle_hazard() -> void:
+	_hazard = not _hazard
+	if _blink.is_empty():
+		for p in [Vector3(-1, 1, 2.7), Vector3(1, 1, 2.7), Vector3(-1, 1, -2.7), Vector3(1, 1, -2.7)]:
+			var l := OmniLight3D.new()
+			l.position = p
+			l.light_color = Color(1.0, 0.55, 0.05)
+			l.omni_range = 3.0
+			l.light_energy = 4.0
+			vehicle.add_child(l)
+			_blink.append(l)
 
-func _glass_style(bg: Color, border: Color, radius: int, bw: int) -> StyleBoxFlat:
+func _process(delta: float) -> void:
+	_t += delta
+	var wreck: bool = vehicle == null or vehicle.is_wrecked()
+	for l in _blink:
+		l.visible = _hazard and not wreck and fmod(_t, 0.8) < 0.4
+	if wreck:
+		for l in _lamps:
+			l.visible = false
+	if not visible or wreck:
+		return
+	_fuel = maxf(0.05, _fuel - delta * _speed * 0.000006)
+	if _nos and _nitro > 0.0 and _speed < 210.0:
+		_nitro = maxf(0.0, _nitro - delta * 0.25)
+		vehicle.apply_central_force(vehicle.global_basis.z * vehicle.mass * 9.0)
+	elif not _nos:
+		_nitro = minf(1.0, _nitro + delta * 0.06)
+	_root.queue_redraw()
+
+func _text(p: Vector2, txt: String, size: float, col: Color = WHITE) -> void:
+	var f := ThemeDB.fallback_font
+	var fs := maxi(8, int(size * _s()))
+	var w := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	_root.draw_string(f, p + Vector2(-w * 0.5, fs * 0.36), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+func _box(r: Rect2, radius: float, fill: Color, edge: Color, bw: float = 2.0) -> void:
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(bw)
-	sb.set_corner_radius_all(radius)
-	return sb
+	sb.bg_color = fill
+	sb.border_color = edge
+	sb.set_border_width_all(maxi(1, int(bw * _s())))
+	sb.set_corner_radius_all(int(radius * _s()))
+	_root.draw_style_box(sb, r)
+
+func _line(c: Vector2, pts: Array, col: Color, w: float = 3.0) -> void:
+	var out := PackedVector2Array()
+	for p in pts:
+		out.append(c + p * _s())
+	_root.draw_polyline(out, col, w * _s(), true)
+
+func _bar(p: Vector2, w: float, val: float) -> void:
+	var s := _s()
+	_box(Rect2(p, Vector2(w, 7) * s), 3.5, Color(0, 0, 0, 0.6), Color(0, 0, 0, 0))
+	var n := 24
+	for i in int(n * val):
+		_root.draw_rect(Rect2(p + Vector2(i * w / n, 0) * s, Vector2(w / n + 0.6, 7) * s), PINK.lerp(CYAN, float(i) / n))
+
+func _paint() -> void:
+	var s := _s()
+	var held := _fingers.values()
+	var b := _buttons()
+	for id in b:
+		if id == "camera":
+			continue
+		var v: Array = b[id]
+		var c := _pt(v[0], v[1], v[4])
+		var on: bool = id in held or (id == "hazard" and _hazard) or (id == "siren" and bool(vehicle.get("siren_on")))
+		var fill := Color(0.30, 0.24, 0.45, 0.85) if on else FILL
+		if id == "brake" or id == "gas":
+			var hw: float = v[2] * s
+			var hh: float = v[3] * s
+			_box(Rect2(c - Vector2(hw, hh), Vector2(hw, hh) * 2.0), 18, fill, EDGE, 3)
+			var iw: float = 46.0 * s if id == "brake" else 27.0 * s
+			var ih: float = 26.0 * s if id == "brake" else 62.0 * s
+			var top: float = c.y - ih - (8.0 if id == "brake" else 12.0) * s
+			for i in 24:
+				var k := float(i) / 23.0
+				_root.draw_rect(Rect2(c.x - iw, top + k * ih * 1.9, iw * 2.0, ih * 1.9 / 23.0 + 1.0), CYAN.lerp(PINK, k))
+			if id == "brake":
+				for i in 3:
+					_root.draw_rect(Rect2(c.x - iw + 5 * s, top + (10 + i * 13) * s, iw * 2 - 10 * s, 5 * s), FILL)
+			else:
+				for i in 6:
+					for j in 2:
+						_root.draw_circle(Vector2(c.x + (j * 18 - 9) * s, top + (14 + i * 17) * s), 4 * s, FILL)
+			_text(Vector2(c.x, _pt(0, 618, 0).y), v[5], 13)
+			continue
+		var r: float = v[2] * s
+		_root.draw_circle(c, r, fill)
+		_root.draw_arc(c, r, 0, TAU, 48, CYAN if id == "nos" else EDGE, 2.5 * s, true)
+		if v[5] != "":
+			_text(c + Vector2(0, v[3] + 14) * s, v[5], 12)
+		match id:
+			"left", "right":
+				var d: float = -1.0 if id == "left" else 1.0
+				_line(c, [Vector2(-10 * d, -26), Vector2(14 * d, 0)], CYAN, 9)
+				_line(c, [Vector2(14 * d, 0), Vector2(-10 * d, 26)], PINK, 9)
+			"nos": _text(c, "NOS", 19, CYAN)
+			"horn": _line(c, [Vector2(-16, -5), Vector2(2, -5), Vector2(17, -13), Vector2(17, 11), Vector2(2, 3), Vector2(-16, 3), Vector2(-16, -5), Vector2(-8, 3), Vector2(-6, 13), Vector2(0, 13), Vector2(-2, 3)], WHITE)
+			"siren":
+				_line(c, [Vector2(-12, 12), Vector2(-9, -2), Vector2(-4, -8), Vector2(4, -8), Vector2(9, -2), Vector2(12, 12), Vector2(-15, 12)], WHITE)
+				for a in [Vector2(0, -1), Vector2(-0.8, -0.6), Vector2(0.8, -0.6)]:
+					_line(c, [a * 14.0 + Vector2(0, -1), a * 21.0 + Vector2(0, -1)], WHITE)
+			"lights":
+				_line(c, [Vector2(0, -13), Vector2(8, -11), Vector2(14, 0), Vector2(8, 11), Vector2(0, 13), Vector2(0, -13)], WHITE)
+				for y in [-9, -3, 3, 9]:
+					_line(c, [Vector2(-18, y), Vector2(-5, y)], WHITE, 2.5)
+			"hazard":
+				_line(c, [Vector2(0, -16), Vector2(18, 13), Vector2(-18, 13), Vector2(0, -16)], WHITE)
+				_line(c, [Vector2(0, -5), Vector2(8, 8), Vector2(-8, 8), Vector2(0, -5)], WHITE, 2)
+			"handbrake":
+				_root.draw_arc(c, 13 * s, 0, TAU, 32, WHITE, 2.5 * s, true)
+				for a in [0.0, PI]:
+					_root.draw_arc(c, 20 * s, a - 0.7, a + 0.7, 16, WHITE, 2.5 * s, true)
+				_text(c, "P", 18)
+			"exit":
+				_line(c, [Vector2(3, -9), Vector2(3, -16), Vector2(-15, -16), Vector2(-15, 16), Vector2(3, 16), Vector2(3, 9)], WHITE)
+				_line(c, [Vector2(-6, 0), Vector2(17, 0), Vector2(9, -8)], WHITE)
+				_line(c, [Vector2(17, 0), Vector2(9, 8)], WHITE)
+	_paint_cluster()
+
+func _paint_cluster() -> void:
+	var s := _s()
+	var c := _pt(725, 640, 0)
+	var panel := PackedVector2Array()
+	for p in [Vector2(480, 671), Vector2(515, 632), Vector2(555, 625), Vector2(580, 583), Vector2(870, 583), Vector2(896, 625), Vector2(936, 632), Vector2(968, 671)]:
+		panel.append(_pt(p.x, p.y, 0))
+	_root.draw_colored_polygon(panel, Color(0.08, 0.09, 0.15, 0.88))
+	_root.draw_circle(c, 88 * s, Color(0.05, 0.06, 0.11, 0.97))
+	var a0 := PI * 0.94
+	var span := PI * 1.12
+	_root.draw_arc(c, 86 * s, a0, a0 + span, 64, Color(1, 1, 1, 0.25), 3 * s, true)
+	_root.draw_arc(c, 86 * s, a0, a0 + span * clampf(_rpm / 8000.0, 0.0, 1.0), 64, CYAN, 5 * s, true)
+	_root.draw_arc(c, 86 * s, a0 + span * 0.8, a0 + span, 24, Color(1.0, 0.3, 0.35), 5 * s, true)
+	for i in 9:
+		var dir := Vector2.from_angle(a0 + span * i / 8.0)
+		_root.draw_line(c + dir * 76 * s, c + dir * 83 * s, WHITE, 2 * s, true)
+		_text(c + dir * 65 * s, str(i), 14, Color(1.0, 0.4, 0.45) if i >= 7 else WHITE)
+	_text(_pt(725, 625, 0), str(int(round(_speed))), 42, CYAN)
+	_text(_pt(725, 652, 0), "КМ/Ч", 13)
+	_text(_pt(602, 606, 0), _gear, 28, CYAN)
+	_text(_pt(583, 642, 0), "БЕНЗИН: %d%%" % int(_fuel * 100), 12)
+	_bar(_pt(532, 652, 0), 100, _fuel)
+	_text(_pt(848, 599, 0), "НИТРО", 12)
+	_text(_pt(844, 613, 0), "[%d%%]" % int(_nitro * 100), 11)
+	var hp: float = clampf(vehicle.health / 100.0, 0.0, 1.0)
+	_text(_pt(866, 642, 0), "ПРОЧНОСТЬ: %d%%" % int(hp * 100), 12)
+	_bar(_pt(831, 652, 0), 100, hp)

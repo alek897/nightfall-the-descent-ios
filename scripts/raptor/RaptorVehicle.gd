@@ -378,7 +378,7 @@ func _show_ui(on: bool) -> void:
 	if scene != null:
 		var touch := scene.get_node_or_null("TouchControls")
 		if touch != null:
-			touch.visible = not on
+			touch.visible = true
 
 func _calc_aabb(node: Node3D) -> AABB:
 	var result := AABB()
@@ -443,6 +443,8 @@ func _safe_exit_position() -> Vector3:
 	return global_position + Vector3.UP * 3.0
 
 func _physics_process(delta: float) -> void:
+	if _wrecked:
+		return
 	if drive_state == DriveState.DRIVING and is_instance_valid(_driver_node):
 		# водитель едет вместе с машиной: полиция и розыск видят настоящую позицию
 		_driver_node.global_position = global_position
@@ -829,7 +831,7 @@ func toggle_driver_door(open: bool) -> void:
 	door_state_changed.emit("FL", open)
 
 func try_enter(driver: Node3D) -> bool:
-	if drive_state != DriveState.PARKED or driver == null:
+	if _wrecked or drive_state != DriveState.PARKED or driver == null:
 		return false
 	if global_position.distance_to(driver.global_position) > interact_distance + 2.2:
 		return false
@@ -846,6 +848,8 @@ func try_enter(driver: Node3D) -> bool:
 		driver.camera_rig.is_crouching = false
 	toggle_driver_door(true)
 	await get_tree().create_timer(0.42).timeout
+	if _wrecked:
+		return false
 	driver.visible = false
 	driver.set_physics_process(false)
 	_driver_layer = driver.collision_layer
@@ -854,6 +858,8 @@ func try_enter(driver: Node3D) -> bool:
 	driver.collision_mask = 0
 	toggle_driver_door(false)
 	await get_tree().create_timer(0.32).timeout
+	if _wrecked:
+		return false
 	drive_state = DriveState.DRIVING
 	current_gear = Gear.D
 	if _cam != null:
@@ -878,6 +884,8 @@ func try_exit() -> bool:
 	handbrake_input = false
 	toggle_driver_door(true)
 	await get_tree().create_timer(0.42).timeout
+	if _wrecked:
+		return false
 	if is_instance_valid(_driver_node):
 		_driver_node.global_position = _safe_exit_position()
 		_driver_node.collision_layer = _driver_layer
@@ -899,8 +907,85 @@ func try_exit() -> bool:
 
 var _wrecked: bool = false
 
+func is_wrecked() -> bool:
+	return _wrecked
+
+func _eject_driver() -> void:
+	var d := _driver_node
+	_driver_node = null
+	var was := drive_state
+	drive_state = DriveState.PARKED
+	if d == null or not is_instance_valid(d):
+		return
+	if d.collision_layer == 0:
+		d.collision_layer = _driver_layer
+		d.collision_mask = _driver_mask
+	d.global_position = _safe_exit_position()
+	d.visible = true
+	d.set_physics_process(true)
+	if _cam != null:
+		_cam.current = false
+	if d is Player:
+		d.vehicle = null
+		d.camera_rig.camera.current = true
+		d.take_damage(45.0)
+	if was != DriveState.ENTERING:
+		driver_exited.emit(d)
+	_show_ui(false)
+
+# деталь отрывается и летит как отдельное физическое тело
+func _detach(part: Node3D, is_wheel: bool) -> void:
+	var box := _node_box(part)
+	var center: Vector3 = global_transform * box.get_center()
+	var body := RigidBody3D.new()
+	body.mass = 25.0 if is_wheel else 18.0
+	body.collision_layer = 0
+	body.collision_mask = 1
+	var shape := CollisionShape3D.new()
+	if is_wheel:
+		var cyl := CylinderShape3D.new()
+		cyl.radius = _ref_r
+		cyl.height = 0.35
+		shape.shape = cyl
+		shape.rotation.z = PI * 0.5
+	else:
+		var b := BoxShape3D.new()
+		b.size = box.size.max(Vector3.ONE * 0.1)
+		shape.shape = b
+	body.add_child(shape)
+	get_parent().add_child(body)
+	body.global_transform = Transform3D(global_basis.orthonormalized(), center)
+	part.reparent(body, true)
+	body.add_collision_exception_with(self)
+	var out: Vector3 = center - global_position
+	out.y = 0.0
+	out = out.normalized()
+	body.linear_velocity = linear_velocity + out * randf_range(5.0, 10.0) + Vector3.UP * randf_range(4.0, 9.0)
+	body.angular_velocity = Vector3(randf_range(-9, 9), randf_range(-9, 9), randf_range(-9, 9))
+	get_tree().create_timer(25.0).timeout.connect(body.queue_free)
+
+func _break_apart() -> void:
+	for w in _wheels:
+		_detach(w["pivot"], true)
+		w["phys"].queue_free()
+	_wheels.clear()
+	for k in _doors:
+		_detach(_doors[k]["pivot"], false)
+	_doors.clear()
+	for k in _lids:
+		_detach(_lids[k]["pivot"], false)
+	_lids.clear()
+
 func _explode() -> void:
 	_wrecked = true
+	remove_from_group("enterable_vehicle")
+	engine_force = 0.0
+	brake = 10.0
+	if has_method("set_siren"):
+		call("set_siren", false)
+	for key in panes.keys():
+		break_pane(key)
+	_eject_driver()
 	var at: Vector3 = global_position + Vector3.UP
 	apply_central_impulse(Vector3.UP * mass * 5.0)
 	apply_torque_impulse(global_basis.z * mass * 1.5)
@@ -909,6 +994,7 @@ func _explode() -> void:
 	burnt.roughness = 1.0
 	for mi in find_children("*", "MeshInstance3D", true, false):
 		mi.material_override = burnt
+	_break_apart()
 	var light := OmniLight3D.new()
 	light.light_color = Color(1.0, 0.5, 0.15)
 	light.light_energy = 12.0

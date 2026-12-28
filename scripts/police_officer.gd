@@ -297,11 +297,6 @@ func _attach_ak74() -> void:
 		var grip_in_model := Vector3(0.65, -0.87, 0.0)
 		mesh.transform = Transform3D(turn * Basis.from_scale(Vector3.ONE * k), -(turn * grip_in_model) * k) * mesh.transform
 		_ak74_pivot.add_child(mesh)
-		var p := get_tree().current_scene.get_node_or_null("Player")
-		if p != null and p.wanted_stars >= 3:
-			mesh.visible = false
-			_ak74_pivot.add_child(preload("res://scripts/Shotgun.gd").mesh())
-			set_meta("shotgun", true)
 
 	_muzzle_light = OmniLight3D.new()
 	_muzzle_light.name = "CopMuzzleFlash"
@@ -374,6 +369,24 @@ func _stun(duration: float, knock: Vector3, anim: String) -> void:
 	_melee_t = -1.0
 	_play_anim(anim, 0.08, 1.7, true)
 
+# удар дроби отбрасывает тело
+func _blast(d: Vector3) -> void:
+	var r = _body.rag
+	if r != null:
+		r._vel(r.HIP, d * 4.5 + Vector3.UP * 2.0)
+		r._vel(r.CHEST, d * 7.0 + Vector3.UP * 2.8)
+		r._vel(r.HEAD, d * 8.0 + Vector3.UP * 3.0)
+
+# только для экипажа Ford Explorer
+func give_shotgun() -> void:
+	if _ak74_pivot == null:
+		return
+	for c in _ak74_pivot.get_children():
+		if String(c.name).begins_with("CopAK74Mesh"):
+			c.visible = false
+	_ak74_pivot.add_child(preload("res://scripts/Shotgun.gd").mesh())
+	set_meta("shotgun", true)
+
 func _die(dir: Vector3, kind: String) -> void:
 	var at: Vector3 = head_point()
 	if has_meta("shotgun") and not disarmed:
@@ -389,6 +402,10 @@ func _die(dir: Vector3, kind: String) -> void:
 	if _muzzle_light != null:
 		_muzzle_light.visible = false
 	_body = CopBody.new()
+	var pl := get_tree().current_scene.get_node_or_null("Player")
+	var blast: bool = pl != null and pl.has_shotgun and pl.equipped_weapon == "ak74" and global_position.distance_to(pl.global_position) < 14.0
+	if blast:
+		get_tree().create_timer(0.0).timeout.connect(_blast.bind(Vector3(dir.x, 0.0, dir.z).normalized()))
 	if not _body.die(self, _skel, _anim_player, _ak74_pivot, kind, dir):
 		_body = null
 		_play_anim("fall", 0.14, 1.1, true)

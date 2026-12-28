@@ -537,6 +537,24 @@ func _solve_two_bone_ik(upper_idx: int, fore_idx: int, hand_idx: int, target_wor
 const Shotgun = preload("res://scripts/Shotgun.gd")
 var has_shotgun := false
 
+var _ak_stats := Vector2.ZERO
+
+# АК занимает тот же слот, что и дробовик: возвращаем модель и параметры
+func _restore_ak() -> void:
+	if not has_shotgun:
+		return
+	has_shotgun = false
+	for c in _ak74_pivot.get_children():
+		if String(c.name).begins_with("Shotgun"):
+			c.free()
+		elif c is Node3D and not c is Light3D:
+			c.visible = true
+	ak74_fire_rate = _ak_stats.x
+	ak74_reload_time = _ak_stats.y
+	ammo_mag_size = 30
+	ammo_mag = 30
+	ammo_reserve = 90
+
 func _give_shotgun() -> void:
 	if not has_shotgun:
 		has_shotgun = true
@@ -545,6 +563,7 @@ func _give_shotgun() -> void:
 			if c is Node3D and not c is Light3D:
 				c.visible = false
 		_ak74_pivot.add_child(Shotgun.mesh())
+		_ak_stats = Vector2(ak74_fire_rate, ak74_reload_time)
 		ak74_fire_rate = 0.9
 		ak74_reload_time = 2.4
 		equip_weapon("ak74")
@@ -617,6 +636,8 @@ func _pellets(cam: Camera3D) -> void:
 
 func collect(kind: String) -> void:
 	var msg := ""
+	if kind == "ak74":
+		_restore_ak()
 	if kind == "shotgun":
 		_give_shotgun()
 		msg = "ДРОБОВИК И ПАТРОНЫ"

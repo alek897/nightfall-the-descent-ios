@@ -172,7 +172,7 @@ var _response_cd := 0.0
 var _omon_wait := 0.0
 
 func _road_car(omon: bool, target: Node3D, k: int) -> Node:
-	var car: OMONRaptorVehicle = OMONRaptorVehicle.new() if omon else (ExplorerVehicle.new() if player.wanted_stars >= 3 else DodgeVehicle.new())
+	var car: OMONRaptorVehicle = OMONRaptorVehicle.new() if omon else (ExplorerVehicle.new() if player.wanted_stars >= 3 and randf() < 0.5 else DodgeVehicle.new())
 	var d := preload("res://scripts/police/RoadDriver.gd").new()
 	d.vehicle = car
 	d.target = target
@@ -186,6 +186,8 @@ func _road_car(omon: bool, target: Node3D, k: int) -> Node:
 		var crew: Array[Node3D] = []
 		for n in (randi_range(1, 2) if car is ExplorerVehicle else 2):
 			var cop: Node3D = _spawn_cop(car.position, [])
+			if car is ExplorerVehicle:
+				cop.call("give_shotgun")
 			cop.call("set_in_vehicle")
 			crew.append(cop)
 		car.set_meta("crew", crew)

@@ -105,14 +105,23 @@ var _smoke: CPUParticles3D = null
 var _shake: float = 0.0
 var _cam_yaw: float = 0.0
 var _ref_r: float = 0.43
+var _lids: Dictionary = {}          # "hood"/"trunk" -> {pivot, angle, open}
+var _home: Vector3 = Vector3.ZERO
+var _look_yaw: float = 0.0
+var _look_pitch: float = 0.0
+var _look_idle: float = 10.0
+var cam_preset: int = 1
+const CAM_PRESETS: Array = [[5.8, 1.3], [7.6, 1.7], [10.8, 2.9]]  # дистанция, высота
 
 func _ready() -> void:
 	mass = 2500.0
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = Vector3(0.0, 0.5, 0.05)
 	angular_damp = 0.6
-	collision_layer = 4
-	collision_mask = 1 | 2 | 4
+	# отдельный слой машин (8): бойцы и игрок упираются в кузов, но не могут его толкнуть и подбросить
+	collision_layer = 8
+	collision_mask = 1 | 8
+	_home = position
 	add_to_group("enterable_vehicle")
 	add_to_group("car_body")
 
@@ -202,6 +211,7 @@ func _load_raptor_model() -> void:
 
 	_build_hit_geometry()
 	_build_doors()
+	_build_lids()
 	_steering_wheel = _find_node(_model_root, "steeringwheel")
 	if _steering_wheel != null:
 		var sp := _pivot_at(_steering_wheel, _node_box(_steering_wheel).get_center())
@@ -295,6 +305,33 @@ func _build_doors() -> void:
 			if win != null:
 				win.reparent(pivot, true)
 		_doors[d[0]] = {"pivot": pivot, "side": side}
+
+# капот открывается от лобового стекла, задний борт — вниз
+func _build_lids() -> void:
+	for d in [["hood", "bonnet", -50.0], ["trunk", "boot", -88.0]]:
+		var part: Node3D = _find_node(_model_root, d[1])
+		if part == null:
+			continue
+		var bx := _node_box(part)
+		var c := bx.get_center()
+		var at := Vector3(c.x, bx.end.y - 0.06, bx.position.z) if d[0] == "hood" else Vector3(c.x, bx.position.y + 0.04, c.z)
+		_lids[d[0]] = {"pivot": _pivot_at(part, at), "angle": deg_to_rad(d[2]), "open": false}
+
+func toggle_lid(key: String) -> bool:
+	if not _lids.has(key):
+		return false
+	var l: Dictionary = _lids[key]
+	l["open"] = not l["open"]
+	var tw := create_tween()
+	tw.tween_property(l["pivot"], "rotation:x", float(l["angle"]) if l["open"] else 0.0, 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_audio.play_door(l["open"])
+	return l["open"]
+
+func _close_all_doors() -> void:
+	for k in _doors:
+		var p: Node3D = _doors[k]["pivot"]
+		if absf(p.rotation.y) > 0.05:
+			create_tween().tween_property(p, "rotation:y", 0.0, 0.35)
 
 func set_door(key: String, open: bool) -> void:
 	if not _doors.has(key):
@@ -418,6 +455,18 @@ func _physics_process(delta: float) -> void:
 		_flip_time = 0.0
 		global_transform = Transform3D(Basis(Vector3.UP, global_rotation.y), global_position + Vector3.UP * 1.2)
 		angular_velocity = Vector3.ZERO
+
+	# страховка: если машину всё же выбросило из мира или раскрутило — гасим и возвращаем
+	if not global_position.is_finite() or global_position.y < -15.0 or global_position.y > 25.0:
+		var back_to: Vector3 = _home if not global_position.is_finite() else Vector3(global_position.x, _home.y, global_position.z)
+		global_transform = Transform3D(Basis.IDENTITY, back_to + Vector3.UP * 0.5)
+		linear_velocity = Vector3.ZERO
+		angular_velocity = Vector3.ZERO
+		_prev_vel = Vector3.ZERO
+	if angular_velocity.length() > 4.0:
+		angular_velocity = angular_velocity.limit_length(4.0)
+	if linear_velocity.length() > 60.0:
+		linear_velocity = linear_velocity.limit_length(60.0)
 
 	var fwd: Vector3 = global_basis.z
 	var forward_speed: float = linear_velocity.dot(fwd)
@@ -709,15 +758,45 @@ func _run_over(speed_ms: float) -> void:
 			AudioManager.play_at("car_crash", c.global_position, -8.0, 1.3)
 			c.call("execute", linear_velocity.normalized())
 
+## свайп по свободной части экрана крутит камеру вокруг машины
+func cam_drag(rel: Vector2) -> void:
+	var h: float = maxf(get_viewport().get_visible_rect().size.y, 1.0)
+	var sens: float = clampf(SettingsManager.look_sensitivity / 60.0, 0.35, 2.2)
+	_look_yaw = wrapf(_look_yaw - rel.x / h * deg_to_rad(195.0) * sens, -PI, PI)
+	_look_pitch = clampf(_look_pitch + rel.y / h * deg_to_rad(120.0) * sens, -0.2, 0.9)
+	_look_idle = 0.0
+
+func cycle_camera() -> int:
+	cam_preset = (cam_preset + 1) % CAM_PRESETS.size()
+	_look_yaw = 0.0
+	_look_pitch = 0.0
+	return cam_preset + 1
+
 func _process(delta: float) -> void:
-	if _cam == null or not _cam.current:
+	if _cam == null:
 		return
+	# камеру могла забрать обратно камера игрока (например, после киношного замедления)
+	if not _cam.current:
+		if drive_state != DriveState.DRIVING or not (_driver_node is Player):
+			return
+		if get_viewport().get_camera_3d() != _driver_node.camera_rig.camera:
+			return
+		_cam.current = true
 	var fwd: Vector3 = global_basis.z
-	var yaw: float = atan2(fwd.x, fwd.z)
-	_cam_yaw = lerp_angle(_cam_yaw, yaw, 1.0 - exp(-4.5 * delta))
-	var back := Vector3(-sin(_cam_yaw), 0.0, -cos(_cam_yaw))
+	if Vector2(fwd.x, fwd.z).length() > 0.25:
+		_cam_yaw = lerp_angle(_cam_yaw, atan2(fwd.x, fwd.z), 1.0 - exp(-4.5 * delta))
+	_look_idle += delta
+	if _look_idle > 2.0 and speed_kmh > 6.0:
+		_look_yaw = lerp_angle(_look_yaw, 0.0, 1.0 - exp(-3.0 * delta))
+		_look_pitch = lerpf(_look_pitch, 0.0, 1.0 - exp(-3.0 * delta))
+	var yaw: float = _cam_yaw + _look_yaw
+	var back := Vector3(-sin(yaw), 0.0, -cos(yaw))
 	var focus: Vector3 = global_position + Vector3.UP * 1.5
-	var want: Vector3 = focus + back * (7.6 + speed_kmh * 0.012) + Vector3.UP * 1.7
+	var dist: float = float(CAM_PRESETS[cam_preset][0]) + speed_kmh * 0.012
+	var height: float = float(CAM_PRESETS[cam_preset][1])
+	var radius: float = Vector2(dist, height).length()
+	var elev: float = clampf(atan2(height, dist) + _look_pitch, 0.04, 1.2)
+	var want: Vector3 = focus + back * cos(elev) * radius + Vector3.UP * sin(elev) * radius
 	var q := PhysicsRayQueryParameters3D.create(focus, want, 1)
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	if not hit.is_empty():
@@ -776,7 +855,10 @@ func try_enter(driver: Node3D) -> bool:
 	if _cam != null:
 		_cam_yaw = atan2(global_basis.z.x, global_basis.z.z)
 		_cam.global_position = global_position - global_basis.z * 7.6 + Vector3.UP * 3.2
+		_look_yaw = 0.0
+		_look_pitch = 0.0
 		_cam.current = true
+	_close_all_doors()
 	_show_ui(true)
 	driver_entered.emit(driver)
 	return true

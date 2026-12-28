@@ -36,7 +36,7 @@ func _player(stream: AudioStream, dist: float) -> AudioStreamPlayer3D:
 # узел без позиции — держим источники на машине
 func _process(_delta: float) -> void:
 	var car := get_parent() as Node3D
-	if car != null:
+	if car != null and car.global_position.is_finite():
 		for p in [_engine, _skid, _door]:
 			p.global_position = car.global_position + Vector3.UP
 

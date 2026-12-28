@@ -10,6 +10,7 @@ var _gear_lbl: Label
 var _holds: Array = []
 var _taps: Array = []
 var _fingers: Dictionary = {}
+var _look: Dictionary = {}   # палец -> последняя точка (камера)
 
 func _ready() -> void:
 	var root := Control.new()
@@ -46,8 +47,11 @@ func _ready() -> void:
 	vbox.add_child(_gear_lbl)
 
 	# Кнопки руля (слева снизу)
-	_make_hold_btn(root, "◀", Control.PRESET_BOTTOM_LEFT, Vector2(54, -138), Vector2(96, 96), func(p): controller.touch_steer = 1.0 if p else 0.0)
-	_make_hold_btn(root, "▶", Control.PRESET_BOTTOM_LEFT, Vector2(168, -138), Vector2(96, 96), func(p): controller.touch_steer = -1.0 if p else 0.0)
+	var left := _make_hold_btn(root, "", Control.PRESET_BOTTOM_LEFT, Vector2(54, -138), Vector2(96, 96), func(p): controller.touch_steer = 1.0 if p else 0.0)
+	var right := _make_hold_btn(root, "", Control.PRESET_BOTTOM_LEFT, Vector2(168, -138), Vector2(96, 96), func(p): controller.touch_steer = -1.0 if p else 0.0)
+	# стрелки рисуем сами: значков ◀ ▶ нет в шрифте на iPhone
+	_add_arrow(left, -1.0)
+	_add_arrow(right, 1.0)
 
 	# Педали (справа снизу)
 	_make_hold_btn(root, "ГАЗ", Control.PRESET_BOTTOM_RIGHT, Vector2(-178, -162), Vector2(124, 124), func(p): controller.touch_throttle = 1.0 if p else 0.0, Color(0.18, 0.62, 0.42, 0.85))
@@ -59,12 +63,23 @@ func _ready() -> void:
 		if vehicle != null:
 			vehicle.try_exit()
 	)
-	_make_tap_btn(root, "КАПОТ", Control.PRESET_TOP_RIGHT, Vector2(-180, 84), Vector2(132, 48), func(): vehicle.toggle_hood())
-	_make_tap_btn(root, "БАГАЖНИК", Control.PRESET_TOP_RIGHT, Vector2(-328, 84), Vector2(132, 48), func(): vehicle.toggle_trunk())
 	if vehicle != null and vehicle.has_method("toggle_siren"):
 		_make_tap_btn(root, "СИРЕНА", Control.PRESET_TOP_RIGHT, Vector2(-328, 26), Vector2(132, 48), func():
 			vehicle.call("toggle_siren")
 		, Color(0.22, 0.34, 0.90, 0.88))
+
+	_make_tap_btn(root, "БАГАЖНИК", Control.PRESET_TOP_RIGHT, Vector2(-328, 84), Vector2(132, 48), func():
+		if vehicle != null:
+			vehicle.toggle_lid("trunk")
+	)
+	_make_tap_btn(root, "КАПОТ", Control.PRESET_TOP_RIGHT, Vector2(-180, 84), Vector2(132, 48), func():
+		if vehicle != null:
+			vehicle.toggle_lid("hood")
+	)
+	_make_tap_btn(root, "КАМЕРА", Control.PRESET_TOP_LEFT, Vector2(48, 108), Vector2(172, 48), func():
+		if vehicle != null:
+			vehicle.cycle_camera()
+	)
 
 	if vehicle != null:
 		vehicle.speed_changed.connect(func(kmh: float, _rpm: float, g: String):
@@ -77,15 +92,32 @@ func _input(event: InputEvent) -> void:
 		_release_all()
 		return
 	if event is InputEventScreenTouch:
-		_set_finger(event.index, event.position if event.pressed else Vector2(-1, -1))
-		if event.pressed:
-			for t in _taps:
-				if t[0].get_global_rect().has_point(event.position):
-					t[1].call()
+		if not event.pressed or event.canceled:
+			_look.erase(event.index)
+			_set_finger(event.index, Vector2(-1, -1))
+			return
+		for t in _taps:
+			if t[0].get_global_rect().has_point(event.position):
+				t[1].call()
+				return
+		for h in _holds:
+			if h[0].get_global_rect().has_point(event.position):
+				_set_finger(event.index, event.position)
+				return
+		_look[event.index] = event.position
 	elif event is InputEventScreenDrag:
-		_set_finger(event.index, event.position)
-		if not _fingers.has(event.index) and vehicle != null:
-			vehicle.orbit(event.relative)
+		if _look.has(event.index):
+			if vehicle != null:
+				vehicle.cam_drag(event.position - _look[event.index])
+			_look[event.index] = event.position
+		else:
+			_set_finger(event.index, event.position)
+
+func _add_arrow(b: Button, dir: float) -> void:
+	var p := Polygon2D.new()
+	p.polygon = PackedVector2Array([Vector2(18.0 * dir, 0), Vector2(-12.0 * dir, -20), Vector2(-12.0 * dir, 20)])
+	p.position = Vector2(48, 48)
+	b.add_child(p)
 
 func _set_finger(idx: int, pos: Vector2) -> void:
 	var hit: Array = []
@@ -106,6 +138,7 @@ func _set_finger(idx: int, pos: Vector2) -> void:
 		hit[0].modulate = Color(1.5, 1.5, 1.5)
 
 func _release_all() -> void:
+	_look.clear()
 	for idx in _fingers.keys():
 		_set_finger(idx, Vector2(-1, -1))
 

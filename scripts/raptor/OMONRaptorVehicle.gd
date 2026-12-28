@@ -52,6 +52,8 @@ func _ready() -> void:
 
 	driver_entered.connect(func(d):
 		ai_state = AIState.PLAYER_DRIVEN
+		if siren_on and _siren_player.stream != null and not _siren_player.playing:
+			_siren_player.play()
 		player_entered_omon_car.emit(d)
 	)
 	driver_exited.connect(func(d):
@@ -111,7 +113,12 @@ func _setup_siren_lights_and_audio() -> void:
 
 	_siren_player = AudioStreamPlayer3D.new()
 	_siren_player.max_distance = 90.0
-	_siren_player.stream = siren_audio_stream
+	_siren_player.unit_size = 9.0
+	_siren_player.volume_db = -8.0
+	_siren_player.bus = "World"
+	# своего звука у сирены не было — берём петлю из игры
+	_siren_player.stream = siren_audio_stream if siren_audio_stream != null else AudioManager.make_loop("siren_wail")
+	_siren_player.position = Vector3(0.0, 2.2, 0.2)
 	add_child(_siren_player)
 
 func set_siren(enabled: bool) -> void:
@@ -191,6 +198,11 @@ func deploy_squad(squad: Array[Node3D], target_player: Node3D) -> void:
 	drive_state = DriveState.PARKED
 	engine_force = 0.0
 	brake = max_handbrake_force
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	_prev_vel = Vector3.ZERO
+	if _siren_player != null:
+		_siren_player.stop()  # мигалка горит, сирену глушим — слышно бойцов
 	await get_tree().create_timer(0.35).timeout
 	open_all_doors(true)
 	await get_tree().create_timer(0.4).timeout

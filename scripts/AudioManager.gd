@@ -46,6 +46,9 @@ const MIX := {"cop_shout": [-9.0, 2.5, 45.0], "cop_pain": [-9.0, 2.0, 30.0], "co
 	"player_pain": [-10.0, 2.0, 20.0], "punch": [-6.0, 2.5, 30.0], "whoosh": [-8.0, 1.5, 12.0],
 	"shell": [-6.0, 1.5, 12.0], "bodyfall": [-3.0, 3.0, 35.0], "pistol": [0.0, 14.0, 160.0]}
 
+# все боевые звуки грузятся при старте, а не в момент первого выстрела
+const PRELOAD_BANKS := ["bodyfall", "cap_land", "cap_off", "car_crash", "cop_death", "cop_pain", "door_close", "door_open", "engine_loop", "engine_start", "glass_shatter", "glasses_land", "glasses_off", "heli_alarm", "heli_explosion", "heli_fire", "heli_gun", "heli_horn", "heli_metal", "heli_radio", "heli_rotor", "heli_turbine", "impact_concrete", "impact_flesh", "impact_glass", "impact_metal", "impact_wood", "pistol", "player_pain", "punch", "punch_heavy", "ricochet", "shell", "siren_wail", "siren_yelp", "skid_loop", "tyre_burst", "weapon_drop", "weapon_knock", "whizz", "whoosh"]
+
 func _make_bus(bus: String, wet: float, room: float) -> void:
 	if AudioServer.get_bus_index(bus) >= 0:
 		return
@@ -65,6 +68,9 @@ func _ready() -> void:
 	_make_bus("World", 0.1, 0.55)
 	_rng.randomize()
 	process_mode = Node.PROCESS_MODE_ALWAYS
+
+	for bank in PRELOAD_BANKS:
+		_bank_get(bank)
 
 	_stream_ui_back = load(PATH_UI_BACK) as AudioStreamWAV
 	_stream_ui_apply = load(PATH_UI_APPLY) as AudioStreamWAV

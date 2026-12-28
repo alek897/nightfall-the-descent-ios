@@ -49,7 +49,6 @@ func _ready() -> void:
 	var spawn: Vector3 = world.ground(3.0, 3.0)
 	player.spawn_position = spawn
 	player.global_position = spawn
-	player.set_physics_process(true)
 	touch_controls.setup(player, player.camera_rig)
 	_setup_omon_ai_manager()
 	_spawn_player_raptor()
@@ -67,6 +66,16 @@ func _ready() -> void:
 	map.touch = touch_controls
 	map.car = get_node_or_null("FordRaptor")
 	add_child(map)
+	await _prewarm()
+	player.set_physics_process(true)
+
+func _prewarm() -> void:
+	for p in ["ford_f150_raptor_police", "dodge_police", "ford_f150_raptor"]:
+		RaptorVehicle.hit_data("res://assets/models/%s.glb" % p)
+	await Prewarm.run(self, ["res://assets/models/ford_f150_raptor_police.glb", "res://assets/models/dodge_police.glb",
+		"res://assets/models/ford_f150_raptor.glb", "res://assets/models/police_officer.glb",
+		"res://assets/models/omon.glb", "res://assets/models/ak74.glb",
+		"res://assets/audio/combat/door_open_1.wav", "res://assets/audio/combat/door_close_1.wav"])
 
 func _process(delta: float) -> void:
 	if player != null and not has_node("Arrest"):
@@ -101,11 +110,26 @@ func _process(delta: float) -> void:
 		if _reinforce_timer >= 10.0:
 			_reinforce_timer = 0.0
 			_check_police_reinforcements()
+			_cleanup_corpses()
 	else:
 		_unseen_timer = 0.0
 		player.set_meta("wanted_evading", false)
 
 
+
+# тела не копятся бесконечно: дальние лишние трупы убираются
+func _cleanup_corpses() -> void:
+	var dead: Array = []
+	for c in get_tree().get_nodes_in_group("police"):
+		if c.get("hp") != null and float(c.get("hp")) <= 0.0:
+			dead.append(c)
+	var extra: int = dead.size() - 6
+	for c in dead:
+		if extra <= 0:
+			break
+		if c.global_position.distance_to(player.global_position) > 25.0:
+			c.queue_free()
+			extra -= 1
 
 func _spawn_player_raptor() -> void:
 	if not ResourceLoader.exists("res://scripts/raptor/RaptorVehicle.gd"):
@@ -133,7 +157,10 @@ func _setup_omon_ai_manager() -> void:
 	)
 
 # убираем прошлый отряд и грузовик, чтобы они не копились и не тормозили iPhone
+var _squad_gen: int = 0
+
 func _cleanup_omon() -> void:
+	_squad_gen += 1
 	if _omon_squad_manager != null:
 		for sq in _omon_squad_manager.active_squads:
 			if is_instance_valid(sq):
@@ -181,6 +208,7 @@ func _dispatch_patrol() -> void:
 
 func _dispatch_omon_squad() -> void:
 	_cleanup_omon()
+	var gen: int = _squad_gen
 	var omon_script := load("res://scripts/omon_officer.gd") as GDScript
 	if omon_script == null:
 		return
@@ -200,6 +228,10 @@ func _dispatch_omon_squad() -> void:
 
 	var squad: Array[Node3D] = []
 	for i in 4:
+		# по одному бойцу за кадр — без рывка при спавне отряда
+		await get_tree().process_frame
+		if gen != _squad_gen or not is_instance_valid(omon_car):
+			return
 		var trooper: Node3D = omon_script.new() as Node3D
 		trooper.position = spawn_pos
 		add_child(trooper)
@@ -639,9 +671,10 @@ func _build_gta6_lighting() -> void:
 	sun.rotation_degrees = Vector3(-42.0, -58.0, 0.0)
 	sun.light_color = Color(1.0, 0.95, 0.86, 1.0)
 	sun.light_energy = 1.65
-	sun.shadow_enabled = true
+	sun.shadow_enabled = SettingsManager.shadows_reflections
 	sun.shadow_bias = 0.05
-	sun.directional_shadow_max_distance = 90.0
+	sun.directional_shadow_max_distance = 40.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	add_child(sun)
 	_sun = sun
 
@@ -702,6 +735,9 @@ func _build_neon_boulevard_lamps() -> void:
 		light.light_energy = 3.2
 		light.omni_range = 19.0
 		light.omni_attenuation = 1.2
+		light.distance_fade_enabled = true
+		light.distance_fade_begin = 35.0
+		light.distance_fade_length = 10.0
 		add_child(light)
 
 func _build_house_door_marker() -> void:

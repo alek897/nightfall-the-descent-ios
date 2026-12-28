@@ -3,7 +3,7 @@ extends Node
 const SETTINGS_PATH := "user://settings.cfg"
 
 # Default Video settings
-const DEFAULT_VIDEO_QUALITY := 3        # 0=Низкое, 1=Среднее, 2=Высокое, 3=УЛЬТРА
+const DEFAULT_VIDEO_QUALITY := 2        # 0=Низкое, 1=Среднее, 2=Высокое, 3=УЛЬТРА
 const DEFAULT_FPS_INDEX := 1            # 0=30, 1=60, 2=90, 3=Макс
 const DEFAULT_DRAW_DISTANCE := 85.0     # 30..100%
 const DEFAULT_SHADOWS_REFLECTIONS := true
@@ -77,6 +77,9 @@ func apply_settings() -> void:
 
 	var scales := [0.65, 0.78, 0.90, 1.0]
 	var clamped_q: int = clampi(video_quality, 0, scales.size() - 1)
+	# на телефоне 3D рендерится ниже разрешения экрана (интерфейс остаётся чётким)
+	if OS.has_feature("mobile"):
+		scales = [0.55, 0.65, 0.75, 0.85]
 	get_viewport().scaling_3d_scale = scales[clamped_q]
 
 	settings_changed.emit()

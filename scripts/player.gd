@@ -1191,7 +1191,12 @@ func _on_kill(victim: Object) -> void:
 		kc.start(v, global_position)
 	else:
 		Engine.time_scale = 0.35
-		get_tree().create_timer(0.3, true, false, true).timeout.connect(func(): Engine.time_scale = 1.0)
+		get_tree().create_timer(0.3, true, false, true).timeout.connect(_end_kill_slowmo)
+
+# не сбиваем замедление киношной камеры, если она уже началась
+func _end_kill_slowmo() -> void:
+	if not get_tree().has_group("killcam"):
+		Engine.time_scale = 1.0
 
 func take_damage(amount: float) -> void:
 	if is_dead or god_mode or _td_t >= 0.0:

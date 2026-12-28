@@ -10,11 +10,11 @@ func _ready() -> void:
 	_city_spawn_points = [Vector3(-40, 0.05, -40), Vector3(40, 0.05, -40), Vector3(-40, 0.05, 40), Vector3(40, 0.05, 40)]
 	_build_gta6_environment()
 	_build_gta6_lighting()
-	_slab(Vector3(0, -0.5, 0), Vector3(320, 1, 320), Color(0.24, 0.25, 0.27))
-	for p in [Vector3(-8, 0.6, -6), Vector3(8, 0.6, -6), Vector3(-14, 0.6, 8), Vector3(14, 0.6, 8), Vector3(0, 0.6, -16)]:
-		_slab(p, Vector3(4, 1.2, 0.8), Color(0.55, 0.5, 0.42))
-	for x in [-18, 0, 18]:
-		_slab(Vector3(x, 2, -30), Vector3(10, 4, 1), Color(0.4, 0.22, 0.18))
+	_slab(Vector3(0, -0.52, 0), Vector3(320, 1, 320), Color(0.3, 0.35, 0.2))
+	get_child(-1).get_child(0).visible = false
+	_range = preload("res://scripts/RangeLevel.gd").new()
+	add_child(_range)
+	_daylight()
 	player.spawn_position = Vector3(0, 0.1, 6)
 	player.global_position = player.spawn_position
 	touch_controls.setup(player, player.camera_rig)
@@ -27,6 +27,37 @@ func _ready() -> void:
 		raptor.rotation_degrees = Vector3(0.0, 160.0, 0.0)
 	_start_ambient()
 	_build_panel()
+	player.set_physics_process(false)
+	await _prewarm()
+	player.set_physics_process(true)
+
+var _range: Node3D
+
+# ясный день вместо городского заката
+func _daylight() -> void:
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.3, 0.5, 0.82)
+	sky_mat.sky_horizon_color = Color(0.8, 0.82, 0.82)
+	sky_mat.ground_horizon_color = Color(0.7, 0.68, 0.6)
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.8
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.78, 0.8, 0.82)
+	env.fog_density = 0.004
+	env.fog_sky_affect = 0.0
+	for w in find_children("*", "WorldEnvironment", true, false):
+		w.environment = env
+	for l in find_children("*", "DirectionalLight3D", true, false):
+		l.light_color = Color(1.0, 0.93, 0.8)
+		l.light_energy = 1.2
+		l.directional_shadow_max_distance = 45.0
+		l.look_at_from_position(Vector3(5.5, 6.2, 4.5), Vector3.ZERO)
 
 func _start_ambient() -> void:
 	var src := load("res://assets/audio/polygon_ambient.wav") as AudioStreamWAV
@@ -150,7 +181,7 @@ func _build_panel() -> void:
 			player.god_mode = not player.god_mode
 			touch_controls._show_toast("БЕССМЕРТИЕ: " + ("ВКЛ" if player.god_mode else "ВЫКЛ"), 1.4)],
 		["РАПТОР СЮДА", func(): _bring_car(false)], ["ПОЛИЦ. РАПТОР", func(): _bring_car(true)],
-		["ТЕСТ ЗВУКА", _sound_test],
+		["ТЕСТ ЗВУКА", _sound_test], ["МИШЕНИ ЗАНОВО", func(): _range.reset()],
 		["ДОМОЙ", func(): get_tree().change_scene_to_file.call_deferred("res://scenes/Game.tscn")]]
 	var row: HBoxContainer = null
 	for i in items.size():

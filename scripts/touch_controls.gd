@@ -428,6 +428,14 @@ func _confirm_wheel_selection() -> void:
 
 # ==================== МУЛЬТИТАЧ ВВОД ====================
 func _input(event: InputEvent) -> void:
+	if player != null and player.vehicle != null:
+		if event is InputEventScreenTouch and event.pressed:
+			var id := _hit_test_button(event.position)
+			if id == "pause" or id == "top_phone":
+				_handle_touch_down(event.index, event.position)
+		elif event is InputEventScreenTouch:
+			_handle_touch_up(event.index)
+		return
 	if not visible:
 		_reset_all_touches()
 		return
@@ -678,6 +686,8 @@ func _on_draw_hud() -> void:
 
 	_draw_minimap_and_stats(font, h)
 	_draw_top_right_hud(font, h)
+	if player != null and player.vehicle != null:
+		return # за рулём управление рисует RaptorTouchUI
 	_draw_joystick(h)
 	_draw_all_buttons(font, h)
 	if player != null and not player.is_dead and (player.is_aiming or player.equipped_weapon != "fist"):
@@ -873,7 +883,7 @@ func _draw_top_right_hud(font: Font, h: float) -> void:
 	var eq: String = player.equipped_weapon if player != null else "ak74"
 	if eq != "fist":
 		if eq == "pm":
-			_draw_pistol(w_rc.get_center() + Vector2(0, -8), 26.0, Color.WHITE)
+			_draw_layer.draw_texture_rect(preload("res://assets/textures/pm_icon.png"), Rect2(w_rc.get_center() - Vector2(34, 32), Vector2(68, 45)), false)
 		else:
 			_draw_ak_silhouette(w_rc.position + Vector2(18, 16), w_rc.size.x - 36.0, Color(0.95, 0.97, 1.0, 0.92))
 		var mag: int = player.ammo_mag if player != null else 30

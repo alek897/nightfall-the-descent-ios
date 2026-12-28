@@ -9,6 +9,7 @@ var _t: float = 0.0
 const DURATION: float = 1.35
 
 func start(victim: Node3D, shooter_pos: Vector3) -> void:
+	add_to_group("killcam")
 	_victim = victim
 	_prev = get_viewport().get_camera_3d()
 	var focus: Vector3 = victim.global_position + Vector3.UP * 0.9

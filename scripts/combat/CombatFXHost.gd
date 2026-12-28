@@ -216,22 +216,26 @@ func _build_sprites() -> void:
 		mi.mesh = _quad
 		var mat := ShaderMaterial.new()
 		mat.shader = _sh_mix
+		var mat_add := ShaderMaterial.new()
+		mat_add.shader = _sh_add
 		mi.material_override = mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.visible = false
 		add_child(mi)
-		_sprites.append({"mi": mi, "mat": mat, "t": 0.0, "dur": 1.0, "s0": 1.0, "s1": 1.0, "col": Color.WHITE, "vel": Vector3.ZERO, "roll": 0.0, "rv": 0.0})
+		_sprites.append({"mi": mi, "mat": mat, "mix": mat, "add": mat_add, "t": 0.0, "dur": 1.0, "s0": 1.0, "s1": 1.0, "col": Color.WHITE, "vel": Vector3.ZERO, "roll": 0.0, "rv": 0.0})
 
 func sprite(tex: String, at: Vector3, s0: float, s1: float, dur: float, col: Color, vel: Vector3 = Vector3.ZERO, additive: bool = false) -> void:
 	var d: Dictionary = _sprites[_sprite_head]
 	_sprite_head = (_sprite_head + 1) % MAX_SPRITES
-	var mat: ShaderMaterial = d["mat"]
-	mat.shader = _sh_add if additive else _sh_mix
+	# два готовых материала вместо смены шейдера на каждом выстреле
+	var mat: ShaderMaterial = d["add"] if additive else d["mix"]
+	d["mat"] = mat
 	mat.set_shader_parameter("tex", _tex[tex])
 	mat.set_shader_parameter("tint", col)
 	var roll: float = randf() * TAU
 	mat.set_shader_parameter("roll", roll)
 	var mi: MeshInstance3D = d["mi"]
+	mi.material_override = mat
 	mi.global_position = at
 	mi.scale = Vector3.ONE * s0
 	mi.visible = true
@@ -487,3 +491,31 @@ func shatter(box: AABB, floor_h: float) -> void:
 		_swarms["glass"].emit(at, v, randf_range(0.025, 0.11), randf_range(5.0, 9.0), floor_h, Color(0.75, 0.92, 0.96, randf_range(0.35, 0.7)))
 	clear_decals_in(box.grow(0.08))
 	AudioManager.play_at("glass_shatter", c, 4.0)
+
+# ---------- прогрев шейдеров ----------
+func warmup(at: Vector3) -> void:
+	for k in _swarms:
+		_swarms[k].emit(at, Vector3.ZERO, 0.02, 0.5, at.y - 1.0, Color.WHITE)
+	var i := 0
+	for n in _tex:
+		sprite(n, at, 0.05, 0.05, 0.5, Color.WHITE, Vector3.ZERO, false)
+		sprite(n, at, 0.05, 0.05, 0.5, Color.WHITE, Vector3.ZERO, true)
+		decal(n, at + Vector3.RIGHT * 0.02 * i, Vector3.UP, 0.05)
+		i += 1
+	tracer(at, at + Vector3.RIGHT * 3.0)
+
+func clear_all() -> void:
+	for k in _swarms:
+		var s: Swarm = _swarms[k]
+		for j in s.count:
+			s.life[j] = 0.0
+			s.mm.set_instance_transform(j, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
+	for d in _sprites:
+		(d["mi"] as MeshInstance3D).visible = false
+	for t in _tracers:
+		t["on"] = false
+		(t["mi"] as MeshInstance3D).visible = false
+	for mi in _decals:
+		if is_instance_valid(mi):
+			mi.queue_free()
+	_decals.clear()

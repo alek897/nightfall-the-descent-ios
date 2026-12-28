@@ -297,6 +297,11 @@ func _attach_ak74() -> void:
 		var grip_in_model := Vector3(0.65, -0.87, 0.0)
 		mesh.transform = Transform3D(turn * Basis.from_scale(Vector3.ONE * k), -(turn * grip_in_model) * k) * mesh.transform
 		_ak74_pivot.add_child(mesh)
+		var p := get_tree().current_scene.get_node_or_null("Player")
+		if p != null and p.wanted_stars >= 3:
+			mesh.visible = false
+			_ak74_pivot.add_child(preload("res://scripts/Shotgun.gd").mesh())
+			set_meta("shotgun", true)
 
 	_muzzle_light = OmniLight3D.new()
 	_muzzle_light.name = "CopMuzzleFlash"
@@ -371,6 +376,8 @@ func _stun(duration: float, knock: Vector3, anim: String) -> void:
 
 func _die(dir: Vector3, kind: String) -> void:
 	var at: Vector3 = head_point()
+	if has_meta("shotgun") and not disarmed:
+		preload("res://scripts/Pickup.gd").drop(get_parent(), "shotgun", global_position + Vector3.UP * 1.2, dir + Vector3.UP * 1.5)
 	if SettingsManager.owns_pm:
 		preload("res://scripts/Pickup.gd").drop(get_parent(), "ammo", global_position + Vector3.UP, dir * 1.0 + Vector3.UP * 1.5)
 	if disarmed:

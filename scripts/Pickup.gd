@@ -25,6 +25,9 @@ static func drop(world: Node, what: String, at: Vector3, vel: Vector3) -> RigidB
 		m.position = Vector3(0.0, -0.11, 0.0)
 		m.rotation_degrees = Vector3(0.0, -90.0, 0.0)
 		b.add_child(m)
+	elif what == "shotgun":
+		size = Vector3(0.08, 0.2, 1.0)
+		b.add_child(preload("res://scripts/Shotgun.gd").mesh())
 	else:
 		var mi := MeshInstance3D.new()
 		var box := BoxMesh.new()

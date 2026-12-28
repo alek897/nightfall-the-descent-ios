@@ -534,6 +534,26 @@ func _solve_two_bone_ik(upper_idx: int, fore_idx: int, hand_idx: int, target_wor
 	var new_t_ha := Transform3D(Basis(q_fo) * t_ha.basis, new_hand)
 	_skel.set_bone_global_pose_override(hand_idx, new_t_ha, 1.0, true)
 
+const Shotgun = preload("res://scripts/Shotgun.gd")
+var has_shotgun := false
+
+func _give_shotgun() -> void:
+	if not has_shotgun:
+		has_shotgun = true
+		has_ak = true
+		for c in _ak74_pivot.get_children():
+			if c is Node3D and not c is Light3D:
+				c.visible = false
+		_ak74_pivot.add_child(Shotgun.mesh())
+		ak74_fire_rate = 0.9
+		ak74_reload_time = 2.4
+		equip_weapon("ak74")
+		ammo_mag_size = 8
+		ammo_mag = 8
+		ammo_reserve = 40
+	else:
+		add_ammo("ak74", 8)
+
 func equip_weapon(weapon_id: String) -> void:
 	if (weapon_id == "ak74" and not has_ak) or (weapon_id == "pm" and not SettingsManager.owns_pm):
 		return
@@ -556,7 +576,7 @@ func _use_gun(id: String) -> void:
 	ammo_mag = other.x
 	ammo_reserve = other.y
 	_gun_slot = id
-	ammo_mag_size = 8 if id == "pm" else 30
+	ammo_mag_size = 8 if id == "pm" or has_shotgun else 30
 
 func add_ammo(id: String, n: int) -> void:
 	if id == _gun_slot:
@@ -577,9 +597,30 @@ func _load_pm() -> void:
 	var total: int = SettingsManager.pm_ammo
 	_stash = Vector2i(mini(total, 8), maxi(total - 8, 0))
 
+# дробь: ещё 7 лучей с разбросом
+func _pellets(cam: Camera3D) -> void:
+	var center := get_viewport().get_visible_rect().size * 0.5
+	var from := cam.project_ray_origin(center)
+	var forward := cam.project_ray_normal(center)
+	for i in 7:
+		var dir := (forward + Vector3(randf_range(-0.05, 0.05), randf_range(-0.04, 0.04), randf_range(-0.05, 0.05))).normalized()
+		var res: Dictionary = CombatVFX.resolve_ray(get_world_3d().direct_space_state, from, from + dir * 30.0, 1 | 4, [get_rid()])
+		if res.is_empty():
+			continue
+		var col: Object = res["collider"]
+		if col != null and col.is_in_group("police") and col.has_method("take_damage") and col.get("hp") > 0.0:
+			col.call("take_damage", 14.0, false, res["position"], dir)
+			if col.get("hp") <= 0.0:
+				_on_kill(col)
+		elif col != null and col.has_method("on_shot"):
+			col.call("on_shot", res["position"], dir)
+
 func collect(kind: String) -> void:
 	var msg := ""
-	if kind == "ak74":
+	if kind == "shotgun":
+		_give_shotgun()
+		msg = "ДРОБОВИК И ПАТРОНЫ"
+	elif kind == "ak74":
 		has_ak = true
 		_dropped_ak = null
 		equip_weapon("ak74")
@@ -1091,6 +1132,8 @@ func fire_weapon() -> bool:
 	if pm:
 		AudioManager.play_pm_shot()
 		save_pm()
+	elif has_shotgun:
+		Shotgun.sound(self, "shot")
 	else:
 		AudioManager.play_ak74_shot()
 	_action_lock_timer = 0.05
@@ -1132,6 +1175,9 @@ func fire_weapon() -> bool:
 		else:
 			hit_end = ray_origin + ray_dir * 35.0
 
+	if has_shotgun and not pm and cam != null:
+		_pellets(cam)
+
 	var flash_dir: Vector3 = (hit_end - muzzle_pos).normalized()
 	if flash_dir.dot(shot_dir) < 0.6:
 		flash_dir = shot_dir
@@ -1152,7 +1198,10 @@ func reload_weapon() -> bool:
 		return false
 	is_reloading = true
 	_reload_timer = ak74_reload_time
-	AudioManager.play_rifle_reload()
+	if has_shotgun and equipped_weapon == "ak74":
+		Shotgun.sound(self, "reload")
+	else:
+		AudioManager.play_rifle_reload()
 	return true
 
 # подъём на ступеньки до 45 см

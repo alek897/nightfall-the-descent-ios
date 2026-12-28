@@ -104,7 +104,7 @@ var _swarms: Dictionary = {}
 var _tex: Dictionary = {}
 var _sprites: Array[Dictionary] = []
 var _sprite_head: int = 0
-var _decals: Array[MeshInstance3D] = []
+var _decals: Array = []
 var _decal_mats: Dictionary = {}
 var _quad := QuadMesh.new()
 var _sh_mix: Shader = null
@@ -320,7 +320,7 @@ func _process(delta: float) -> void:
 		mi.visible = true
 
 # ---------- следы на поверхностях ----------
-func decal(tex: String, at: Vector3, normal: Vector3, s: float) -> MeshInstance3D:
+func decal(tex: String, at: Vector3, normal: Vector3, s: float, parent: Node3D = null) -> MeshInstance3D:
 	if not _decal_mats.has(tex):
 		var m := StandardMaterial3D.new()
 		m.albedo_texture = _tex[tex]
@@ -331,14 +331,18 @@ func decal(tex: String, at: Vector3, normal: Vector3, s: float) -> MeshInstance3
 			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			m.albedo_color = Color(1, 1, 1, 0.82)
 		_decal_mats[tex] = m
-	var mi: MeshInstance3D
+	var mi: MeshInstance3D = null
+	# следы на уничтоженных машинах удаляются вместе с ними
+	_decals = _decals.filter(func(d): return is_instance_valid(d))
 	if _decals.size() >= MAX_DECALS:
 		mi = _decals.pop_front()
+		mi.get_parent().remove_child(mi)
 	else:
 		mi = MeshInstance3D.new()
 		mi.mesh = _quad
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(mi)
+	var host_node: Node = parent if parent != null else self
+	host_node.add_child(mi)
 	_decals.append(mi)
 	mi.material_override = _decal_mats[tex]
 	var n: Vector3 = normal.normalized()
@@ -353,7 +357,7 @@ func decal(tex: String, at: Vector3, normal: Vector3, s: float) -> MeshInstance3
 
 func clear_decals_in(box: AABB) -> void:
 	for mi in _decals:
-		if box.has_point(mi.global_position):
+		if is_instance_valid(mi) and box.has_point(mi.global_position):
 			mi.visible = false
 
 func _floor_under(at: Vector3) -> float:
@@ -394,7 +398,7 @@ func shell(at: Vector3, right: Vector3) -> void:
 	_swarms["shell"].emit(at, v, 0.032, 5.0, _floor_under(at), Color(0.86, 0.66, 0.28))
 
 # ---------- попадания ----------
-func impact(at: Vector3, normal: Vector3, dir: Vector3, surf: String) -> void:
+func impact(at: Vector3, normal: Vector3, dir: Vector3, surf: String, stick: Node3D = null) -> void:
 	if _far(at):
 		return
 	var n: Vector3 = normal.normalized()
@@ -404,7 +408,7 @@ func impact(at: Vector3, normal: Vector3, dir: Vector3, surf: String) -> void:
 	var refl: Vector3 = dir.bounce(n).normalized()
 	match surf:
 		"glass":
-			decal("crack_glass", at, n, randf_range(0.34, 0.62))
+			decal("crack_glass", at, n, randf_range(0.2, 0.32) if stick != null else randf_range(0.34, 0.62), stick)
 			for i in 18:
 				var out: Vector3 = _rand_dir(n if i < 11 else dir, 0.7)
 				var tint: float = randf_range(0.8, 1.0)
@@ -413,7 +417,7 @@ func impact(at: Vector3, normal: Vector3, dir: Vector3, surf: String) -> void:
 			sprite("smoke_1", at + n * 0.05, 0.08, 0.42, 0.45, Color(0.92, 0.96, 0.98, 0.4), n * 1.1)
 			AudioManager.play_at("impact_glass", at, 1.0)
 		"metal":
-			decal("hole_metal", at, n, randf_range(0.05, 0.075))
+			decal("hole_metal", at, n, randf_range(0.05, 0.075), stick)
 			_sparks(at, refl.lerp(n, 0.4), 14, Color(1.0, 0.72, 0.28), floor_h)
 			sprite("glow", at + n * 0.03, 0.34, 0.18, 0.07, Color(1, 0.85, 0.5, 0.9), Vector3.ZERO, true)
 			sprite("smoke_2", at + n * 0.04, 0.05, 0.28, 0.5, Color(0.55, 0.55, 0.57, 0.3), n * 0.6 + Vector3.UP * 0.2)

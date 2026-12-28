@@ -72,7 +72,7 @@ func update(cop: CharacterBody3D, player: Node3D, delta: float) -> void:
 		var at: Vector3 = _gun.global_position + _gun_vel * delta
 		if at.y <= _gun_floor:
 			at.y = _gun_floor
-			AudioManager.play_at("impact_metal", at, -15.0, 0.8)
+			AudioManager.play_at("weapon_drop", at, -4.0)
 			_gun.global_transform = Transform3D(Basis(Vector3.UP, randf() * TAU) * Basis(Vector3.FORWARD, PI * 0.5), at)
 			_gun = null
 		else:

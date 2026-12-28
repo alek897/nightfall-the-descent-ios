@@ -300,7 +300,20 @@ func is_wrecked() -> bool:
 	return _dead
 
 # ---------- урон ----------
+var gunner_hp := 3
+
 func on_shot(at: Vector3, _dir: Vector3) -> void:
+	# луч проходит рядом со стрелком — попали в копа
+	var to := _gunner.global_position + Vector3.UP * 0.5 - at
+	if gunner_hp > 0 and (to - _dir * to.dot(_dir)).length() < 0.7:
+		gunner_hp -= 1
+		AudioManager.play_at("impact_flesh", at, 4.0)
+		if gunner_hp == 0:
+			AudioManager.play_at("cop_death", at, 6.0)
+			var tw := create_tween()
+			tw.tween_property(_gunner, "rotation:z", -1.5, 0.35)
+			tw.parallel().tween_property(_gunner, "position", _gunner.position + Vector3(0.5, -0.5, 0.0), 0.35)
+		return
 	AudioManager.play_at("impact_metal", at, 2.0)
 	damage(3.0)
 
@@ -437,6 +450,8 @@ func _fly_ai(delta: float) -> void:
 		_shoot(delta)
 
 func _shoot(delta: float) -> void:
+	if gunner_hp <= 0:
+		return
 	_shot_cd -= delta
 	var aim := target.global_position + Vector3.UP * 1.1
 	var flat := aim - _gunner.global_position
@@ -454,10 +469,19 @@ func _shoot(delta: float) -> void:
 		return
 	var hit := randf() < 0.3
 	var end := aim if hit else aim + Vector3(randf_range(-2, 2), -1.1, randf_range(-2, 2))
-	AudioManager.play_at("heli_gun", from, 6.0)
+	_ak_sound(from)
 	HeliFX.tracer(get_parent(), from, end)
 	if hit:
 		target.take_damage(3.0 if target.vehicle == null else 1.5)
+
+func _ak_sound(at: Vector3) -> void:
+	var s := AudioStreamPlayer3D.new()
+	s.stream = load("res://assets/audio/ak74_shot.wav")
+	s.unit_size = 20.0
+	add_child(s)
+	s.global_position = at
+	s.finished.connect(s.queue_free)
+	s.play()
 
 # ---------- камера, звук, огни ----------
 func _process(delta: float) -> void:

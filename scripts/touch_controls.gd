@@ -191,7 +191,7 @@ func _process(delta: float) -> void:
 	_ctx_cop = null
 	if player != null and not player.is_dead and not _wheel_open and not _pause_open:
 		for cop in get_tree().get_nodes_in_group("police"):
-			if cop != null and cop.get("state") != null and int(cop.get("state")) == 4 and not bool(cop.get("is_looted")):
+			if cop != null and cop.get("hp") != null and float(cop.get("hp")) <= 0.0 and not bool(cop.get("is_looted")):
 				if player.global_position.distance_to(cop.global_position) <= 2.3:
 					_ctx_mode = "loot"
 					_ctx_cop = cop as Node3D
@@ -768,6 +768,12 @@ func _draw_minimap_and_stats(font: Font, h: float) -> void:
 			_draw_layer.draw_rect(Rect2(v_pt.x - 5.5, v_pt.y - 5.5, 11.0, 11.0), Color(0.20, 0.55, 1.0, 1.0) if v_flash else Color(1.0, 0.22, 0.26, 1.0))
 			_draw_layer.draw_rect(Rect2(v_pt.x - 5.5, v_pt.y - 5.5, 11.0, 11.0), Color(1, 1, 1, 0.92), false, 1.4)
 
+	# Обычные Raptor — белые квадратики
+	for car in get_tree().get_nodes_in_group("enterable_vehicle"):
+		if car is Node3D and not car.is_in_group("vehicles") and player != null and player.vehicle != car:
+			var car_pt: Vector2 = _world_to_minimap((car as Node3D).global_position, ppos, yaw, scale_m, mc, r * 0.88)
+			_draw_layer.draw_rect(Rect2(car_pt.x - 4.0, car_pt.y - 4.0, 8.0, 8.0), Color(0.93, 0.95, 1.0, 0.95))
+
 	# Белая стрелка игрока в центре
 	var arrow := PackedVector2Array([
 		mc + Vector2(0, -11),
@@ -861,13 +867,13 @@ func _draw_top_right_hud(font: Font, h: float) -> void:
 		if eq == "pm":
 			_draw_pistol(w_rc.get_center() + Vector2(0, -8), 26.0, Color.WHITE)
 		else:
-			_draw_ak_silhouette(w_rc.position + Vector2(18, 22), w_rc.size.x - 36.0, Color(0.95, 0.97, 1.0, 0.92))
+			_draw_ak_silhouette(w_rc.position + Vector2(18, 16), w_rc.size.x - 36.0, Color(0.95, 0.97, 1.0, 0.92))
 		var mag: int = player.ammo_mag if player != null else 30
 		var resv: int = player.ammo_reserve if player != null else 120
 		var ammo_txt: String = "%d / %d" % [mag, resv]
 		if player != null and player.is_reloading:
 			ammo_txt = "ПЕРЕЗАР."
-		_draw_layer.draw_string(font, Vector2(w_rc.position.x + 14, w_rc.end.y - 10), ammo_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.97, 0.98, 1.0, 0.96))
+		_draw_layer.draw_string(font, Vector2(w_rc.position.x + 14, w_rc.end.y - 7), ammo_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.97, 0.98, 1.0, 0.96))
 		# Иконки патронов справа
 		for i in 4:
 			var bx: float = w_rc.end.x - 16.0 - float(i) * 6.5

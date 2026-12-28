@@ -98,7 +98,7 @@ var _head_idx: int = -1
 func _ready() -> void:
 	add_to_group("police")
 	collision_layer = 4
-	collision_mask = 1 | 2 | 4
+	collision_mask = 1 | 2 | 4 | 8
 	hp = max_hp
 
 	# Коллайдер-капсула полицейского
@@ -626,7 +626,9 @@ func _update_patrol(delta: float) -> void:
 
 	_footstep_timer -= delta
 	if _footstep_timer <= 0.0:
-		AudioManager.play_footstep("wood", 0)
+		# шаги копов слышно только рядом, а не по всей карте
+		if target_player != null and global_position.distance_to(target_player.global_position) < 12.0:
+			AudioManager.play_footstep("wood", 0)
 		_footstep_timer = 0.62
 
 func _has_los() -> bool:

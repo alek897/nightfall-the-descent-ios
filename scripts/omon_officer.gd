@@ -82,7 +82,7 @@ func _ready() -> void:
 	add_to_group("police")
 	add_to_group("omon")
 	collision_layer = 4
-	collision_mask = 1 | 2 | 4
+	collision_mask = 1 | 2 | 4 | 8
 	hp = max_hp
 	_death_variant = randi() % 2
 
@@ -552,7 +552,7 @@ func _physics_process(delta: float) -> void:
 		_apply_gravity_and_move(delta)
 		return
 	elif state == State.HIT_STUN:
-		collision_mask = 1 | 2 | 4
+		collision_mask = 1 | 2 | 4 | 8
 		var back_to_cover: bool = cover_car != null and is_instance_valid(cover_car) and global_position.distance_to(tactical_pos) < 0.6
 		state = State.DOOR_COVER if back_to_cover else State.COMBAT_HOLD
 		_cover_low = false
@@ -572,7 +572,7 @@ func _physics_process(delta: float) -> void:
 		else:
 			_state_timer = 0.0
 		if _state_timer <= 0.0:
-			collision_mask = 1 | 2 | 4
+			collision_mask = 1 | 2 | 4 | 8
 			velocity = Vector3.ZERO
 			state = State.DOOR_COVER
 			_cover_time = 0.0

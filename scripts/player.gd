@@ -164,7 +164,7 @@ var _torso_rest_y: float = 0.0
 
 func _ready() -> void:
 	collision_layer = 2
-	collision_mask = 1 | 4
+	collision_mask = 1 | 4 | 8
 	floor_max_angle = deg_to_rad(max_slope_deg)
 	floor_snap_length = floor_snap_dist
 	floor_stop_on_slope = true

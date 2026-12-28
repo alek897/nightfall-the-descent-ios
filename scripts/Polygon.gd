@@ -20,7 +20,59 @@ func _ready() -> void:
 	touch_controls.setup(player, player.camera_rig)
 	_setup_omon_ai_manager()
 	_spawn_player_raptor()
+	# обычный Raptor — прямо перед игроком, чтобы его было видно со старта
+	var raptor := get_node_or_null("FordRaptor") as Node3D
+	if raptor != null:
+		raptor.position = Vector3(4.5, 0.6, -2.0)
+		raptor.rotation_degrees = Vector3(0.0, 160.0, 0.0)
+	_start_ambient()
 	_build_panel()
+
+func _start_ambient() -> void:
+	var src := load("res://assets/audio/polygon_ambient.wav") as AudioStreamWAV
+	if src == null:
+		return
+	var loop := src.duplicate() as AudioStreamWAV
+	loop.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	loop.loop_begin = 0
+	loop.loop_end = int(loop.get_length() * loop.mix_rate) - 1
+	var p := AudioStreamPlayer.new()
+	p.stream = loop
+	p.volume_db = -10.0
+	add_child(p)
+	p.play()
+
+# поставить машину перед игроком (или создать, если её нет)
+func _bring_car(police: bool) -> void:
+	var car_name := "PolygonPoliceRaptor" if police else "FordRaptor"
+	var car := get_node_or_null(car_name) as RaptorVehicle
+	if player.vehicle != null:
+		touch_controls._show_toast("СНАЧАЛА ВЫЙДИТЕ ИЗ МАШИНЫ", 1.6)
+		return
+	if car == null:
+		car = OMONRaptorVehicle.new() if police else RaptorVehicle.new()
+		car.name = car_name
+		car.position = Vector3(0.0, 0.8, -8.0)
+		car.set_meta("keep", true)
+		add_child(car)
+		if police:
+			var police_car := car as OMONRaptorVehicle
+			police_car.ai_state = OMONRaptorVehicle.AIState.ON_FOOT
+	var fwd: Vector3 = -player.camera_rig.camera.global_basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized() if fwd.length_squared() > 0.01 else Vector3.FORWARD
+	var at: Vector3 = player.global_position + fwd * 6.5
+	at = Vector3(clampf(at.x, -150.0, 150.0), 0.8, clampf(at.z, -150.0, 150.0))
+	car.global_transform = Transform3D(Basis(Vector3.UP, atan2(fwd.x, fwd.z) + PI * 0.5), at)
+	car.linear_velocity = Vector3.ZERO
+	car.angular_velocity = Vector3.ZERO
+	car._prev_vel = Vector3.ZERO
+
+func _sound_test() -> void:
+	AudioServer.set_bus_mute(0, false)
+	AudioManager.play_notification()
+	AudioManager.play_ak74_shot()
+	touch_controls._show_toast("ТЕСТ ЗВУКА: СИГНАЛ И ВЫСТРЕЛ", 2.0)
 
 func _slab(at: Vector3, size: Vector3, color: Color) -> void:
 	var body := StaticBody3D.new()
@@ -97,6 +149,8 @@ func _build_panel() -> void:
 		["ЛЕЧИТЬ / ВОСКРЕСИТЬ", _heal], ["БЕССМЕРТИЕ ВКЛ/ВЫКЛ", func():
 			player.god_mode = not player.god_mode
 			touch_controls._show_toast("БЕССМЕРТИЕ: " + ("ВКЛ" if player.god_mode else "ВЫКЛ"), 1.4)],
+		["РАПТОР СЮДА", func(): _bring_car(false)], ["ПОЛИЦ. РАПТОР", func(): _bring_car(true)],
+		["ТЕСТ ЗВУКА", _sound_test],
 		["ДОМОЙ", func(): get_tree().change_scene_to_file.call_deferred("res://scenes/Game.tscn")]]
 	var row: HBoxContainer = null
 	for i in items.size():

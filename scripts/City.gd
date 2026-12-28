@@ -129,7 +129,7 @@ func _cleanup_omon() -> void:
 	for n in get_tree().get_nodes_in_group("omon"):
 		n.queue_free()
 	for n in get_children():
-		if n is OMONRaptorVehicle and player.vehicle != n:
+		if n is OMONRaptorVehicle and player.vehicle != n and not n.has_meta("keep"):
 			n.queue_free()
 
 func _dispatch_omon_squad() -> void:
@@ -184,7 +184,7 @@ func _update_wanted_evasion(delta: float) -> void:
 		if c == null or not (c is Node3D):
 			continue
 		var st = c.get("state")
-		var is_dead_or_hidden: bool = (st != null and (int(st) == 4 or (c.is_in_group("omon") and (int(st) == 0 or int(st) == 5))))
+		var is_dead_or_hidden: bool = (st != null and ((c.get("hp") != null and float(c.get("hp")) <= 0.0) or (c.is_in_group("omon") and int(st) == 0)))
 		if is_dead_or_hidden:
 			continue
 		var dist: float = (c as Node3D).global_position.distance_to(player.global_position)

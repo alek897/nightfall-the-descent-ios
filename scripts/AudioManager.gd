@@ -61,6 +61,7 @@ func _make_bus(bus: String, wet: float, room: float) -> void:
 	AudioServer.add_bus_effect(i, r)
 
 func _ready() -> void:
+	AudioServer.set_bus_mute(0, false)
 	_make_bus("World", 0.1, 0.55)
 	_rng.randomize()
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -113,6 +114,8 @@ func _bank_get(sound: String) -> Array:
 
 ## звук в точке мира со случайным вариантом и лёгким разбросом тона
 func play_at(sound: String, at: Vector3, volume_db: float = 0.0, pitch: float = 1.0) -> void:
+	if not at.is_finite():
+		return  # битая позиция может навсегда заглушить весь звук
 	var list: Array = _bank_get(sound)
 	if list.is_empty() or _pool_3d.is_empty():
 		return

@@ -20,3 +20,9 @@ func _build_chassis_collider() -> void:
 		col.shape = box
 		col.position = d[1]
 		add_child(col)
+
+# патруль открывает только передние двери (один коп — только водительскую)
+func open_all_doors(open: bool) -> void:
+	set_door("fl", open)
+	if not open or get_meta("crew", []).size() != 1:
+		set_door("fr", open)

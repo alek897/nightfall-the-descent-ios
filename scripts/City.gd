@@ -68,7 +68,7 @@ func _prewarm() -> void:
 	for p in ["ford_f150_raptor_police", "dodge_police", "ford_f150_raptor"]:
 		RaptorVehicle.hit_data("res://assets/models/%s.glb" % p)
 	await Prewarm.run(self, ["res://assets/models/ford_f150_raptor_police.glb", "res://assets/models/dodge_police.glb",
-		"res://assets/models/ford_f150_raptor.glb", "res://assets/models/police_officer.glb",
+		"res://assets/models/ford_f150_raptor.glb", "res://assets/models/explorer_police.glb", "res://assets/models/police_officer.glb",
 		"res://assets/models/omon.glb", "res://assets/models/ak74.glb",
 		"res://assets/audio/combat/door_open_1.wav", "res://assets/audio/combat/door_close_1.wav"])
 
@@ -172,7 +172,7 @@ var _response_cd := 0.0
 var _omon_wait := 0.0
 
 func _road_car(omon: bool, target: Node3D, k: int) -> Node:
-	var car: OMONRaptorVehicle = OMONRaptorVehicle.new() if omon else DodgeVehicle.new()
+	var car: OMONRaptorVehicle = OMONRaptorVehicle.new() if omon else (ExplorerVehicle.new() if player.wanted_stars >= 3 else DodgeVehicle.new())
 	var d := preload("res://scripts/police/RoadDriver.gd").new()
 	d.vehicle = car
 	d.target = target
@@ -184,7 +184,7 @@ func _road_car(omon: bool, target: Node3D, k: int) -> Node:
 	d.place(k)
 	if not omon:
 		var crew: Array[Node3D] = []
-		for n in 2:
+		for n in (randi_range(1, 2) if car is ExplorerVehicle else 2):
 			var cop: Node3D = _spawn_cop(car.position, [])
 			cop.call("set_in_vehicle")
 			crew.append(cop)
@@ -210,7 +210,7 @@ func _start_index() -> int:
 func _respond() -> void:
 	var cars: Array = get_children().filter(func(n): return n.has_meta("police_car") and player.vehicle != n)
 	# брошенные машины остаются; убираем только самые дальние, чтобы iPhone не тормозил
-	while cars.size() > 6:
+	while cars.size() > 8:
 		cars.sort_custom(func(a, b): return a.global_position.distance_to(player.global_position) > b.global_position.distance_to(player.global_position))
 		cars.pop_front().queue_free()
 	# свободные патрули едут на вызов
@@ -220,7 +220,7 @@ func _respond() -> void:
 				d.target = player
 				car.set_siren(true)
 	var alive := get_tree().get_nodes_in_group("police").filter(func(c): return float(c.get("hp")) > 0.0).size()
-	if alive < 4 + player.wanted_stars * 2:
+	if alive < 6 + player.wanted_stars * 2:
 		_road_car(false, player, _start_index())
 
 func _dispatch_omon_squad() -> void:

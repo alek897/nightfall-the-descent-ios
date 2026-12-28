@@ -164,11 +164,11 @@ func step_camera(
 
 	# 1. Плавный ручной свайп камеры
 	if _pending_look_delta_deg.length_squared() > 0.00001:
-		_smooth_look_deg = _smooth_look_deg.lerp(_pending_look_delta_deg, 1.0 - exp(-26.0 * delta))
+		_smooth_look_deg = _pending_look_delta_deg * (0.55 if is_aiming else 1.0)
 		_pending_look_delta_deg = Vector2.ZERO
 		_time_since_swipe = 0.0
 	else:
-		_smooth_look_deg = _smooth_look_deg.lerp(Vector2.ZERO, 1.0 - exp(-18.0 * delta))
+		_smooth_look_deg = Vector2.ZERO
 		_time_since_swipe += delta
 
 	if _smooth_look_deg.length_squared() > 0.00001:
@@ -179,6 +179,7 @@ func step_camera(
 			deg_to_rad(max_pitch_deg)
 		)
 
+	_aim_assist(delta)
 	_recoil_pitch = lerpf(_recoil_pitch, 0.0, 1.0 - exp(-16.0 * delta))
 	_current_crouch_y = lerpf(_current_crouch_y, crouch_height_offset if is_crouching else 0.0, 1.0 - exp(-12.0 * delta))
 
@@ -280,3 +281,27 @@ func _check_shoulder_raycast(desired_x: float) -> float:
 		return desired_x
 	var safe_abs: float = maxf(0.0, origin.distance_to(hit["position"]) - spring_arm_radius)
 	return signf(desired_x) * minf(absf(desired_x), safe_abs)
+
+var _was_aiming: bool = false
+
+# захват при входе в прицел и мягкая доводка во время огня
+func _aim_assist(delta: float) -> void:
+	var snap: bool = is_aiming and not _was_aiming
+	_was_aiming = is_aiming
+	if not (is_aiming or is_firing) or camera == null:
+		return
+	var best := Vector2.ZERO
+	var best_a: float = deg_to_rad(14.0 if snap else 5.0)
+	for c in get_tree().get_nodes_in_group("police"):
+		if not c.has_method("chest_point") or not c.visible or float(c.get("hp")) <= 0.0:
+			continue
+		var l: Vector3 = camera.to_local(c.chest_point())
+		if l.z > -1.0 or l.length() > 45.0:
+			continue
+		var err := Vector2(atan2(l.x, -l.z), atan2(l.y, -l.z))
+		if err.length() < best_a:
+			best_a = err.length()
+			best = err
+	var k: float = 0.9 if snap else 1.0 - exp(-4.0 * delta)
+	yaw_rad -= best.x * k
+	pitch_rad = clampf(pitch_rad + best.y * k, deg_to_rad(min_pitch_deg), deg_to_rad(max_pitch_deg))

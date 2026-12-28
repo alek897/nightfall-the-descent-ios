@@ -620,6 +620,35 @@ func _physics_process(delta: float) -> void:
 		_apply_gravity_and_move(delta)
 		return
 
+	# игрок снова рядом — назад за свою дверь
+	if is_instance_valid(_door_car) and _door_car.drive_state == 0 and p_dist > 5.0 and p_dist < 20.0 and global_position.distance_to(_door_pos) < 9.0:
+		var back: Vector3 = _door_pos - global_position
+		back.y = 0.0
+		if back.length() > 0.5:
+			var bd: Vector3 = _steer(back.normalized())
+			velocity.x = bd.x * walk_speed
+			velocity.z = bd.z * walk_speed
+			_face_direction(bd, delta)
+			_play_anim("crouch_fwd", 0.16, 1.2)
+			_apply_gravity_and_move(delta)
+		else:
+			state = State.DOOR_COVER
+			cover_car = _door_car
+			_cover_time = 0.0
+			_cover_low = true
+			_play_anim("crouch_enter", 0.15, 1.3, true)
+		return
+
+	# далеко: занять оборону, затем перебежка вперёд с уходом на фланг
+	if state == State.COMBAT_HOLD and p_dist > 20.0:
+		_hold_t -= delta
+		if _hold_t <= 0.0:
+			_hold_t = randf_range(1.5, 3.5)
+			_flank = -_flank
+			tactical_pos = global_position + p_dir * minf(8.0, p_dist - 16.0) + p_dir.cross(Vector3.UP) * _flank * randf_range(2.0, 4.5)
+			state = State.TACTICAL_ADVANCE
+			_is_crouched = false
+
 	# Тактическое продвижение к позиции укрытия / фланга
 	if state == State.TACTICAL_ADVANCE:
 		var to_tac: Vector3 = tactical_pos - global_position
@@ -639,7 +668,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		_face_direction(p_dir, delta)
 		var los: bool = _has_los()
-		if p_dist > 18.0 or not los:
+		if not los:
 			var move: Vector3 = _steer(p_dir)
 			velocity.x = move.x * walk_speed
 			velocity.z = move.z * walk_speed
@@ -659,6 +688,11 @@ func _physics_process(delta: float) -> void:
 
 	_apply_gravity_and_move(delta)
 
+var _door_pos: Vector3
+var _door_car = null
+var _hold_t: float = 1.0
+var _flank: float = 1.0 if randf() < 0.5 else -1.0
+
 ## огонь из-за двери: присел — поднялся — очередь — присел
 func _update_door_cover(delta: float) -> void:
 	_cover_time += delta
@@ -666,10 +700,11 @@ func _update_door_cover(delta: float) -> void:
 	if not leave:
 		var to_p: Vector3 = target_player.global_position - global_position
 		to_p.y = 0.0
-		var front: float = cover_car.global_basis.z.dot(to_p.normalized())
-		leave = cover_car.drive_state != 0 or to_p.length() < 5.0 or to_p.length() > 34.0 or front < -0.15 or _cover_time > 22.0
+		leave = cover_car.drive_state != 0 or to_p.length() < 4.0 or to_p.length() > 24.0
 		if not leave:
 			_face_direction(to_p.normalized(), delta)
+			_door_pos = global_position
+			_door_car = cover_car
 	if leave:
 		state = State.COMBAT_HOLD
 		_is_crouched = false

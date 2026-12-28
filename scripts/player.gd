@@ -1085,6 +1085,8 @@ func fire_weapon() -> bool:
 	if camera_rig != null:
 		camera_rig.add_recoil(1.15)
 		camera_rig.add_shake(0.16)
+		camera_rig.yaw_rad += deg_to_rad(randf_range(-0.22, 0.22))
+	Input.vibrate_handheld(10)
 	if pm:
 		AudioManager.play_pm_shot()
 		save_pm()
@@ -1168,6 +1170,8 @@ func _on_kill(victim: Object) -> void:
 	var v := victim as Node3D
 	kill_reward = 25000 if v.is_in_group("omon") else 15000
 	kill_time = 0.9
+	ammo_reserve += 30
+	Input.vibrate_handheld(35)
 	# последний противник рядом — киношная камера, иначе короткое замедление
 	var last: bool = true
 	for node in get_tree().get_nodes_in_group("police"):

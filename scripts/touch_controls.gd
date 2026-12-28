@@ -490,8 +490,15 @@ func _handle_touch_down(idx: int, pos: Vector2) -> void:
 		_look_touch_id = idx
 		_look_last_pos = pos
 
+var _btn_last: Dictionary = {}
+
 func _handle_touch_drag(idx: int, pos: Vector2) -> void:
-	if idx == _stick_touch_id:
+	if _active_btn_touches.has(idx) and String(_active_btn_touches[idx]) in ["fire", "aim"]:
+		if _btn_last.has(idx) and camera_rig != null:
+			var bd: Vector2 = (pos - _btn_last[idx]) / maxf(_safe_rect.size.y, 1.0)
+			camera_rig.queue_look_delta_deg(Vector2(bd.x * swipe_yaw_deg_per_h, bd.y * swipe_pitch_deg_per_h))
+		_btn_last[idx] = pos
+	elif idx == _stick_touch_id:
 		_update_stick(pos)
 	elif idx == _look_touch_id:
 		var d: Vector2 = pos - _look_last_pos
@@ -503,6 +510,7 @@ func _handle_touch_drag(idx: int, pos: Vector2) -> void:
 			camera_rig.queue_look_delta_deg(Vector2(deg_x, deg_y))
 
 func _handle_touch_up(idx: int) -> void:
+	_btn_last.erase(idx)
 	if _active_btn_touches.has(idx):
 		var bid: String = String(_active_btn_touches[idx])
 		_active_btn_touches.erase(idx)

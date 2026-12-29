@@ -52,6 +52,12 @@ func _input(e: InputEvent) -> void:
 		player.stick_input = Vector2.ZERO
 	else:
 		return
+	if player.vehicle is RaptorVehicle:
+		if _open:
+			player.vehicle._reset_controls()
+			player.vehicle.set_meta("menu_block",true)
+		else:
+			player.vehicle.remove_meta("menu_block")
 	get_viewport().set_input_as_handled()
 
 func _process(_d: float) -> void:
@@ -62,7 +68,7 @@ func _uv(w: Vector2) -> Vector2:
 
 func _draw_map() -> void:
 	var font := ThemeDB.fallback_font
-	var who: Node3D = car if car != null and player.vehicle == car else player
+	var who: Node3D = player.vehicle if is_instance_valid(player.vehicle) else player
 	var pp := Vector2(who.global_position.x, who.global_position.z)
 	var fwd := Vector2(who.global_basis.z.x, who.global_basis.z.z)
 	if who == player:

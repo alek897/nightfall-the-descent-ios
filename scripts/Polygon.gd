@@ -78,6 +78,10 @@ func _bring_car(police: bool) -> void:
 	if player.vehicle != null:
 		touch_controls._show_toast("СНАЧАЛА ВЫЙДИТЕ ИЗ МАШИНЫ", 1.6)
 		return
+	if car != null and car.is_wrecked():
+		car.name = "OldWreck" + str(car.get_instance_id())
+		car.queue_free()
+		car = null
 	if car == null:
 		car = OMONRaptorVehicle.new() if police else RaptorVehicle.new()
 		car.name = car_name

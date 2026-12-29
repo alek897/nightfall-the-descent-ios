@@ -428,6 +428,8 @@ func _confirm_wheel_selection() -> void:
 
 # ==================== МУЛЬТИТАЧ ВВОД ====================
 func _input(event: InputEvent) -> void:
+	if _pause_open:
+		return
 	if player != null and player.vehicle != null:
 		if event is InputEventScreenTouch and event.pressed:
 			var id := _hit_test_button(event.position)
@@ -609,40 +611,23 @@ func _trigger_button(btn_id: String) -> void:
 				else:
 					_show_toast("МАГАЗИН ПОЛОН", 1.0)
 		"car":
-			var handled_car: bool = false
-			var car_list: Array = []
-			car_list.append_array(get_tree().get_nodes_in_group("enterable_vehicle"))
-			car_list.append_array(get_tree().get_nodes_in_group("vehicles"))
-			# 1) Если уже за рулём — выходим
-			for v in car_list:
-				if v == null or not (v is Node3D):
+			var best: RaptorVehicle
+			var distance := 5.5
+			var busy := false
+			for car in get_tree().get_nodes_in_group("enterable_vehicle"):
+				if not car is RaptorVehicle or car.is_wrecked(): continue
+				var d: float = car.global_position.distance_to(player.global_position)
+				if d>distance: continue
+				if car.drive_state != RaptorVehicle.DriveState.PARKED or car.speed_kmh>5.0 or (car.has_method("can_enter") and not car.can_enter(player)):
+					busy = true
 					continue
-				if v.has_method("try_exit") and int(v.get("drive_state")) == 2 and v.get("_driver_node") != null:
-					v.call("try_exit")
-					handled_car = true
-					break
-			# 2) Иначе садимся в ближайший Raptor / ОМОН Raptor (в радиусе 5.5 м)
-			if not handled_car and player != null:
-				var best_v: Node3D = null
-				var best_d: float = 5.5
-				for v in car_list:
-					if v == null or not (v is Node3D):
-						continue
-					var d: float = (v as Node3D).global_position.distance_to(player.global_position)
-					if d <= best_d:
-						best_d = d
-						best_v = v as Node3D
-				if best_v != null and best_v.has_method("try_enter"):
-					if best_v.has_method("can_enter") and not bool(best_v.call("can_enter", player)):
-						_show_toast("ПОДОЖДИТЕ ВЫСАДКИ ОМОНА", 1.8)
-						handled_car = true
-					else:
-						best_v.call("try_enter", player)
-						_show_toast("САДИМСЯ В FORD RAPTOR...", 2.0)
-						handled_car = true
-			if not handled_car:
-				AudioManager.play_car_door_start()
-				_show_toast("ПОДОЙДИТЕ К МАШИНЕ", 1.8)
+				distance = d
+				best = car
+			if best == null:
+				_show_toast("МАШИНА ЗАНЯТА" if busy else "ПОДОЙДИТЕ К МАШИНЕ",1.45)
+			else:
+				_reset_all_touches()
+				best.try_enter(player)
 		"melee":
 			if player != null:
 				player.melee_attack()
@@ -1503,6 +1488,10 @@ func _build_pause_menu() -> void:
 
 func _toggle_pause(open: bool) -> void:
 	_pause_open = open
+	if player != null and player.vehicle is RaptorVehicle:
+		player.vehicle._reset_controls()
+		if open: player.vehicle.set_meta("menu_block",true)
+		else: player.vehicle.remove_meta("menu_block")
 	_pause_overlay.visible = open
 	if _wheel_open and open:
 		_wheel_open = false

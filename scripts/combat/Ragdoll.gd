@@ -28,7 +28,9 @@ const NAMES: Array = [
 	["L_Foot", "mixamorigLeftFoot"], ["R_Foot", "mixamorigRightFoot"],
 ]
 const RAD: Array = [0.12, 0.13, 0.11, 0.08, 0.08, 0.055, 0.055, 0.045, 0.045, 0.09, 0.09, 0.07, 0.07, 0.06, 0.06]
-const GRAVITY := 12.5
+const GRAVITY := 9.81
+var _ground := PackedFloat32Array()
+var _probe := 0
 
 var skel: Skeleton3D = null
 var p := PackedVector3Array()
@@ -65,6 +67,8 @@ func setup(skeleton: Skeleton3D, ground_y: float) -> bool:
 	floor_y = ground_y
 	if skel == null:
 		return false
+	_ground.resize(NAMES.size())
+	_ground.fill(ground_y)
 	_idx.clear()
 	for n in NAMES:
 		var i: int = _find(n)
@@ -205,16 +209,27 @@ func kick(at: Vector3, v: Vector3) -> void:
 		_still = 0.0
 		age = minf(age, 3.0)
 
+func inherit_motion(v: Vector3) -> void:
+	var momentum := v.limit_length(7.0)
+	for i in p.size():
+		_vel(i, momentum * (0.58 if i in [LFT,RFT] else 0.86))
+
 func step(delta: float, space: PhysicsDirectSpaceState3D) -> void:
+	if settled or delta <= 0.0: return
+	var count := clampi(ceili(delta*60.0-0.0001),1,5)
+	for j in count:
+		_integrate(minf(delta,5.0/60.0)/count,space)
+
+func _integrate(delta: float, space: PhysicsDirectSpaceState3D) -> void:
 	if settled or delta <= 0.0:
 		return
-	var dt: float = clampf(delta, 1.0 / 240.0, 1.0 / 45.0)
+	var dt: float = delta
 	age += dt
 	var ratio: float = dt / _last_dt
 	_last_dt = dt
 	var before: PackedVector3Array = p.duplicate()
 	for i in p.size():
-		var v: Vector3 = (p[i] - prev[i]) * ratio * 0.992
+		var v: Vector3 = (p[i] - prev[i]) * ratio * exp(-0.48*dt)
 		prev[i] = p[i]
 		p[i] = p[i] + v + Vector3.DOWN * GRAVITY * dt * dt
 
@@ -223,6 +238,16 @@ func step(delta: float, space: PhysicsDirectSpaceState3D) -> void:
 			p[i] = p[i] + (p[HIP] + _rest[i] - p[i]) * _muscle * 0.12
 		_muscle *= exp(-dt * 7.0)
 
+	# Три опоры за подшаг, чтобы ноги и туловище могли лежать на разных ступенях.
+	if space != null:
+		for j in 3:
+			var i := _probe
+			_probe = (_probe+1)%p.size()
+			var q := PhysicsRayQueryParameters3D.create(p[i]+Vector3.UP*0.32,p[i]+Vector3.DOWN*3.5,1)
+			var hit := space.intersect_ray(q)
+			if not hit.is_empty() and hit.normal.y>0.5:
+				_ground[i] = hit.position.y
+		floor_y = _ground[HIP]
 	for _it in 8:
 		for c in _cons:
 			var a: int = c[0]
@@ -237,7 +262,7 @@ func step(delta: float, space: PhysicsDirectSpaceState3D) -> void:
 			p[b] = p[b] - corr
 		_bend_limits()
 		for i in p.size():
-			var min_y: float = floor_y + float(RAD[i])
+			var min_y: float = _ground[i] + float(RAD[i])
 			if p[i].y < min_y:
 				p[i] = Vector3(p[i].x, min_y, p[i].z)
 				if (i == CHEST or i == HEAD) and not thudded and age > 0.15:
@@ -246,12 +271,13 @@ func step(delta: float, space: PhysicsDirectSpaceState3D) -> void:
 
 	# трение о землю (ступни и колени скользят свободнее, тело — нет)
 	for i in p.size():
-		if p[i].y <= floor_y + float(RAD[i]) + 0.004:
+		if p[i].y <= _ground[i] + float(RAD[i]) + 0.004:
 			var k: float = 0.07 if i == LFT or i == RFT or i == LKN or i == RKN else 0.3
-			prev[i] = Vector3(lerpf(prev[i].x, p[i].x, k), prev[i].y, lerpf(prev[i].z, p[i].z, k))
+			k = 1.0-pow(1.0-k,dt*60.0)
+			prev[i] = Vector3(lerpf(prev[i].x, p[i].x, k), p[i].y, lerpf(prev[i].z, p[i].z, k))
 
 	if space != null:
-		for i in [HIP, CHEST, HEAD]:
+		for i in [HIP, CHEST, HEAD,LHA,RHA,LFT,RFT]:
 			var move: Vector3 = p[i] - before[i]
 			if move.length_squared() < 0.00001:
 				continue
@@ -262,15 +288,12 @@ func step(delta: float, space: PhysicsDirectSpaceState3D) -> void:
 				if n.y < 0.6:
 					p[i] = (hit["position"] as Vector3) + n * float(RAD[i])
 					prev[i] = p[i]
-		var gq := PhysicsRayQueryParameters3D.create(p[HIP] + Vector3.UP * 0.4, p[HIP] + Vector3.DOWN * 3.0, 1)
-		var ground: Dictionary = space.intersect_ray(gq)
-		if not ground.is_empty():
-			floor_y = (ground["position"] as Vector3).y
+
 
 	var biggest: float = 0.0
 	for i in p.size():
 		biggest = maxf(biggest, p[i].distance_to(before[i]))
-	_still = _still + dt if biggest < 0.004 else 0.0
+	_still = _still + dt if biggest < dt*0.20 else 0.0
 	if (_still > 0.5 and age > 1.0) or age > 5.0:
 		settled = true
 

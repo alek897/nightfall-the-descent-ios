@@ -32,12 +32,14 @@ func die(cop: CharacterBody3D, skel: Skeleton3D, anim: AnimationPlayer, gun: Nod
 		anim.pause()
 	cop.collision_layer = 0
 	cop.collision_mask = 0
+	var momentum := cop.velocity
 	cop.velocity = Vector3.ZERO
 
 	rag = Ragdoll.new()
 	if not rag.setup(skel, floor_y):
 		rag = null
 		return false
+	rag.inherit_motion(momentum)
 	rag.push(kind, dir)
 	rag.apply()
 

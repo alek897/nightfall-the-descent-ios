@@ -73,6 +73,11 @@ func _physics_process(delta: float) -> void:
 	# впереди машина или человек — тормозим
 	var from := pos + Vector3.UP * 0.9 + fwd.normalized() * 3.0
 	var q := PhysicsRayQueryParameters3D.create(from, from + fwd.normalized() * (5.0 + vehicle.speed_kmh * 0.2), 1 | 2 | 4 | 8, [vehicle.get_rid()])
+	var district := get_tree().get_first_node_in_group("district")
+	if target == null and district != null and district.stop_for_signal(pos,fwd,vehicle.speed_kmh/3.6):
+		_stop()
+		_stuck = 0.0
+		return
 	var blocked := not vehicle.get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 	vehicle.current_gear = RaptorVehicle.Gear.D
 	vehicle.handbrake_input = false

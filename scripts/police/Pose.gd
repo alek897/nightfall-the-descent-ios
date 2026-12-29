@@ -1,6 +1,11 @@
 extends RefCounted
 # поворачивает кость так, чтобы она смотрела в dir (в координатах персонажа, +Z вперёд)
 static func aim(sk: Skeleton3D, bone: String, child: String, dir: Vector3, ref: Node3D) -> void:
+	if sk.find_bone("L_Thigh")<0:
+		var suffix := {"Thigh":"UpLeg","Calf":"Leg","Foot":"Foot","Upperarm":"Arm","Forearm":"ForeArm","Hand":"Hand"}
+		var prefix := "mixamorigLeft" if bone.begins_with("L") else "mixamorigRight"
+		bone = prefix + str(suffix.get(bone.substr(2),bone))
+		child = prefix + str(suffix.get(child.substr(2),child))
 	var b := sk.find_bone(bone)
 	var c := sk.find_bone(child)
 	if b < 0 or c < 0:

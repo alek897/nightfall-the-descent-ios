@@ -476,7 +476,7 @@ func _shoot(delta: float) -> void:
 
 func _ak_sound(at: Vector3) -> void:
 	var s := AudioStreamPlayer3D.new()
-	s.stream = load("res://assets/audio/ak74_shot.wav")
+	s.stream = load("res://assets/audio/ak74_shot.ogg")
 	s.unit_size = 20.0
 	add_child(s)
 	s.global_position = at

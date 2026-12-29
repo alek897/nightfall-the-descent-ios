@@ -137,14 +137,14 @@ func _open_corpse_loot_ui(cop: Node3D) -> void:
 			{"id": "ammo", "name": "Патроны к АК-74", "qty_text": "x30", "tex": LootModal.TEX_AMMO, "money": 0, "ammo": 30},
 			{"id": "money", "name": "Деньги", "qty_text": "x25 000 ₽", "tex": LootModal.TEX_MONEY, "money": 25000, "ammo": 0},
 			{"id": "chain", "name": "Золотая цепочка", "qty_text": "x1", "tex": LootModal.TEX_BAG, "money": 5000, "ammo": 0},
-			{"id": "phone", "name": "iPhone 14", "qty_text": "x1", "tex": LootModal.TEX_BAG, "money": 8000, "ammo": 0},
+			{"id": "phone", "name": "Смартфон 15", "qty_text": "x1", "tex": LootModal.TEX_BAG, "money": 8000, "ammo": 0},
 		]
 	else:
 		items = [
 			{"id": "pm", "name": "Пистолет Макарова (ПМ)", "qty_text": "x1", "tex": LootModal.TEX_PM, "money": 0, "ammo": 0},
 			{"id": "money", "name": "Деньги", "qty_text": "x5 000 ₽", "tex": LootModal.TEX_MONEY, "money": 5000, "ammo": 0},
 			{"id": "chain", "name": "Золотая цепочка", "qty_text": "x1", "tex": LootModal.TEX_BAG, "money": 3500, "ammo": 0},
-			{"id": "phone", "name": "iPhone 14", "qty_text": "x1", "tex": LootModal.TEX_BAG, "money": 4000, "ammo": 0},
+			{"id": "phone", "name": "Смартфон 15", "qty_text": "x1", "tex": LootModal.TEX_BAG, "money": 4000, "ammo": 0},
 			{"id": "ammo", "name": "Патроны к АК-74", "qty_text": "x30", "tex": LootModal.TEX_AMMO, "money": 0, "ammo": 30},
 		]
 	var apply_item := func(it: Dictionary):
@@ -652,7 +652,7 @@ func _trigger_button(btn_id: String) -> void:
 		"phone", "top_phone":
 			if player != null:
 				player.toggle_phone()
-				_show_toast("ЗВОНОК..." if player.is_on_phone else "ЗВОНОК ЗАВЕРШЁН", 1.8)
+				_show_toast("ТЕЛЕФОН" if player.is_on_phone else "ТЕЛЕФОН УБРАН", 1.8)
 			else:
 				AudioManager.play_notification()
 		"freelook":
@@ -713,7 +713,20 @@ func _draw_minimap_and_stats(font: Font, h: float) -> void:
 	var scale_m: float = (r / 44.0) if _minimap_is_city else (r / 5.2)
 	var target_wp: Vector3 = Vector3(0.12, 0.0, -4.15)
 
-	if _minimap_is_city:
+	if get_parent().has_meta("quarantine"):
+		var level:=get_parent()
+		scale_m=r/37.0
+		for bounds in level.outlines:
+			if bounds.get_center().distance_to(Vector2(ppos.x,ppos.z))<44:
+				_draw_map_rect_world(mc,r,ppos,yaw,scale_m,bounds,Color("50595c"))
+		for enemy in get_tree().get_nodes_in_group("infected"):
+			var mark:=_world_to_minimap(enemy.position,ppos,yaw,scale_m,mc,r*.91)
+			_draw_layer.draw_circle(mark,5.0 if enemy.brute else 3.5,Color("ff6649" if enemy.brute else "f8af63"))
+		if level.beacon.visible:
+			var goal:=_world_to_minimap(level.EXIT,ppos,yaw,scale_m,mc,r*.88)
+			_draw_layer.draw_circle(goal,6,Color("4bf4cb"))
+			_draw_layer.draw_line(mc,goal,Color("4bf4cb"),1.5)
+	elif _minimap_is_city:
 		# Настоящий план города: бульвар, тротуар, жёлтая осевая и реальные здания из city.glb
 		_draw_map_rect_world(mc, r, ppos, yaw, scale_m, Rect2(-140.0, -7.5, 280.0, 4.6), Color(0.28, 0.25, 0.32, 0.95))
 		_draw_map_rect_world(mc, r, ppos, yaw, scale_m, Rect2(-140.0, -2.9, 280.0, 17.5), Color(0.18, 0.20, 0.25, 0.96))

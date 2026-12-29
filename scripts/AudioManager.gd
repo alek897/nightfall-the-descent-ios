@@ -47,7 +47,7 @@ const MIX := {"call": [-3.0, 7.0, 49.0], "longgun": [0.0, 16.0, 160.0], "sidearm
 	"shell": [-6.0, 1.5, 12.0], "bodyfall": [-3.0, 3.0, 35.0], "pistol": [0.0, 14.0, 160.0]}
 
 # все боевые звуки грузятся при старте, а не в момент первого выстрела
-const PRELOAD_BANKS := ["call0","call1","call2","call3","longgun","sidearm","detach","insert","snap","bodyfall", "cap_land", "cap_off", "car_crash", "cop_death", "cop_pain", "door_close", "door_open", "engine_loop", "engine_start", "glass_shatter", "glasses_land", "glasses_off", "heli_alarm", "heli_explosion", "heli_fire", "heli_gun", "heli_horn", "heli_metal", "heli_radio", "heli_rotor", "heli_turbine", "impact_concrete", "impact_flesh", "impact_glass", "impact_metal", "impact_wood", "pistol", "player_pain", "punch", "punch_heavy", "ricochet", "shell", "siren_wail", "siren_yelp", "skid_loop", "tyre_burst", "weapon_drop", "weapon_knock", "whizz", "whoosh"]
+const PRELOAD_BANKS := ["draw_ak","draw_sg","draw_pm","strap","land","call0","call1","call2","call3","longgun","sidearm","detach","insert","snap","bodyfall", "cap_land", "cap_off", "car_crash", "cop_death", "cop_pain", "door_close", "door_open", "engine_loop", "engine_start", "glass_shatter", "glasses_land", "glasses_off", "heli_alarm", "heli_explosion", "heli_fire", "heli_gun", "heli_horn", "heli_metal", "heli_radio", "heli_rotor", "heli_turbine", "impact_concrete", "impact_flesh", "impact_glass", "impact_metal", "impact_wood", "pistol", "player_pain", "punch", "punch_heavy", "ricochet", "shell", "siren_wail", "siren_yelp", "skid_loop", "tyre_burst", "weapon_drop", "weapon_knock", "whizz", "whoosh"]
 
 func _make_bus(bus: String, wet: float, room: float) -> void:
 	if AudioServer.get_bus_index(bus) >= 0:
@@ -212,6 +212,9 @@ func play_notification(volume_db: float = -1.5, pitch_scale: float = 1.0) -> voi
 func play_footstep(surface: String, gait_mode: int = 0) -> void:
 	var stream: AudioStream
 	var base_db: float = -15.0
+	if surface in ["grit","paving","tile","asphalt"]:
+		play_sfx(surface,-19.0+2.6*gait_mode,randf_range(.92,1.08))
+		return
 	if surface == "carpet":
 		stream = _stream_step_carpet
 		base_db = -19.0

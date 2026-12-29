@@ -61,10 +61,14 @@ func _ready() -> void:
 			cycle.env = n.environment
 	add_child(cycle)
 	var map: CanvasLayer = preload("res://scripts/CityMap.gd").new()
+	map.name="CityMap"
 	map.player = player
 	map.touch = touch_controls
 	map.car = get_node_or_null("FordRaptor")
 	add_child(map)
+	var life:=preload("res://scripts/DistrictLife.gd").new()
+	life.name="DistrictLife"
+	add_child(life)
 	await _prewarm()
 	player.set_physics_process(true)
 
@@ -225,7 +229,7 @@ func _respond() -> void:
 			if d.get_script() == preload("res://scripts/police/RoadDriver.gd") and d.target == null:
 				d.target = player
 				car.set_siren(true)
-	var alive := get_tree().get_nodes_in_group("police").filter(func(c): return float(c.get("hp")) > 0.0).size()
+	var alive := get_tree().get_nodes_in_group("police").filter(func(c): return float(c.get("hp")) > 0.0 and (not c.has_meta("station") or c.is_aggro)).size()
 	if alive < 6 + player.wanted_stars * 2:
 		_road_car(false, player, _start_index())
 
@@ -314,7 +318,7 @@ func _check_police_reinforcements() -> void:
 			continue
 		if c.get("hp") != null and float(c.get("hp")) <= 0.0:
 			dead_cops.append(c as Node3D)
-		else:
+		elif not c.has_meta("station") or c.is_aggro:
 			alive_cops += 1
 
 	# Поддерживаем чистоту сцены на iPhone (удаляем самые старые обысканные трупы)
@@ -483,7 +487,7 @@ func _build_gta6_environment() -> void:
 
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 1.02
-	env.glow_enabled = true
+	env.glow_enabled = SettingsManager.video_quality>=2 and not OS.has_feature("mobile")
 	env.glow_intensity = 0.22
 	env.glow_bloom = 0.03
 	env.glow_hdr_threshold = 1.05
@@ -561,7 +565,10 @@ func _build_gta6_lighting() -> void:
 	sun.light_energy = 1.65
 	sun.shadow_enabled = SettingsManager.shadows_reflections
 	sun.shadow_bias = 0.05
-	sun.directional_shadow_max_distance = 40.0
+	sun.directional_shadow_max_distance = 28.0 if OS.has_feature("mobile") else 42.0
+	sun.directional_shadow_fade_start = 0.74
+	sun.shadow_normal_bias = 1.2
+	sun.directional_shadow_split_1 = .27
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	add_child(sun)
 	_sun = sun

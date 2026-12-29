@@ -176,6 +176,7 @@ func _ready() -> void:
 
 	global_position = spawn_position
 	_load_player_model()
+	_motion_ready()
 	_setup_animations()
 	_update_weapon_visibility()
 	update_clothing_visibility()
@@ -344,6 +345,92 @@ func _process(delta: float) -> void:
 	_update_hoody_pose()
 
 var _aim_blend: float = 0.0
+var _duck := 0.0
+var _jump_delay := 0.0
+var _landing := 0.0
+var _travel_air := 0.0
+var _air_weight := 0.0
+var _jumping := false
+var _legs: Array = []
+var _stand_shape := CapsuleShape3D.new()
+var _collider: CollisionShape3D
+
+func _motion_ready() -> void:
+	_collider = get_node_or_null("CollisionShape3D")
+	if _collider and _collider.shape is CapsuleShape3D:
+		_collider.shape = _collider.shape.duplicate()
+		_stand_shape.radius = _collider.shape.radius - .025
+		_stand_shape.height = 1.76
+	else: _collider = null
+	if _skel == null: return
+	for side in ["L","R"]:
+		var a := _skel.find_bone(side+"_Thigh")
+		var b := _skel.find_bone(side+"_Calf")
+		var c := _skel.find_bone(side+"_Foot")
+		if mini(a,mini(b,c)) >= 0: _legs.append([a,b,c,1.0 if side=="L" else -1.0])
+
+func _room_to_stand() -> bool:
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = _stand_shape
+	q.transform = Transform3D(Basis.IDENTITY,global_position+Vector3.UP*.93)
+	q.collision_mask = 1|8
+	q.exclude = [get_rid()]
+	return get_world_3d().direct_space_state.intersect_shape(q,1).is_empty()
+
+func _motion_tick(dt: float) -> void:
+	_landing = maxf(0.0,_landing-dt)
+	if vehicle!=null: _jump_delay=0
+	if not is_crouching and _duck>0.05 and is_on_floor() and not _room_to_stand():
+		is_crouching = true
+		if camera_rig: camera_rig.is_crouching=true
+	_duck = move_toward(_duck,1.0 if is_crouching else 0.0,dt*3.5)
+	if _collider:
+		var cap := _collider.shape as CapsuleShape3D
+		var height := 1.80-.391*smoothstep(0.0,1.0,_duck)
+		if not is_equal_approx(height,cap.height):
+			cap.height = height
+			_collider.position.y = height*.5
+	if _jump_delay>0.0:
+		_jump_delay=maxf(0.0,_jump_delay-dt)
+		if _jump_delay<=0.0 and is_on_floor() and _room_to_stand():
+			velocity.y=jump_velocity
+			_jumping=true
+			AudioManager.play_footstep(_detect_floor_surface(),2)
+			_action_lock_timer=.51
+			_play_anim("jump",.12,1.18,true)
+	if not is_on_floor():
+		_travel_air+=dt
+	_air_weight=move_toward(_air_weight,1.0 if _jumping or _travel_air>.1 else 0.0,dt*7.8)
+
+func motion_y() -> float:
+	return -.097*sin(PI*_landing/.29) - .047*sin(PI*_jump_delay/.115)
+
+func _stance() -> void:
+	var low := smoothstep(.0,1.0,_duck)
+	var compress := .162*sin(PI*_landing/.29)+.101*sin(PI*_jump_delay/.115)
+	if low+compress+_air_weight < .0001: return
+	var forward := model_pivot.global_basis.z.normalized()
+	var right := forward.cross(Vector3.UP)
+	var hip := _skel.find_bone("Hip")
+	if hip<0: return
+	var base := _skel.get_bone_global_pose(hip)
+	var offsets: Array[Transform3D] = []
+	for leg in _legs: offsets.append(_skel.get_bone_global_pose(leg[2]))
+	base.origin += _skel.global_basis.inverse()*(Vector3.DOWN*(.414*low+compress)-forward*(.093*low+.18*compress))
+	_skel.set_bone_global_pose_override(hip,base,1.0,true)
+	for i in _legs.size():
+		var leg: Array = _legs[i]
+		var foot := offsets[i]
+		var side: float = leg[3]
+		var goal := _skel.to_global(foot.origin) + (-right*.057+forward*.095)*side*low
+		if compress+low>.001:
+			_solve_two_bone_ik(leg[0],leg[1],leg[2],goal,_skel.to_global(base.origin)+forward*1.25-right*side*.38)
+			var solved := _skel.get_bone_global_pose(leg[2])
+			_skel.set_bone_global_pose_override(leg[2],Transform3D(foot.basis,solved.origin),1.0,true)
+	var flex := .255*low+.78*compress+.065*_air_weight
+	CopBody.twist_bone(_skel,_skel.find_bone("Spine01"),-right,flex)
+	CopBody.twist_bone(_skel,_skel.find_bone("NeckTwist01"),right,.74*flex)
+
 
 # Слой поз поверх анимации: разворот корпуса при стрейфе, хват АК, удары ногой и захват
 func _update_pose() -> void:
@@ -359,6 +446,7 @@ func _update_pose() -> void:
 	if is_dead:
 		if _fall != null: _fall.apply()
 		return
+	if not hands_busy: _stance()
 	if absf(_twist) > 0.01:
 		CopBody.twist_bone(_skel, _waist_idx, Vector3.UP, _twist)
 	_update_melee_pose()
@@ -600,7 +688,7 @@ func equip_weapon(weapon_id: String) -> void:
 		if camera_rig != null:
 			camera_rig.is_aiming = false
 	_update_weapon_visibility()
-	AudioManager.play_ui_apply(-2.0, 1.08 if weapon_id == "ak74" else 0.92)
+	if gun_pose != null: gun_pose.change_weapon()
 
 func _use_gun(id: String) -> void:
 	if id == _gun_slot:
@@ -642,7 +730,7 @@ func _pellets(cam: Camera3D) -> void:
 		if res.is_empty():
 			continue
 		var col: Object = res["collider"]
-		if col != null and col.is_in_group("police") and col.has_method("take_damage") and col.get("hp") > 0.0:
+		if col != null and (col.is_in_group("police") or col.is_in_group("infected")) and col.has_method("take_damage") and col.get("hp") > 0.0:
 			col.call("take_damage", 14.0, false, res["position"], dir)
 			if col.get("hp") <= 0.0:
 				_on_kill(col)
@@ -820,23 +908,20 @@ func cycle_gait_on_tap() -> void:
 		gait_mode = GaitMode.SPRINT
 
 func toggle_crouch() -> void:
+	if is_dead or vehicle!=null or not is_on_floor() or _jump_delay>0: return
+	if is_crouching and not _room_to_stand(): return
 	is_crouching = not is_crouching
 	is_on_phone = false
 	if camera_rig != null:
 		camera_rig.is_crouching = is_crouching
 	AudioManager.play_crouch()
-	if is_crouching:
-		_play_anim("sit", 0.2, 1.0)
+	if not is_crouching: is_in_cover=false
 
 func toggle_aim() -> void:
 	if equipped_weapon == "fist":
 		return
 	is_aiming = not is_aiming
 	is_on_phone = false
-	if is_aiming and is_crouching:
-		is_crouching = false
-		if camera_rig != null:
-			camera_rig.is_crouching = false
 	if camera_rig != null:
 		camera_rig.is_aiming = is_aiming
 	AudioManager.play_ui_apply(-6.0, 1.18)
@@ -844,6 +929,7 @@ func toggle_aim() -> void:
 		_play_anim("idle", 0.16, 1.0)
 
 func toggle_phone() -> void:
+	if not is_on_phone: equip_weapon("fist")
 	is_on_phone = not is_on_phone
 	is_aiming = false
 	is_crouching = false
@@ -862,15 +948,13 @@ func toggle_cover() -> void:
 		toggle_crouch()
 
 func jump() -> void:
-	if is_on_floor():
-		is_crouching = false
-		is_on_phone = false
-		if camera_rig != null:
-			camera_rig.is_crouching = false
-		velocity.y = jump_velocity
-		AudioManager.play_footstep(_detect_floor_surface(), 2)
-		_action_lock_timer = minf(_get_anim_duration("jump", 0.85), 0.90)
-		_play_anim("jump", 0.12, 1.15, true)
+	if not is_on_floor() or is_dead or vehicle!=null or _jump_delay>0 or _td_t>=0 or _strike_t>=0: return
+	if not _room_to_stand(): return
+	is_crouching=false
+	is_in_cover=false
+	is_on_phone=false
+	if camera_rig: camera_rig.is_crouching=false
+	_jump_delay=.115
 
 func melee_attack() -> void:
 	if is_dead or vehicle != null or _td_t >= 0.0:
@@ -884,7 +968,7 @@ func melee_attack() -> void:
 	if camera_rig != null:
 		camera_rig.is_crouching = false
 	_melee_target = _find_melee_target(3.2)
-	if _melee_target != null and equipped_weapon == "fist" and float(_melee_target.get("hp")) <= 45.0:
+	if _melee_target != null and not _melee_target.is_in_group("infected") and equipped_weapon == "fist" and float(_melee_target.get("hp")) <= 45.0:
 		_start_takedown()
 	else:
 		_start_strike()
@@ -893,7 +977,7 @@ func _find_melee_target(reach: float) -> Node3D:
 	var best: Node3D = null
 	var best_score: float = INF
 	var fwd: Vector3 = model_pivot.global_basis.z.normalized()
-	for node in get_tree().get_nodes_in_group("police"):
+	for node in get_tree().get_nodes_in_group("police")+get_tree().get_nodes_in_group("infected"):
 		var cop := node as Node3D
 		if cop == null or not cop.visible or not cop.has_method("melee_hit") or float(cop.get("hp")) <= 0.0:
 			continue
@@ -1069,6 +1153,10 @@ func _scan_combat(delta: float) -> void:
 		return
 	_combat_scan_t = 0.3
 	in_combat = false
+	for enemy in get_tree().get_nodes_in_group("infected"):
+		if global_position.distance_squared_to(enemy.position)<484:
+			in_combat=true
+			return
 	for node in get_tree().get_nodes_in_group("police"):
 		var cop := node as Node3D
 		if cop != null and cop.visible and bool(cop.get("is_aggro")) and float(cop.get("hp")) > 0.0:
@@ -1077,7 +1165,7 @@ func _scan_combat(delta: float) -> void:
 				return
 
 func _is_fighting() -> bool:
-	if equipped_weapon == "fist" or is_crouching:
+	if equipped_weapon == "fist":
 		return false
 	return is_aiming or is_fire_held or _aim_hold > 0.0 or (in_combat and gait_mode != GaitMode.SPRINT)
 
@@ -1171,7 +1259,7 @@ func fire_weapon() -> bool:
 			hit_end = res["position"]
 			var hit_n: Vector3 = res["normal"]
 			var col: Object = res["collider"]
-			if col != null and col.is_in_group("police") and col.has_method("take_damage") and col.get("hp") > 0.0:
+			if col != null and (col.is_in_group("police") or col.is_in_group("infected")) and col.has_method("take_damage") and col.get("hp") > 0.0:
 				hit_cop = true
 				var is_head: bool = col.call("is_head_hit", hit_end)
 				CombatVFX.spawn_blood_burst(vfx_root, hit_end, hit_n, ray_dir)
@@ -1247,6 +1335,7 @@ func _try_step_up(delta: float) -> void:
 
 func _on_kill(victim: Object) -> void:
 	var v := victim as Node3D
+	if v.is_in_group("infected"): return
 	kill_reward = 25000 if v.is_in_group("omon") else 15000
 	kill_time = 0.9
 	ammo_reserve += 30
@@ -1375,6 +1464,11 @@ func get_gait_label() -> String:
 	return "БЕГ"
 
 func _detect_floor_surface() -> String:
+	if get_parent().has_meta("quarantine"): return "grit"
+	if get_parent().has_meta("kvartal"):
+		if get_meta("under_roof",false): return "tile"
+		if absf(global_position.z-56.7)<1.2: return "paving"
+		return "asphalt"
 	if carpet_rect.has_point(Vector2(global_position.x, global_position.z)):
 		return "carpet"
 	return "wood"
@@ -1404,6 +1498,12 @@ func _update_footsteps(delta: float, h_speed: float) -> void:
 		_footstep_timer = interval
 
 func respawn() -> void:
+	_jumping=false
+	_jump_delay=0.0
+	_landing=0.0
+	_duck=0.0
+	_travel_air=0.0
+	_air_weight=0.0
 	_restore_ak()
 	if _fall != null:
 		_fall = null
@@ -1559,10 +1659,6 @@ func _physics_process(delta: float) -> void:
 		_time_since_stick_release = 0.0
 		if is_on_phone:
 			is_on_phone = false
-		elif is_crouching:
-			is_crouching = false
-			if camera_rig != null:
-				camera_rig.is_crouching = false
 
 	var max_spd: float = jog_speed
 	if is_crouching: max_spd = crouch_speed
@@ -1623,8 +1719,18 @@ func _physics_process(delta: float) -> void:
 	elif velocity.y < 0.0:
 		velocity.y = -0.1
 
+	_motion_tick(delta)
+	var fall_speed := -velocity.y
 	_try_step_up(delta)
 	move_and_slide()
+	if is_on_floor():
+		if _travel_air>.12 and fall_speed>2.2:
+			_landing=.29
+			_action_lock_timer=0.0
+			AudioManager.play_sfx("land",clampf(fall_speed*1.25-16.0,-14.0,-4.5))
+			if camera_rig: camera_rig.add_shake(.052)
+		_travel_air=0.0
+		_jumping=false
 
 	var actual_h_speed: float = Vector2(velocity.x, velocity.z).length()
 	_update_locomotion_anim(actual_h_speed)
@@ -1644,7 +1750,10 @@ func _update_locomotion_anim(h_speed: float) -> void:
 		_play_anim("phone", 0.2, 1.0)
 		return
 	if is_crouching:
-		_play_anim("sit", 0.2, 1.0)
+		if h_speed>.12:
+			var back := -1.0 if velocity.dot(model_pivot.global_basis.z)<-.18 else 1.0
+			_play_anim("walk",.19,back*clampf(h_speed/1.65,.45,.95))
+		else: _play_anim("idle",.23,.85)
 		return
 	if _is_fighting() and h_speed >= 0.12:
 		var back: float = -1.0 if Vector3(velocity.x, 0.0, velocity.z).dot(model_pivot.global_basis.z) < -0.2 else 1.0

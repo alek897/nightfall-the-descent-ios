@@ -125,7 +125,7 @@ func _build_3d_showcase() -> void:
 	var cam := Camera3D.new()
 	cam.position = Vector3(0.05, 1.06, 2.75)
 	cam.fov = 40.0
-	cam.look_at(Vector3(0.05, 0.94, 0.0), Vector3.UP)
+	cam.look_at_from_position(cam.position, Vector3(0.05, 0.94, 0.0), Vector3.UP)
 	world.add_child(cam)
 
 	_preview_root = Node3D.new()

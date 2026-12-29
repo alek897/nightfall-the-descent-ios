@@ -199,6 +199,8 @@ func step_camera(
 	var pr: float = deg_to_rad(_frame_pitch)
 	var dy: float = (1.0 - 2.0 * _sy) * tan_half * _depth / cos(pr)
 	var pivot_h: float = HEAD_STAND - dy + _current_crouch_y
+	if _target_player.has_method("motion_y"):
+		pivot_h += float(_target_player.motion_y())
 	var arm: float = _depth - dy * sin(pr)
 	var shoulder: float = (0.5 - _sx) * 2.0 * _depth * tan_half * aspect
 
@@ -236,6 +238,9 @@ func step_camera(
 	yaw_node.rotation = Vector3(0.0, yaw_rad, 0.0)
 	pitch_node.rotation = Vector3(pitch_rad + _recoil_pitch, 0.0, 0.0)
 
+	if _target_player.get_meta("under_roof",false):
+		arm = minf(arm,2.18)
+		shoulder = clampf(shoulder,-.54,.54)
 	var safe_shoulder: float = _check_shoulder_raycast(shoulder)
 	_current_shoulder_x = lerpf(_current_shoulder_x, safe_shoulder, 1.0 - exp(-16.0 * delta))
 	shoulder_node.position = Vector3(_current_shoulder_x, 0.0, 0.0)
@@ -288,11 +293,11 @@ var _was_aiming: bool = false
 func _aim_assist(delta: float) -> void:
 	var snap: bool = is_aiming and not _was_aiming
 	_was_aiming = is_aiming
-	if not (is_aiming or is_firing) or camera == null:
+	if not SettingsManager.auto_aim or not (is_aiming or is_firing) or camera == null:
 		return
 	var best := Vector2.ZERO
 	var best_a: float = deg_to_rad(14.0 if snap else 5.0)
-	for c in get_tree().get_nodes_in_group("police"):
+	for c in get_tree().get_nodes_in_group("police")+get_tree().get_nodes_in_group("infected"):
 		if not c.has_method("chest_point") or not c.visible or float(c.get("hp")) <= 0.0:
 			continue
 		var l: Vector3 = camera.to_local(c.chest_point())
@@ -300,6 +305,8 @@ func _aim_assist(delta: float) -> void:
 			continue
 		var err := Vector2(atan2(l.x, -l.z), atan2(l.y, -l.z))
 		if err.length() < best_a:
+			var test:=PhysicsRayQueryParameters3D.create(camera.global_position,c.chest_point(),1)
+			if not camera.get_world_3d().direct_space_state.intersect_ray(test).is_empty():continue
 			best_a = err.length()
 			best = err
 	var k: float = 0.9 if snap else 1.0 - exp(-4.0 * delta)

@@ -18,7 +18,7 @@ func _ready() -> void:
 	_build_background()
 	_build_top_right_hud()
 	_build_left_menu()
-	_build_bottom_left_footer()
+
 	_build_toast()
 	_build_fade_in()
 
@@ -140,97 +140,47 @@ func _build_top_right_hud() -> void:
 	gear_btn.add_child(gear_icon)
 
 func _build_left_menu() -> void:
-	var panel := VBoxContainer.new()
-	panel.name = "LeftMenuColumn"
-	panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	panel.offset_left = 54
-	panel.offset_top = 56
-	panel.offset_right = 368
-	panel.offset_bottom = 640
-	panel.add_theme_constant_override("separation", 18)
-	add_child(panel)
+	var wash := ColorRect.new()
+	wash.color = Color("0b0f20bf")
+	wash.size = Vector2(522,1400)
+	wash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(wash)
+	var stack := VBoxContainer.new()
+	stack.position = Vector2(70,64)
+	stack.add_theme_constant_override("separation",11)
+	add_child(stack)
+	for item in [["М О С К В А        /        3 0 . 1",16,"69e5d9"],["РОССИЯ  Х",60,"fff3dc"],["ВЫБОР РЕЖИМА",16,"c3cbe0"]]:
+		var label := Label.new()
+		label.text=item[0]
+		label.add_theme_font_size_override("font_size",item[1])
+		label.add_theme_color_override("font_color",Color(item[2]))
+		stack.add_child(label)
+	for data in [["01     ГОРОД","215b64",_launch.bind("City")],["02     АПОКАЛИПСИС","863b45",_launch.bind("Apocalypse")],["03     КВАРТИРА","28354b",_on_play_pressed],["Магазин","1d2539",_on_shop_pressed],["Настройки","1d2539",_on_settings_pressed],["Выход","1d2539",_on_exit_pressed]]:
+		var b := Button.new()
+		b.text=data[0]
+		b.alignment=HORIZONTAL_ALIGNMENT_LEFT
+		b.custom_minimum_size=Vector2(390,65 if stack.get_child_count()<6 else 49)
+		b.add_theme_font_size_override("font_size",23)
+		for key in ["normal","hover","pressed","focus"]:
+			var style:= StyleBoxFlat.new()
+			style.bg_color=Color(data[1]).lightened(.15 if key!="normal" else .0)
+			style.set_corner_radius_all(9)
+			style.content_margin_left=23
+			b.add_theme_stylebox_override(key,style)
+		b.pressed.connect(data[2])
+		stack.add_child(b)
+	stack.modulate.a=0
+	var t:=create_tween().set_parallel().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	t.tween_property(stack,"position:x",66.0,.36).from(28.0)
+	t.tween_property(stack,"modulate:a",1.0,.35)
 
-	# Stylized РОССИЯ X logo block
-	var logo_box := VBoxContainer.new()
-	logo_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	logo_box.add_theme_constant_override("separation", 2)
-	panel.add_child(logo_box)
-
-	var title_lbl := Label.new()
-	title_lbl.text = "РОССИЯ"
-	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title_lbl.add_theme_font_size_override("font_size", 58)
-	title_lbl.add_theme_color_override("font_color", Color(1.0, 0.82, 0.52, 1.0))
-	title_lbl.add_theme_color_override("font_outline_color", Color(0.18, 0.06, 0.24, 1.0))
-	title_lbl.add_theme_constant_override("outline_size", 10)
-	title_lbl.add_theme_color_override("font_shadow_color", Color(0.88, 0.20, 0.58, 0.65))
-	title_lbl.add_theme_constant_override("shadow_offset_y", 5)
-	title_lbl.add_theme_constant_override("shadow_outline_size", 6)
-	logo_box.add_child(title_lbl)
-
-	var x_row := HBoxContainer.new()
-	x_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	x_row.add_theme_constant_override("separation", 12)
-	logo_box.add_child(x_row)
-
-	var left_line := ColorRect.new()
-	left_line.color = Color(0.95, 0.36, 0.72, 0.90)
-	left_line.custom_minimum_size = Vector2(72, 3)
-	left_line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	x_row.add_child(left_line)
-
-	var x_lbl := Label.new()
-	x_lbl.text = "X"
-	x_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	x_lbl.add_theme_font_size_override("font_size", 64)
-	x_lbl.add_theme_color_override("font_color", Color(1.0, 0.44, 0.78, 1.0))
-	x_lbl.add_theme_color_override("font_outline_color", Color(0.18, 0.05, 0.24, 1.0))
-	x_lbl.add_theme_constant_override("outline_size", 10)
-	x_lbl.add_theme_color_override("font_shadow_color", Color(0.98, 0.62, 0.30, 0.65))
-	x_lbl.add_theme_constant_override("shadow_offset_y", 4)
-	x_row.add_child(x_lbl)
-
-	var right_line := ColorRect.new()
-	right_line.color = Color(1.0, 0.72, 0.36, 0.90)
-	right_line.custom_minimum_size = Vector2(72, 3)
-	right_line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	x_row.add_child(right_line)
-
-	var sub_lbl := Label.new()
-	sub_lbl.text = "M O B I L E"
-	sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub_lbl.add_theme_font_size_override("font_size", 16)
-	sub_lbl.add_theme_color_override("font_color", Color(0.96, 0.94, 0.98, 0.88))
-	sub_lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.55))
-	sub_lbl.add_theme_constant_override("shadow_offset_y", 2)
-	logo_box.add_child(sub_lbl)
-
-	# Vertical spacer between logo and buttons
-	var sp := Control.new()
-	sp.custom_minimum_size = Vector2(0, 26)
-	panel.add_child(sp)
-
-	# Menu buttons container: ИГРАТЬ, МАГАЗИН, НАСТРОЙКИ, ВЫХОД
-	var btn_col := VBoxContainer.new()
-	btn_col.name = "ButtonsList"
-	btn_col.add_theme_constant_override("separation", 12)
-	panel.add_child(btn_col)
-
-	_play_button = _make_primary_play_button("ИГРАТЬ")
-	_play_button.pressed.connect(_on_play_pressed)
-	btn_col.add_child(_play_button)
-
-	_shop_button = _make_secondary_button("МАГАЗИН", VectorIcon.IconType.COIN, Color(0.88, 0.44, 1.0, 1.0))
-	_shop_button.pressed.connect(_on_shop_pressed)
-	btn_col.add_child(_shop_button)
-
-	_settings_button = _make_secondary_button("НАСТРОЙКИ", VectorIcon.IconType.GEAR, Color(0.45, 0.82, 0.98, 1.0))
-	_settings_button.pressed.connect(_on_settings_pressed)
-	btn_col.add_child(_settings_button)
-
-	_exit_button = _make_secondary_button("ВЫХОД", VectorIcon.IconType.EXIT, Color(1.0, 0.52, 0.58, 1.0))
-	_exit_button.pressed.connect(_on_exit_pressed)
-	btn_col.add_child(_exit_button)
+func _launch(scene_id:String) -> void:
+	if _fade_overlay.mouse_filter==Control.MOUSE_FILTER_STOP: return
+	_fade_overlay.mouse_filter=Control.MOUSE_FILTER_STOP
+	AudioManager.play_ui_apply()
+	var t:=create_tween()
+	t.tween_property(_fade_overlay,"modulate:a",1.0,.22)
+	t.tween_callback(func(): get_tree().change_scene_to_file("res://scenes/"+scene_id+".tscn"))
 
 func _build_bottom_left_footer() -> void:
 	var footer := HBoxContainer.new()

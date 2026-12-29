@@ -104,6 +104,9 @@ var _time_since_stick_release: float = 1.0
 var _last_move_dir: Vector3 = Vector3.BACK
 var _footstep_timer: float = 0.0
 var _was_moving: bool = false
+var reload_duration := 1.0
+var reload_empty := false
+var _reload_cue := 0
 var _reload_timer: float = 0.0
 var _fire_cooldown: float = 0.0
 
@@ -335,7 +338,7 @@ func _process(delta: float) -> void:
 	hit_time = maxf(0.0, hit_time - delta)
 	kill_time = maxf(0.0, kill_time - delta)
 	var want_aim := is_aiming or is_fire_held or _aim_hold > 0.0 or _ak74_kick > 0.001
-	_aim_blend = move_toward(_aim_blend, 1.0 if want_aim else 0.0, delta * 9.0)
+	_aim_blend = lerpf(_aim_blend, 1.0 if want_aim else 0.0, 1.0 - exp(-delta * (17.0 if want_aim else 8.0)))
 	_update_pose()
 	_update_hoody_pose()
 
@@ -350,6 +353,8 @@ func _update_pose() -> void:
 	var hands_busy: bool = is_dead or _strike_t >= 0.0 or _td_t >= 0.0
 	if _ak74_pivot != null:
 		_ak74_pivot.visible = equipped_weapon != "fist" and not hands_busy
+	if hands_busy and gun_pose != null and gun_pose._sling != null:
+		gun_pose._sling.visible = false
 	if is_dead:
 		return
 	if absf(_twist) > 0.01:
@@ -685,7 +690,10 @@ func _update_weapon_visibility() -> void:
 	if _ak74_pivot != null:
 		var ak := _ak74_pivot.get_node_or_null("AK74Mesh")
 		if ak != null:
-			ak.visible = equipped_weapon != "pm"
+			ak.visible = equipped_weapon != "pm" and not has_shotgun
+		for part in _ak74_pivot.get_children():
+			if part is Node3D and String(part.name).begins_with("Shotgun"):
+				part.visible = has_shotgun and equipped_weapon == "ak74"
 		if _pm_mesh != null:
 			_pm_mesh.visible = equipped_weapon == "pm"
 		if _muzzle_light != null:
@@ -695,33 +703,6 @@ func _update_weapon_visibility() -> void:
 	if equipped_weapon == "fist" and _skel != null:
 		_skel.clear_bones_global_pose_override()
 
-
-func _try_load_custom_walk_anim() -> void:
-	if _anim_player == null:
-		return
-	if not ResourceLoader.exists("res://assets/animations/walk_custom.fbx"):
-		return
-	var packed := load("res://assets/animations/walk_custom.fbx") as PackedScene
-	if packed == null:
-		return
-	var inst := packed.instantiate()
-	var ext_ap := _find_animation_player(inst)
-	if ext_ap != null:
-		var ext_list := ext_ap.get_animation_list()
-		if ext_list.size() > 0:
-			var anim := ext_ap.get_animation(ext_list[0])
-			if anim != null:
-				var dup := anim.duplicate() as Animation
-				dup.loop_mode = Animation.LOOP_LINEAR
-				var lib: AnimationLibrary = _anim_player.get_animation_library("")
-				if lib == null:
-					lib = AnimationLibrary.new()
-					_anim_player.add_animation_library("", lib)
-				if lib.has_animation("walk_custom"):
-					lib.remove_animation("walk_custom")
-				lib.add_animation("walk_custom", dup)
-				_anim_names["walk"] = "walk_custom"
-	inst.queue_free()
 
 func _setup_animations() -> void:
 	if anim_tree != null:
@@ -749,7 +730,6 @@ func _setup_animations() -> void:
 		"defeat": _pick_exact(avail, ["defeat_03", "defeat"], ""),
 	}
 
-	_try_load_custom_walk_anim()
 	if _anim_names["walk"] == "" and avail.size() > 0:
 		_anim_names["walk"] = avail[0]
 	if _anim_names["idle"] == "":
@@ -1137,7 +1117,7 @@ func fire_weapon() -> bool:
 	ammo_mag -= 1
 	var pm := equipped_weapon == "pm"
 	_fire_cooldown = 0.28 if pm else ak74_fire_rate
-	_ak74_kick = 0.065
+	_ak74_kick = 0.082 if pm else (0.108 if has_shotgun else 0.053)
 	_muzzle_timer = 0.045
 	_aim_hold = 0.9
 	_since_shot = 0.0
@@ -1146,8 +1126,8 @@ func fire_weapon() -> bool:
 	if _muzzle_light != null:
 		_muzzle_light.visible = true
 	if camera_rig != null:
-		camera_rig.add_recoil(1.15)
-		camera_rig.add_shake(0.16)
+		camera_rig.add_recoil(1.35 if pm else (2.2 if has_shotgun else 0.84 + minf(_burst * 0.045, 0.38)))
+		camera_rig.add_shake(0.105 if not has_shotgun or pm else 0.21)
 		camera_rig.yaw_rad += deg_to_rad(randf_range(-0.22, 0.22))
 	Input.vibrate_handheld(10)
 	if pm:
@@ -1215,14 +1195,23 @@ func fire_weapon() -> bool:
 	return true
 
 func reload_weapon() -> bool:
-	if equipped_weapon == "fist" or is_reloading or ammo_mag >= ammo_mag_size or ammo_reserve <= 0:
+	if is_dead or (gun_pose != null and gun_pose.draw_t > 0.0) or equipped_weapon == "fist" or is_reloading or ammo_mag >= ammo_mag_size or ammo_reserve <= 0:
 		return false
 	is_reloading = true
-	_reload_timer = ak74_reload_time
+	reload_empty = ammo_mag == 0
+	reload_duration = ak74_reload_time
+	if equipped_weapon == "pm":
+		reload_duration = 1.78 if reload_empty else 1.4
+	elif not has_shotgun:
+		reload_duration = 2.32 if reload_empty else 1.86
+	_reload_timer = reload_duration
+	_reload_cue = 0
+	if gun_pose != null:
+		gun_pose.begin_reload()
 	if has_shotgun and equipped_weapon == "ak74":
 		Shotgun.sound(self, "reload")
 	else:
-		AudioManager.play_rifle_reload()
+		AudioManager.play_sfx("whoosh", -14.0, 1.18)
 	return true
 
 # подъём на ступеньки до 45 см
@@ -1488,6 +1477,17 @@ func _physics_process(delta: float) -> void:
 
 	if is_reloading:
 		_reload_timer -= delta
+		if not (has_shotgun and equipped_weapon == "ak74"):
+			var phase := 1.0 - _reload_timer / reload_duration
+			if _reload_cue == 0 and phase >= 0.20:
+				AudioManager.play_sfx("detach", -3.0)
+				_reload_cue = 1
+			if _reload_cue == 1 and phase >= 0.69:
+				AudioManager.play_sfx("insert", -1.0)
+				_reload_cue = 2
+			if _reload_cue == 2 and reload_empty and phase >= 0.83:
+				AudioManager.play_sfx("snap", -2.0)
+				_reload_cue = 3
 		if _reload_timer <= 0.0:
 			var need: int = ammo_mag_size - ammo_mag
 			var take: int = mini(need, ammo_reserve)

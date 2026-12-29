@@ -95,7 +95,12 @@ var _waist_idx: int = -1
 var _spine_idx: int = -1
 var _head_idx: int = -1
 
+var _rounds := 8
+var _service_time := 0.0
+var _lower := 0.0
+
 func _ready() -> void:
+	AudioManager.assign_voice(self,0)
 	add_to_group("police")
 	collision_layer = 4
 	collision_mask = 1 | 2 | 4 | 8
@@ -535,8 +540,8 @@ func _update_weapon_ik() -> void:
 	var fwd: Vector3 = _model_pivot.global_basis.z.normalized().rotated(Vector3.UP, _twist)
 	var char_right: Vector3 = fwd.cross(Vector3.UP).normalized()
 	# стоя стреляет — руки вперёд на уровне глаз; на бегу — пистолет вниз (низкая готовность)
-	var moving: bool = Vector2(velocity.x, velocity.z).length() > 2.4 and _burst_left <= 0 and _ak74_kick < 0.002
-	var z_axis: Vector3 = (fwd - Vector3.UP * 0.75).normalized() if moving else fwd
+	
+	var z_axis: Vector3 = (fwd - Vector3.UP * (0.72*_lower + 0.04*_crouch)).normalized()
 	var x_axis: Vector3 = Vector3.UP.cross(z_axis).normalized()
 	var y_axis: Vector3 = z_axis.cross(x_axis).normalized()
 	var basis := Basis(x_axis, y_axis, z_axis) * Basis(Vector3.RIGHT, -_ak74_kick * 2.5)
@@ -544,12 +549,17 @@ func _update_weapon_ik() -> void:
 	var chest: Vector3 = p_r_shoulder
 	if _l_upper_idx != -1:
 		chest = p_r_shoulder.lerp(_skel.to_global(_skel.get_bone_global_pose(_l_upper_idx).origin), 0.5)
-	var grip: Vector3 = chest + fwd * (0.30 if moving else 0.47) + Vector3.UP * (-0.30 if moving else 0.0) + char_right * 0.03
+	var grip: Vector3 = chest + fwd * (0.47 - 0.17*_lower) + Vector3.UP * (-0.28*_lower) + char_right * 0.03
 	grip += Vector3.UP * _ak74_kick * 0.25 - fwd * _ak74_kick * 0.3
 	_ak74_pivot.global_transform = Transform3D(basis, grip - basis.y * 0.035)  # рукоять в ладони
 
+	if has_meta("shotgun"):
+		grip = p_r_shoulder + fwd*0.245 - Vector3.UP*(0.10+0.20*_lower)
+		_ak74_pivot.global_transform = Transform3D(basis,grip)
 	var right_wrist: Vector3 = grip - basis.z * 0.07 + char_right * 0.025
 	var left_wrist: Vector3 = grip - basis.z * 0.06 - char_right * 0.040 - basis.y * 0.025
+	if has_meta("shotgun"):
+		left_wrist = grip + basis.z*0.31 + basis.x*0.04
 	_solve_two_bone_ik(_r_upper_idx, _r_fore_idx, _r_hand_idx, right_wrist, p_r_shoulder + Vector3.DOWN * 0.6 + char_right * 0.25)
 	_aim_hand(_r_fore_idx, _r_hand_idx, basis.z)
 	if _l_upper_idx != -1 and _l_fore_idx != -1 and _l_hand_idx != -1:
@@ -600,6 +610,13 @@ func _solve_two_bone_ik(upper_idx: int, fore_idx: int, hand_idx: int, target_wor
 	_skel.set_bone_global_pose_override(hand_idx, Transform3D(Basis(q_fo) * t_ha.basis, new_hand), 1.0, true)
 
 func _physics_process(delta: float) -> void:
+	if _service_time > 0.0:
+		_service_time = maxf(0.0,_service_time-delta)
+		if _service_time <= 0.0 and state != State.DEFEATED:
+			_rounds = 8
+			AudioManager.play_at("insert",head_point(),-3.0)
+	var resting := _service_time > 0.12 or (velocity.length() > 2.65 and _attack_timer > 0.28 and _burst_left <= 0)
+	_lower = lerpf(_lower,1.0 if resting else 0.0,1.0-exp(-delta*11.0))
 	if _ak74_kick > 0.001:
 		_ak74_kick = lerpf(_ak74_kick, 0.0, 1.0 - exp(-22.0 * delta))
 	if _muzzle_timer > 0.0:
@@ -790,7 +807,7 @@ func _update_combat(delta: float) -> void:
 	_shout_cd -= delta
 	if _shout_cd <= 0.0:
 		_shout_cd = randf_range(4.0, 9.0)
-		AudioManager.play_at("cop_shout", head_point(), 3.0)
+		AudioManager.callout(self,head_point())
 
 	# Ближний бой: кулаки и ногой, с замахом — удар проходит не мгновенно
 	if dist <= melee_range and target_player.vehicle == null:
@@ -903,7 +920,7 @@ func _update_combat(delta: float) -> void:
 	# стрельба очередями с коротким замахом
 	_burst_cd -= delta
 	_windup -= delta
-	if not los or _tactic == "cover" or _crouch > 0.35:
+	if _service_time > 0.0 or not los or _tactic == "cover" or _crouch > 0.35:
 		_burst_left = 0
 		return
 	if _burst_left > 0:
@@ -928,15 +945,27 @@ func reset_peaceful() -> void:
 	state = State.PATROL
 
 func _fire_ak74() -> void:
+	if _service_time > 0.0 or _rounds <= 0:
+		return
+	if target_player == null or target_player.is_dead:
+		return
 	_ak74_kick = 0.055
 	if _muzzle_light != null:
 		_muzzle_light.visible = true
 		_muzzle_timer = 0.06
-	if target_player == null or target_player.is_dead:
-		return
+	_rounds -= 1
+	if _rounds == 0:
+		_service_time = 1.76
+		_burst_left = 1
+		AudioManager.play_at("detach",head_point(),-4.0)
 	var vfx_root: Node = get_parent()
 	var muzzle_pos: Vector3 = _muzzle_light.global_position if _muzzle_light != null else (global_position + Vector3(0.0, 1.35, 0.0))
-	AudioManager.play_at("pistol", muzzle_pos, 4.0)
+	if has_meta("shotgun"):
+		preload("res://scripts/Shotgun.gd").sound(self,"shot")
+		_burst_left = 1
+		_attack_timer = maxf(_attack_timer,1.0)
+	else:
+		AudioManager.play_at("sidearm", muzzle_pos, 2.0)
 
 	# разброс растёт с дистанцией и скоростью игрока; часть пуль уходит мимо
 	var p_speed: float = Vector2(target_player.velocity.x, target_player.velocity.z).length()

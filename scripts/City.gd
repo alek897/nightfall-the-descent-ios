@@ -70,7 +70,7 @@ func _prewarm() -> void:
 	await Prewarm.run(self, ["res://assets/models/ford_f150_raptor_police.glb", "res://assets/models/dodge_police.glb",
 		"res://assets/models/ford_f150_raptor.glb", "res://assets/models/explorer_police.glb", "res://assets/models/police_officer.glb",
 		"res://assets/models/omon.glb", "res://assets/models/ak74.glb",
-		"res://assets/audio/combat/door_open_1.wav", "res://assets/audio/combat/door_close_1.wav"])
+		"res://assets/audio/combat/door_open_1.ogg", "res://assets/audio/combat/door_close_1.ogg"])
 
 func _process(delta: float) -> void:
 	if player != null and not has_node("Arrest"):

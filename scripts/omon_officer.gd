@@ -78,7 +78,12 @@ var _perception: OMONPerception = null
 var _comms: OMONComms = null
 var _squad: OMONSquad = null
 
+var _rounds := 30
+var _service_time := 0.0
+var _lower := 0.0
+
 func _ready() -> void:
+	AudioManager.assign_voice(self,1)
 	add_to_group("police")
 	add_to_group("omon")
 	collision_layer = 4
@@ -450,14 +455,14 @@ func _update_weapon_ik() -> void:
 	var p_r_shoulder: Vector3 = global_position + Vector3.UP * 1.44 + char_right * 0.19
 	if _r_upper_idx != -1:
 		p_r_shoulder = _skel.to_global(_skel.get_bone_global_pose(_r_upper_idx).origin)
-	var z_axis: Vector3 = fwd
-	var y_axis: Vector3 = Vector3.UP
+	var z_axis: Vector3 = (fwd - Vector3.UP*0.56*_lower).normalized()
+	var y_axis: Vector3 = (Vector3.UP-z_axis*z_axis.y).normalized()
 	var x_axis: Vector3 = y_axis.cross(z_axis).normalized()
 	var basis := Basis(x_axis, y_axis, z_axis)
 	if _ak74_kick > 0.0005:
 		basis = basis * Basis(Vector3.RIGHT, -_ak74_kick * 0.95)
 
-	var sc: float = 1.02
+	var sc: float = 0.93
 	var butt_world: Vector3 = (
 		p_r_shoulder
 		+ Vector3.UP * (-0.064 + _ak74_kick * 0.08)
@@ -512,6 +517,13 @@ func _solve_two_bone_ik(upper_idx: int, fore_idx: int, hand_idx: int, target_wor
 	_skel.set_bone_global_pose_override(hand_idx, Transform3D(Basis(q_fo) * t_ha.basis, new_hand), 1.0, true)
 
 func _physics_process(delta: float) -> void:
+	if _service_time > 0.0:
+		_service_time = maxf(0.0,_service_time-delta)
+		if _service_time <= 0.0 and state != State.DEFEATED:
+			_rounds = 30
+			AudioManager.play_at("insert",head_point(),-3.0)
+	var resting := _service_time > 0.12 or (velocity.length() > 2.65 and _attack_timer > 0.28 and _burst_left <= 0)
+	_lower = lerpf(_lower,1.0 if resting else 0.0,1.0-exp(-delta*11.0))
 	if _ak74_kick > 0.001:
 		_ak74_kick = lerpf(_ak74_kick, 0.0, 1.0 - exp(-22.0 * delta))
 	if _muzzle_timer > 0.0:
@@ -579,7 +591,7 @@ func _physics_process(delta: float) -> void:
 			_cover_time = 0.0
 			_cover_low = true
 			_play_anim("crouch_enter", 0.15, 1.3, true)
-			AudioManager.play_at("cop_shout", head_point(), 3.0)
+			AudioManager.callout(self,head_point())
 		return
 
 	if state == State.DOOR_COVER:
@@ -680,7 +692,7 @@ func _physics_process(delta: float) -> void:
 			velocity.z = lerpf(velocity.z, 0.0, 1.0 - exp(-10.0 * delta))
 			_play_anim("pistol_idle", 0.16, 1.0)
 
-		if _attack_timer <= 0.0 and los:
+		if _attack_timer <= 0.0 and los and _service_time <= 0.0:
 			if _burst_left <= 0:
 				_burst_left = randi_range(2, 3)
 			_fire_ak74()
@@ -719,7 +731,7 @@ func _update_door_cover(delta: float) -> void:
 	if not is_aggro or target_player.is_dead:
 		return
 	var los: bool = _has_los()
-	if _attack_timer <= 0.0 and los:
+	if _attack_timer <= 0.0 and los and _service_time <= 0.0:
 		if _cover_low:
 			_cover_low = false
 			_play_anim("pistol_idle", 0.18, 1.0, true)
@@ -736,7 +748,7 @@ func _update_door_cover(delta: float) -> void:
 	_shout_cd -= delta
 	if _shout_cd <= 0.0:
 		_shout_cd = randf_range(5.0, 10.0)
-		AudioManager.play_at("cop_shout", head_point(), 2.0, 0.92)
+		AudioManager.callout(self,head_point())
 
 func _has_los() -> bool:
 	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 1.45, target_player.global_position + Vector3.UP * 1.2, 1)
@@ -754,10 +766,8 @@ func _steer(dir: Vector3) -> Vector3:
 	return dir
 
 func _fire_ak74() -> void:
-	_ak74_kick = 0.058
-	if _muzzle_light != null:
-		_muzzle_light.visible = true
-		_muzzle_timer = 0.06
+	if _service_time > 0.0 or _rounds <= 0:
+		return
 	if target_player == null or target_player.is_dead:
 		return
 	# Честная проверка прямой видимости (без стрельбы сквозь стены)
@@ -766,9 +776,18 @@ func _fire_ak74() -> void:
 	if _comms != null:
 		var armed: bool = target_player.equipped_weapon != "fist"
 		_comms.report_target(self, target_player, armed, false, false)
+	_ak74_kick = 0.058
+	if _muzzle_light != null:
+		_muzzle_light.visible = true
+		_muzzle_timer = 0.06
+	_rounds -= 1
+	if _rounds == 0:
+		_service_time = 2.35
+		_burst_left = 1
+		AudioManager.play_at("detach",head_point(),-4.0)
 	var vfx_root: Node = get_parent()
 	var muzzle_pos: Vector3 = _muzzle_light.global_position if _muzzle_light != null else (global_position + Vector3(0.0, 1.4, 0.0))
-	AudioManager.play_at("pistol", muzzle_pos, 5.0, 0.72)
+	AudioManager.play_at("longgun", muzzle_pos, 2.0, 0.96)
 
 	var dist: float = global_position.distance_to(target_player.global_position)
 	var base_acc: float = tactical_loadout.base_accuracy if tactical_loadout != null else 0.76

@@ -60,13 +60,11 @@ func _daylight() -> void:
 		l.look_at_from_position(Vector3(5.5, 6.2, 4.5), Vector3.ZERO)
 
 func _start_ambient() -> void:
-	var src := load("res://assets/audio/polygon_ambient.wav") as AudioStreamWAV
+	var src := load("res://assets/audio/polygon_ambient.ogg") as AudioStreamOggVorbis
 	if src == null:
 		return
-	var loop := src.duplicate() as AudioStreamWAV
-	loop.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	loop.loop_begin = 0
-	loop.loop_end = int(loop.get_length() * loop.mix_rate) - 1
+	var loop := src.duplicate() as AudioStreamOggVorbis
+	loop.loop = true
 	var p := AudioStreamPlayer.new()
 	p.stream = loop
 	p.volume_db = -10.0
@@ -216,3 +214,25 @@ func _input(e: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			pair[1].call()
 			return
+
+# На полигоне нет дорожной сети города. Отряд появляется пешком.
+func _respond() -> void:
+	pass
+
+func _dispatch_omon_squad() -> void:
+	_cleanup_omon()
+	var gen := _squad_gen
+	var team: Array[Node3D] = []
+	for i in 4:
+		await get_tree().process_frame
+		if gen != _squad_gen:
+			return
+		var officer := OmonOfficer.new()
+		var start := player.global_position + Vector3((i-1.5)*2.6,0.18,-14.0)
+		add_child(officer)
+		officer.setup(player)
+		officer.deploy_from_vehicle(start,start+Vector3.BACK*1.4,start+Vector3.BACK*3.2)
+		officer.add_to_group("test_npc")
+		team.append(officer)
+	_omon_squad_manager.create_squad(self,team)
+	_omon_squad_manager.on_wanted_level_changed(player.wanted_stars)

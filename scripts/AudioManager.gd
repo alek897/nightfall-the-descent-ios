@@ -1,37 +1,37 @@
 extends Node
 
 # Все звуки предварительно обработаны для громкого и чистого звучания
-# на встроенном динамике iPhone без наушников (48 kHz, 16-bit PCM WAV).
+# на встроенном динамике iPhone без наушников (Ogg Vorbis).
 
-const PATH_UI_BACK: String = "res://assets/audio/ui_back.wav"
-const PATH_UI_APPLY: String = "res://assets/audio/ui_apply.wav"
-const PATH_NOTIFICATION: String = "res://assets/audio/notification.wav"
-const PATH_FIREPLACE: String = "res://assets/audio/fireplace_loop.wav"
-const PATH_STEP_WOOD_1: String = "res://assets/audio/step_wood_1.wav"
-const PATH_STEP_WOOD_2: String = "res://assets/audio/step_wood_2.wav"
-const PATH_STEP_CARPET: String = "res://assets/audio/step_carpet.wav"
-const PATH_CROUCH: String = "res://assets/audio/crouch.wav"
-const PATH_RIFLE_RELOAD: String = "res://assets/audio/rifle_reload.wav"
-const PATH_AK74_SHOT: String = "res://assets/audio/ak74_shot.wav"
-const PATH_CAR_DOOR_START: String = "res://assets/audio/car_door_start.wav"
+const PATH_UI_BACK: String = "res://assets/audio/ui_back.ogg"
+const PATH_UI_APPLY: String = "res://assets/audio/ui_apply.ogg"
+const PATH_NOTIFICATION: String = "res://assets/audio/notification.ogg"
+const PATH_FIREPLACE: String = "res://assets/audio/fireplace_loop.ogg"
+const PATH_STEP_WOOD_1: String = "res://assets/audio/step_wood_1.ogg"
+const PATH_STEP_WOOD_2: String = "res://assets/audio/step_wood_2.ogg"
+const PATH_STEP_CARPET: String = "res://assets/audio/step_carpet.ogg"
+const PATH_CROUCH: String = "res://assets/audio/crouch.ogg"
+const PATH_RIFLE_RELOAD: String = "res://assets/audio/rifle_reload.ogg"
+const PATH_AK74_SHOT: String = "res://assets/audio/ak74_shot.ogg"
+const PATH_CAR_DOOR_START: String = "res://assets/audio/car_door_start.ogg"
 
 const POOL_SIZE: int = 14
 const POOL_3D_SIZE: int = 18
 const COMBAT_DIR: String = "res://assets/audio/combat/"
-# свои записи (крики "Стоять! Полиция!" и т.п.) кладите сюда: cop_shout_1.wav, cop_pain_1.mp3 ...
+# свои записи (крики "Стоять! Полиция!" и т.п.) кладите сюда: call0_1.ogg, cop_pain_1.mp3 ...
 const VOICE_DIR: String = "res://assets/audio/voice/"
 
-var _stream_ui_back: AudioStreamWAV = null
-var _stream_ui_apply: AudioStreamWAV = null
-var _stream_notification: AudioStreamWAV = null
-var _stream_fireplace: AudioStreamWAV = null
-var _stream_step_wood_1: AudioStreamWAV = null
-var _stream_step_wood_2: AudioStreamWAV = null
-var _stream_step_carpet: AudioStreamWAV = null
-var _stream_crouch: AudioStreamWAV = null
-var _stream_rifle_reload: AudioStreamWAV = null
-var _stream_ak74_shot: AudioStreamWAV = null
-var _stream_car_door_start: AudioStreamWAV = null
+var _stream_ui_back: AudioStreamOggVorbis = null
+var _stream_ui_apply: AudioStreamOggVorbis = null
+var _stream_notification: AudioStreamOggVorbis = null
+var _stream_fireplace: AudioStreamOggVorbis = null
+var _stream_step_wood_1: AudioStreamOggVorbis = null
+var _stream_step_wood_2: AudioStreamOggVorbis = null
+var _stream_step_carpet: AudioStreamOggVorbis = null
+var _stream_crouch: AudioStreamOggVorbis = null
+var _stream_rifle_reload: AudioStreamOggVorbis = null
+var _stream_ak74_shot: AudioStreamOggVorbis = null
+var _stream_car_door_start: AudioStreamOggVorbis = null
 
 var _sfx_players: Array[AudioStreamPlayer] = []
 var _next_player_idx: int = 0
@@ -42,12 +42,12 @@ var _wood_toggle: bool = false
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 # громкость (дБ), дальность полной громкости и предел слышимости по видам звука
-const MIX := {"cop_shout": [-9.0, 2.5, 45.0], "cop_pain": [-9.0, 2.0, 30.0], "cop_death": [-8.0, 2.5, 40.0],
+const MIX := {"call": [-3.0, 7.0, 49.0], "longgun": [0.0, 16.0, 160.0], "sidearm": [-1.0, 13.0, 140.0], "cop_shout": [-9.0, 2.5, 45.0], "cop_pain": [-9.0, 2.0, 30.0], "cop_death": [-8.0, 2.5, 40.0],
 	"player_pain": [-10.0, 2.0, 20.0], "punch": [-6.0, 2.5, 30.0], "whoosh": [-8.0, 1.5, 12.0],
 	"shell": [-6.0, 1.5, 12.0], "bodyfall": [-3.0, 3.0, 35.0], "pistol": [0.0, 14.0, 160.0]}
 
 # все боевые звуки грузятся при старте, а не в момент первого выстрела
-const PRELOAD_BANKS := ["bodyfall", "cap_land", "cap_off", "car_crash", "cop_death", "cop_pain", "door_close", "door_open", "engine_loop", "engine_start", "glass_shatter", "glasses_land", "glasses_off", "heli_alarm", "heli_explosion", "heli_fire", "heli_gun", "heli_horn", "heli_metal", "heli_radio", "heli_rotor", "heli_turbine", "impact_concrete", "impact_flesh", "impact_glass", "impact_metal", "impact_wood", "pistol", "player_pain", "punch", "punch_heavy", "ricochet", "shell", "siren_wail", "siren_yelp", "skid_loop", "tyre_burst", "weapon_drop", "weapon_knock", "whizz", "whoosh"]
+const PRELOAD_BANKS := ["call0","call1","call2","call3","longgun","sidearm","detach","insert","snap","bodyfall", "cap_land", "cap_off", "car_crash", "cop_death", "cop_pain", "door_close", "door_open", "engine_loop", "engine_start", "glass_shatter", "glasses_land", "glasses_off", "heli_alarm", "heli_explosion", "heli_fire", "heli_gun", "heli_horn", "heli_metal", "heli_radio", "heli_rotor", "heli_turbine", "impact_concrete", "impact_flesh", "impact_glass", "impact_metal", "impact_wood", "pistol", "player_pain", "punch", "punch_heavy", "ricochet", "shell", "siren_wail", "siren_yelp", "skid_loop", "tyre_burst", "weapon_drop", "weapon_knock", "whizz", "whoosh"]
 
 func _make_bus(bus: String, wet: float, room: float) -> void:
 	if AudioServer.get_bus_index(bus) >= 0:
@@ -69,20 +69,22 @@ func _ready() -> void:
 	_rng.randomize()
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
+	for i in range(4,14):
+		_bank_get("call%d"%i)
 	for bank in PRELOAD_BANKS:
 		_bank_get(bank)
 
-	_stream_ui_back = load(PATH_UI_BACK) as AudioStreamWAV
-	_stream_ui_apply = load(PATH_UI_APPLY) as AudioStreamWAV
-	_stream_notification = load(PATH_NOTIFICATION) as AudioStreamWAV
-	_stream_fireplace = load(PATH_FIREPLACE) as AudioStreamWAV
-	_stream_step_wood_1 = load(PATH_STEP_WOOD_1) as AudioStreamWAV
-	_stream_step_wood_2 = load(PATH_STEP_WOOD_2) as AudioStreamWAV
-	_stream_step_carpet = load(PATH_STEP_CARPET) as AudioStreamWAV
-	_stream_crouch = load(PATH_CROUCH) as AudioStreamWAV
-	_stream_rifle_reload = load(PATH_RIFLE_RELOAD) as AudioStreamWAV
-	_stream_ak74_shot = load(PATH_AK74_SHOT) as AudioStreamWAV
-	_stream_car_door_start = load(PATH_CAR_DOOR_START) as AudioStreamWAV
+	_stream_ui_back = load(PATH_UI_BACK) as AudioStreamOggVorbis
+	_stream_ui_apply = load(PATH_UI_APPLY) as AudioStreamOggVorbis
+	_stream_notification = load(PATH_NOTIFICATION) as AudioStreamOggVorbis
+	_stream_fireplace = load(PATH_FIREPLACE) as AudioStreamOggVorbis
+	_stream_step_wood_1 = load(PATH_STEP_WOOD_1) as AudioStreamOggVorbis
+	_stream_step_wood_2 = load(PATH_STEP_WOOD_2) as AudioStreamOggVorbis
+	_stream_step_carpet = load(PATH_STEP_CARPET) as AudioStreamOggVorbis
+	_stream_crouch = load(PATH_CROUCH) as AudioStreamOggVorbis
+	_stream_rifle_reload = load(PATH_RIFLE_RELOAD) as AudioStreamOggVorbis
+	_stream_ak74_shot = load(PATH_AK74_SHOT) as AudioStreamOggVorbis
+	_stream_car_door_start = load(PATH_CAR_DOOR_START) as AudioStreamOggVorbis
 
 	for i in POOL_SIZE:
 		var p := AudioStreamPlayer.new()
@@ -109,10 +111,11 @@ func _bank_get(sound: String) -> Array:
 	var list: Array = []
 	for dir in [VOICE_DIR, COMBAT_DIR]:
 		for i in range(1, 9):
-			for ext in [".wav", ".ogg", ".mp3"]:
+			for ext in [".ogg", ".wav", ".mp3"]:
 				var path: String = "%s%s_%d%s" % [dir, sound, i, ext]
 				if ResourceLoader.exists(path):
 					list.append(load(path))
+					break
 		if not list.is_empty():
 			break
 	_bank[sound] = list
@@ -153,7 +156,7 @@ func play_at(sound: String, at: Vector3, volume_db: float = 0.0, pitch: float = 
 			vol -= 7.0
 			chosen.attenuation_filter_cutoff_hz = 1200.0
 	chosen.volume_db = vol
-	chosen.pitch_scale = pitch * _rng.randf_range(0.93, 1.07)
+	chosen.pitch_scale = pitch if sound.begins_with("call") else pitch * _rng.randf_range(0.93, 1.07)
 	chosen.play()
 
 ## звук "у уха" игрока (свои удары, боль)
@@ -172,14 +175,12 @@ func play_sfx(sound: String, volume_db: float = 0.0, pitch: float = 1.0) -> void
 	_play_2d(list[_rng.randi() % list.size()], volume_db, pitch * _rng.randf_range(0.95, 1.05))
 
 ## бесшовная петля (сирены)
-func make_loop(sound: String) -> AudioStreamWAV:
+func make_loop(sound: String) -> AudioStreamOggVorbis:
 	var list: Array = _bank_get(sound)
-	if list.is_empty() or not (list[0] is AudioStreamWAV):
+	if list.is_empty() or not (list[0] is AudioStreamOggVorbis):
 		return null
-	var w: AudioStreamWAV = (list[0] as AudioStreamWAV).duplicate() as AudioStreamWAV
-	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	w.loop_begin = 0
-	w.loop_end = int(w.get_length() * w.mix_rate)
+	var w: AudioStreamOggVorbis = (list[0] as AudioStreamOggVorbis).duplicate() as AudioStreamOggVorbis
+	w.loop = true
 	return w
 
 func _get_player() -> AudioStreamPlayer:
@@ -237,10 +238,12 @@ func play_rifle_reload() -> void:
 	_play_2d(_stream_rifle_reload, -6.0, 1.0)
 
 func play_ak74_shot() -> void:
-	_play_2d(_stream_ak74_shot, 1.0, _rng.randf_range(0.95, 1.06))
+	play_sfx("longgun", -1.0)
+	_play_2d(_stream_ak74_shot, -7.0, _rng.randf_range(0.95, 1.06))
 
 func play_pm_shot() -> void:
-	play_sfx("pistol", -2.0)
+	play_sfx("sidearm", -1.0)
+	play_sfx("pistol", -8.0)
 
 func play_car_door_start() -> void:
 	_play_2d(_stream_car_door_start, 0.5, 1.0)
@@ -259,15 +262,47 @@ func create_fireplace_3d(parent: Node3D, world_pos: Vector3) -> AudioStreamPlaye
 	player_3d.max_db = 2.0
 
 	if _stream_fireplace != null:
-		var fire_stream: AudioStreamWAV = _stream_fireplace.duplicate() as AudioStreamWAV
+		var fire_stream: AudioStreamOggVorbis = _stream_fireplace.duplicate() as AudioStreamOggVorbis
 		if fire_stream != null:
-			fire_stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-			fire_stream.loop_begin = 0
-			if fire_stream.format == AudioStreamWAV.FORMAT_16_BITS:
-				fire_stream.loop_end = int(fire_stream.data.size() / 2)
-			elif fire_stream.format == AudioStreamWAV.FORMAT_8_BITS:
-				fire_stream.loop_end = fire_stream.data.size()
+			fire_stream.loop = true
 			player_3d.stream = fire_stream
 
 	parent.add_child(player_3d)
 	return player_3d
+
+var _serial := [0,0]
+const CAST := [[0,1,4,5,6,7,8,9,10,11],[2,3,12,13]]
+var _radio_free := 0
+
+func assign_voice(unit: Node, group: int) -> void:
+	var serial: int = _serial[group]
+	_serial[group] += 1
+	var cast: Array = CAST[group]
+	var used := {}
+	for actor in get_tree().get_nodes_in_group("police"):
+		if actor.has_meta("speaker") and actor.get("hp") > 0:
+			used[actor.get_meta("speaker")] = true
+	var id: int = cast[serial%cast.size()]
+	for candidate in cast:
+		if not used.has(candidate):
+			id = candidate
+			break
+	unit.set_meta("speaker",id)
+	unit.set_meta("timbre",1.0 + [0.0,-0.055,0.05,-0.09,0.085][int(serial/cast.size())%5])
+
+func callout(unit: Node, point: Vector3) -> void:
+	var now := Time.get_ticks_msec()
+	var cam := get_viewport().get_camera_3d()
+	if cam == null or point.distance_to(cam.global_position)>46.0 or now < _radio_free:
+		return
+	var bank := "call%d" % int(unit.get_meta("speaker",0))
+	var sounds := _bank_get(bank)
+	if sounds.is_empty():
+		return
+	var n := (int(unit.get_meta("line",-1))+1)%sounds.size()
+	unit.set_meta("line",n)
+	var key := bank+"_"+str(n)
+	_bank[key] = [sounds[n]]
+	var pitch := float(unit.get_meta("timbre",1.0))
+	_radio_free = now + int(1000.0*sounds[n].get_length()/pitch)+430
+	play_at(key,point,0.0,pitch)

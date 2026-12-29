@@ -80,6 +80,9 @@ func apply_settings() -> void:
 	# на телефоне 3D рендерится ниже разрешения экрана (интерфейс остаётся чётким)
 	if OS.has_feature("mobile"):
 		scales = [0.55, 0.65, 0.75, 0.85]
+	if OS.has_feature("ios") and OS.get_model_name() in ["iPhone10,3","iPhone10,6","iPhone X"]:
+		scales = [0.50,0.56,0.62,0.70]
+		Engine.max_fps = 30 if clamped_fps_idx == 0 else 60
 	get_viewport().scaling_3d_scale = scales[clamped_q]
 
 	settings_changed.emit()

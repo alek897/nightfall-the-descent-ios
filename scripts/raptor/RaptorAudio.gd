@@ -15,14 +15,12 @@ func _ready() -> void:
 	_skid = _player(_loop("skid_loop_1"), 45.0)
 	_door = _player(null, 30.0)
 
-func _loop(n: String) -> AudioStreamWAV:
-	var src := load(DIR + n + ".wav") as AudioStreamWAV
+func _loop(n: String) -> AudioStreamOggVorbis:
+	var src := load(DIR + n + ".ogg") as AudioStreamOggVorbis
 	if src == null:
 		return null
-	var w: AudioStreamWAV = src.duplicate()
-	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	w.loop_begin = 0
-	w.loop_end = int(w.get_length() * w.mix_rate) - 1
+	var w: AudioStreamOggVorbis = src.duplicate()
+	w.loop = true
 	return w
 
 func _player(stream: AudioStream, dist: float) -> AudioStreamPlayer3D:
@@ -69,7 +67,7 @@ func update_skid(slip: float) -> void:
 		_skid.stop()
 
 func play_door(open: bool) -> void:
-	_door.stream = load(DIR + ("door_open_1.wav" if open else "door_close_1.wav"))
+	_door.stream = load(DIR + ("door_open_1.ogg" if open else "door_close_1.ogg"))
 	_door.pitch_scale = randf_range(0.95, 1.05)
 	_door.play()
 

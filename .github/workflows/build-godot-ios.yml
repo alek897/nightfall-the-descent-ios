@@ -22,6 +22,15 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Unpack game archive
+        run: |
+          set -euo pipefail
+          ZIP=$(ls RussiaX*full.zip | sort -V | tail -n 1)
+          echo "Archive: $ZIP"
+          find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .github ! -name "$ZIP" -exec rm -rf {} +
+          unzip -q -o "$ZIP" -x ".github/*"
+          test -f project.godot
+
       - name: Install Godot ${{ env.GODOT_RELEASE }} and Export Templates
         run: |
           set -euo pipefail
@@ -43,6 +52,7 @@ jobs:
           rm -rf templates.tpz templates_tmp
 
           test -f "$TARGET_DIR/ios.zip"
+          ls -lh "$TARGET_DIR/" | grep -E "ios\.zip|version\.txt"
           godot --version
 
       - name: Import project resources
@@ -50,6 +60,14 @@ jobs:
           set -euo pipefail
           mkdir -p build/ios
           godot --headless --path . --import
+
+      - name: Check all game files
+        run: |
+          set -euo pipefail
+          godot --headless --import || true
+          godot --headless res://tools/check_build.tscn 2>&1 | tee check.log
+          grep -q "ошибок 0" check.log
+          ! grep -q "SCRIPT ERROR" check.log
 
       - name: Export iOS Xcode project
         run: |

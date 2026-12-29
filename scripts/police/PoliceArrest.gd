@@ -58,9 +58,18 @@ func _process(delta: float) -> void:
 	elif _phase == 3 and _t > 1.8:
 		_next("НАРУЧНИКИ...")
 	elif _phase == 4 and _t > 2.5:
-		player.money = player.money - FINE
+		player.money = maxi(0,player.money - FINE)
 		player.wanted_stars = 0
-		player.global_position = _spawn
+		player.equip_weapon("fist")
+		player.is_fire_held=false
+		player.stick_input=Vector2.ZERO
+		for unit in get_tree().get_nodes_in_group("police"):
+			if unit.has_method("reset_peaceful"):unit.reset_peaceful()
+		player.velocity = Vector3.ZERO
+		player.global_position = Vector3(1.25,4.23,53.0) if get_parent().has_meta("kvartal") else _spawn
+		AudioManager.play_sfx("door_close",-3.0,.7)
+		if get_parent().has_meta("kvartal"):
+			get_parent().touch_controls._show_toast("Камера 204   •   Задержание оформлено",3.0)
 		_finish()
 		return
 	_pose()
@@ -73,6 +82,7 @@ func _next(text: String) -> void:
 func _start() -> void:
 	_phase = 0
 	_next("СТОЯТЬ! НЕ ДВИГАТЬСЯ!")
+	AudioManager.play_at("order",_cop.global_position+Vector3.UP*1.5,3.0)
 	_label.show()
 	_resist.show()
 	_freeze(true)

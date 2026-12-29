@@ -32,13 +32,19 @@ func _stop() -> void:
 	vehicle.brake_input = 1.0
 
 func _physics_process(delta: float) -> void:
-	if vehicle.ai_state == OMONRaptorVehicle.AIState.PLAYER_DRIVEN:
+	if vehicle.is_wrecked() or vehicle.ai_state == OMONRaptorVehicle.AIState.PLAYER_DRIVEN:
 		queue_free()
 		return
 	if vehicle.ai_state != OMONRaptorVehicle.AIState.PURSUIT:
 		return
-	if not crew.any(_alive): # экипаж убит — машина остаётся стоять
+	if not crew.any(_alive):
 		_stop()
+		if vehicle.speed_kmh<3.0:
+			vehicle.ai_state = OMONRaptorVehicle.AIState.ON_FOOT
+			vehicle.drive_state = RaptorVehicle.DriveState.PARKED
+			vehicle.current_gear = RaptorVehicle.Gear.P
+			vehicle.set_siren(false)
+			queue_free()
 		return
 	var pos := vehicle.global_position
 	if target != null and pos.distance_to(target.global_position) < 28.0 or target != null and _near_target(pos):
@@ -66,7 +72,7 @@ func _physics_process(delta: float) -> void:
 		want = 16.0
 	# впереди машина или человек — тормозим
 	var from := pos + Vector3.UP * 0.9 + fwd.normalized() * 3.0
-	var q := PhysicsRayQueryParameters3D.create(from, from + fwd.normalized() * (5.0 + vehicle.speed_kmh * 0.2), 1 | 2 | 4, [vehicle.get_rid()])
+	var q := PhysicsRayQueryParameters3D.create(from, from + fwd.normalized() * (5.0 + vehicle.speed_kmh * 0.2), 1 | 2 | 4 | 8, [vehicle.get_rid()])
 	var blocked := not vehicle.get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 	vehicle.current_gear = RaptorVehicle.Gear.D
 	vehicle.handbrake_input = false
@@ -74,9 +80,16 @@ func _physics_process(delta: float) -> void:
 	vehicle.throttle_input = 0.0 if blocked or vehicle.speed_kmh > want else 0.55
 	vehicle.brake_input = 1.0 if blocked else (0.4 if vehicle.speed_kmh > want + 8.0 else 0.0)
 	_stuck = _stuck + delta if vehicle.speed_kmh < 3.0 else 0.0
-	if _stuck > 6.0:
+	if _stuck > 4.0:
 		_stuck = 0.0
-		place(i)
+		if is_instance_valid(target):
+			vehicle.ai_state = OMONRaptorVehicle.AIState.ARRIVED
+			var remaining: Array[Node3D] = []
+			for u in crew:
+				if _alive(u): remaining.append(u)
+			vehicle.deploy_squad(remaining,target)
+		elif not blocked:
+			i = posmod(i+1,loop.size())
 
 func _near_target(pos: Vector3) -> bool:
 	# ближайшая к игроку точка дороги: дальше машине ехать незачем

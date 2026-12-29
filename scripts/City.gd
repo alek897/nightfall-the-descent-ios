@@ -34,6 +34,10 @@ func _ready() -> void:
 	add_child(world)
 	world.build()
 	_world = world
+	var district := preload("res://scripts/MoscowBlock.gd").new()
+	district.name = "MoscowBlock"
+	add_child(district)
+	district.setup(player,touch_controls)
 	set_meta("kvartal", true)
 	# ждём, пока физика увидит новые коллизии
 	player.set_physics_process(false)

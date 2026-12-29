@@ -43,7 +43,7 @@ func _process(delta: float) -> void:
 		_weather_t = randf_range(90.0, 200.0)
 		_target = [0.0, 0.0, 0.45, 1.0].pick_random()  # ясно, ясно, туман, гроза
 	_wet = move_toward(_wet, _target, delta / 20.0)
-	_rain.emitting = _wet > 0.7
+	_rain.emitting = _wet > 0.7 and not player.get_meta("under_roof",false)
 	if _wet > 0.9 and randf() < delta * 0.08:
 		_flash = 1.0
 	_flash = maxf(0.0, _flash - delta * 5.0)

@@ -4,7 +4,7 @@ var player: Node3D
 var car: Node3D
 var touch: CanvasLayer
 const AREA := Rect2(-110, -192, 220, 380) # x, z в метрах
-const POINTS := [["ДОМОЙ", Vector2(-17, 60), Color(0.3, 1, 0.45)]]
+const POINTS := [["ДОМОЙ", Vector2(-17, 60), Color(0.3, 1, 0.45)],["ПОЛИЦИЯ",Vector2(8,55),Color("56afff")],["ПРОДУКТЫ",Vector2(-33,55),Color("ffce66")],["ПЕКАРНЯ",Vector2(-24,55),Color("ff9773")],["АПТЕКА",Vector2(-15,55),Color("32e3ca")]]
 var _vp: SubViewport
 var _ui: Control
 var _open := false
@@ -81,10 +81,15 @@ func _draw_map() -> void:
 		var sz := AREA.size * minf(_ui.size.x * 0.92 / AREA.size.x, _ui.size.y * 0.86 / AREA.size.y)
 		var at := (_ui.size - sz) * 0.5
 		_ui.draw_texture_rect(tex, Rect2(at, sz), false)
-		for p in POINTS:
+		for i in POINTS.size():
+			var p: Array = POINTS[i]
 			var q: Vector2 = at + _uv(p[1]) * sz
-			_ui.draw_circle(q, 8.0, p[2])
-			_ui.draw_string(font, q + Vector2(-50, -13), p[0], HORIZONTAL_ALIGNMENT_CENTER, 100, 15, p[2])
+			var rx := at.x+sz.x+28.0
+			var ry := at.y+sz.y*0.38+i*34.0
+			_ui.draw_circle(q, 5.5, Color("101a28"))
+			_ui.draw_circle(q, 4.0, p[2])
+			_ui.draw_circle(Vector2(rx,ry),5.5,p[2])
+			_ui.draw_string(font,Vector2(rx+16,ry+5),p[0],HORIZONTAL_ALIGNMENT_LEFT,148,16,p[2])
 		_arrow(at + _uv(pp) * sz, fwd, 13.0)
 		_ui.draw_string(font, Vector2(20, _ui.size.y - 14), "Коснитесь, чтобы закрыть карту", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
 	elif touch.visible and not player.is_dead and not touch._pause_open and not touch._wheel_open:

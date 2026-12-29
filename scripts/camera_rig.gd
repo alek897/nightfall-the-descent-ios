@@ -242,7 +242,7 @@ func step_camera(
 
 	spring_arm.spring_length = arm
 	spring_arm.force_update_transform()
-	var hit_len: float = maxf(spring_arm.get_hit_length(), 0.60)
+	var hit_len: float = maxf(spring_arm.get_hit_length(), 0.18 if _target_player.get_meta("under_roof",false) else 0.60)
 	if hit_len < _current_arm_length:
 		_current_arm_length = hit_len
 	else:

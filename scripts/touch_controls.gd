@@ -77,6 +77,7 @@ var _toast_text: String = ""
 var _toast_timer: float = 0.0
 
 # Меню паузы
+var district: Node
 var _pause_open: bool = false
 var _pause_overlay: ColorRect
 
@@ -196,6 +197,8 @@ func _process(delta: float) -> void:
 					_ctx_mode = "loot"
 					_ctx_cop = cop as Node3D
 					break
+		if _ctx_mode == "" and district != null and district._active >= 0 and player.vehicle == null:
+			_ctx_mode = "shop"
 		if _ctx_mode == "" and _door_active and player.global_position.distance_to(_door_pos) <= 1.8:
 			_ctx_mode = "door"
 	if _draw_layer != null:
@@ -472,7 +475,9 @@ func _input(event: InputEvent) -> void:
 func _handle_touch_down(idx: int, pos: Vector2) -> void:
 	if _ctx_mode != "" and _ctx_btn_rect.grow(8.0).has_point(pos):
 		Input.vibrate_handheld(haptic_ms)
-		if _ctx_mode == "loot" and _ctx_cop != null and player != null:
+		if _ctx_mode == "shop" and district != null:
+			district.buy()
+		elif _ctx_mode == "loot" and _ctx_cop != null and player != null:
 			_open_corpse_loot_ui(_ctx_cop)
 		elif _ctx_mode == "door" and _door_scene != "":
 			Engine.time_scale = 1.0
@@ -683,6 +688,7 @@ func _on_draw_hud() -> void:
 		_draw_hit_fx(font)
 	if _ctx_mode != "":
 		var lbl: String = "ОБЫСКАТЬ" if _ctx_mode == "loot" else _door_label
+		if _ctx_mode == "shop": lbl = district._shop_label
 		var rim := Color(1.0, 0.72, 0.34, 0.96) if _ctx_mode == "loot" else Color(0.32, 0.90, 1.0, 0.96)
 		_draw_round_rect(_ctx_btn_rect, 11.0, Color(0.10, 0.11, 0.17, 0.88), rim, 2.0)
 		_draw_centered_text(font, _ctx_btn_rect.get_center() + Vector2(0, 5.0), lbl, 14, Color(1, 1, 1, 0.98))

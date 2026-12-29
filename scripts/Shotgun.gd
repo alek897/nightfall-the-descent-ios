@@ -10,6 +10,8 @@ static func mesh() -> Node3D:
 static func sound(at: Node3D, what: String) -> void:
 	var s := AudioStreamPlayer3D.new()
 	s.stream = load("res://assets/audio/shotgun_%s.mp3" % what)
+	s.name = "Single_" + what
+	s.max_polyphony = 1
 	s.unit_size = 14.0
 	at.add_child(s)
 	s.finished.connect(s.queue_free)

@@ -166,6 +166,7 @@ var _torso_idx: int = -1
 var _torso_rest_y: float = 0.0
 
 func _ready() -> void:
+	process_priority = 2
 	collision_layer = 2
 	collision_mask = 1 | 4 | 8
 	floor_max_angle = deg_to_rad(max_slope_deg)
@@ -356,6 +357,7 @@ func _update_pose() -> void:
 	if hands_busy and gun_pose != null and gun_pose._sling != null:
 		gun_pose._sling.visible = false
 	if is_dead:
+		if _fall != null: _fall.apply()
 		return
 	if absf(_twist) > 0.01:
 		CopBody.twist_bone(_skel, _waist_idx, Vector3.UP, _twist)
@@ -541,6 +543,10 @@ func _solve_two_bone_ik(upper_idx: int, fore_idx: int, hand_idx: int, target_wor
 
 const Shotgun = preload("res://scripts/Shotgun.gd")
 var has_shotgun := false
+var pump_slide: Node3D
+var _fall: RefCounted
+var _fall_layer := 0
+var _fall_mask := 0
 
 var _ak_stats := Vector2.ZERO
 
@@ -549,6 +555,7 @@ func _restore_ak() -> void:
 	if not has_shotgun:
 		return
 	has_shotgun = false
+	pump_slide = null
 	for c in _ak74_pivot.get_children():
 		if String(c.name).begins_with("Shotgun"):
 			c.free()
@@ -567,7 +574,10 @@ func _give_shotgun() -> void:
 		for c in _ak74_pivot.get_children():
 			if c is Node3D and not c is Light3D:
 				c.visible = false
-		_ak74_pivot.add_child(Shotgun.mesh())
+		var model := Shotgun.mesh()
+		model.position += Vector3(0,-0.091,-0.174)
+		_ak74_pivot.add_child(model)
+		pump_slide = model.find_child("PumpSlide",true,false) as Node3D
 		_ak_stats = Vector2(ak74_fire_rate, ak74_reload_time)
 		ak74_fire_rate = 0.9
 		ak74_reload_time = 2.4
@@ -697,7 +707,7 @@ func _update_weapon_visibility() -> void:
 		if _pm_mesh != null:
 			_pm_mesh.visible = equipped_weapon == "pm"
 		if _muzzle_light != null:
-			_muzzle_light.position = Vector3(0.0, 0.085, 0.16) if equipped_weapon == "pm" else _ak_muzzle
+			_muzzle_light.position = Vector3(0.0, 0.085, 0.16) if equipped_weapon == "pm" else (Vector3(0,0.014,0.616) if has_shotgun else _ak_muzzle)
 	if _ak74_pivot != null:
 		_ak74_pivot.visible = (equipped_weapon != "fist")
 	if equipped_weapon == "fist" and _skel != null:
@@ -1103,13 +1113,15 @@ func fire_weapon() -> bool:
 	if equipped_weapon == "fist":
 		melee_attack()
 		return true
+	if is_reloading and has_shotgun and equipped_weapon == "ak74" and ammo_mag > 0 and _fire_cooldown <= 0.0 and not is_dead:
+		is_reloading = false
 	if _fire_cooldown > 0.0 or is_reloading or is_dead:
 		return false
 	# во время кино-камеры не стреляем
 	if camera_rig != null and vehicle == null and get_viewport().get_camera_3d() != camera_rig.camera:
 		return false
 	if ammo_mag <= 0:
-		if ammo_reserve > 0:
+		if ammo_reserve > 0 and not (has_shotgun and equipped_weapon == "ak74"):
 			reload_weapon()
 		return false
 
@@ -1197,19 +1209,23 @@ func fire_weapon() -> bool:
 func reload_weapon() -> bool:
 	if is_dead or (gun_pose != null and gun_pose.draw_t > 0.0) or equipped_weapon == "fist" or is_reloading or ammo_mag >= ammo_mag_size or ammo_reserve <= 0:
 		return false
+	if has_shotgun and equipped_weapon == "ak74" and _fire_cooldown > 0.2:
+		return false
 	is_reloading = true
 	reload_empty = ammo_mag == 0
 	reload_duration = ak74_reload_time
 	if equipped_weapon == "pm":
 		reload_duration = 1.78 if reload_empty else 1.4
-	elif not has_shotgun:
+	elif has_shotgun:
+		reload_duration = 0.64
+	else:
 		reload_duration = 2.32 if reload_empty else 1.86
 	_reload_timer = reload_duration
 	_reload_cue = 0
 	if gun_pose != null:
 		gun_pose.begin_reload()
 	if has_shotgun and equipped_weapon == "ak74":
-		Shotgun.sound(self, "reload")
+		AudioManager.play_sfx("whoosh",-17.0)
 	else:
 		AudioManager.play_sfx("whoosh", -14.0, 1.18)
 	return true
@@ -1287,7 +1303,20 @@ func take_damage(amount: float) -> void:
 		if camera_rig != null:
 			camera_rig.is_aiming = false
 		_action_lock_timer = 99.0
-		_play_anim("defeat", 0.15, 1.0, true)
+		is_reloading = false
+		var rag := preload("res://scripts/combat/Ragdoll.gd").new()
+		if vehicle == null and rag.setup(_skel,global_position.y):
+			_fall = rag
+			_fall_layer = collision_layer
+			_fall_mask = collision_mask
+			collision_layer = 0
+			collision_mask = 0
+			if _anim_player: _anim_player.pause()
+			rag.inherit_motion(velocity)
+			rag.push("chest",-model_pivot.global_basis.z)
+			velocity = Vector3.ZERO
+		else:
+			_play_anim("defeat", 0.15, 1.0, true)
 		AudioManager.play_sfx("player_pain", 0.0, 0.85)
 	else:
 		if randf() < (0.8 if heavy_blow else 0.3):
@@ -1375,6 +1404,13 @@ func _update_footsteps(delta: float, h_speed: float) -> void:
 		_footstep_timer = interval
 
 func respawn() -> void:
+	_restore_ak()
+	if _fall != null:
+		_fall = null
+		collision_layer = _fall_layer
+		collision_mask = _fall_mask
+		_skel.clear_bones_global_pose_override()
+		_skel.reset_bone_poses()
 	is_crouching = false
 	is_in_cover = false
 	if camera_rig != null:
@@ -1420,6 +1456,13 @@ func respawn() -> void:
 
 func _physics_process(delta: float) -> void:
 	if is_dead:
+		if _fall != null:
+			_fall.step(delta,get_world_3d().direct_space_state)
+			var hip: Vector3 = _fall.hip_pos()
+			global_position = Vector3(hip.x,_fall.floor_y,hip.z)
+			_update_camera_flags()
+			if camera_rig: camera_rig.step_camera(delta,Vector2.ZERO,0,0.0,_last_move_dir)
+			return
 		velocity.x = lerpf(velocity.x, 0.0, 1.0 - exp(-10.0 * delta))
 		velocity.z = lerpf(velocity.z, 0.0, 1.0 - exp(-10.0 * delta))
 		if not is_on_floor():
@@ -1436,7 +1479,7 @@ func _physics_process(delta: float) -> void:
 	# Автоматическая стрельба при удержании ОГОНЬ (как в GTA 6)
 	if _fire_cooldown > 0.0:
 		_fire_cooldown -= delta
-	if is_fire_held and equipped_weapon == "ak74" and not is_reloading:
+	if is_fire_held and not has_shotgun and equipped_weapon == "ak74" and not is_reloading:
 		fire_weapon()
 
 	_aim_hold = maxf(0.0, _aim_hold - delta)
@@ -1477,7 +1520,11 @@ func _physics_process(delta: float) -> void:
 
 	if is_reloading:
 		_reload_timer -= delta
-		if not (has_shotgun and equipped_weapon == "ak74"):
+		if has_shotgun and equipped_weapon == "ak74":
+			if _reload_cue == 0 and _reload_timer <= 0.31:
+				_reload_cue = 1
+				Shotgun.sound(self,"reload")
+		else:
 			var phase := 1.0 - _reload_timer / reload_duration
 			if _reload_cue == 0 and phase >= 0.20:
 				AudioManager.play_sfx("detach", -3.0)
@@ -1490,10 +1537,13 @@ func _physics_process(delta: float) -> void:
 				_reload_cue = 3
 		if _reload_timer <= 0.0:
 			var need: int = ammo_mag_size - ammo_mag
-			var take: int = mini(need, ammo_reserve)
+			var take: int = mini(1 if has_shotgun and equipped_weapon == "ak74" else need, ammo_reserve)
 			ammo_mag += take
 			ammo_reserve -= take
-			is_reloading = false
+			is_reloading = has_shotgun and equipped_weapon == "ak74" and ammo_mag < ammo_mag_size and ammo_reserve > 0
+			if is_reloading:
+				_reload_timer += reload_duration
+				_reload_cue = 0
 
 	var combined: Vector2 = stick_input
 	var kb: Vector2 = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")

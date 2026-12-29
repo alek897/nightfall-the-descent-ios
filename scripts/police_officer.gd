@@ -97,9 +97,20 @@ var _head_idx: int = -1
 
 var _rounds := 8
 var _service_time := 0.0
-var _lower := 0.0
+var _lower := 1.0
+var _kick_speed := 0.0
+var _motion_clock := 0.0
+var _pitch_visual := 0.0
+var _shot_age := 5.0
+var _arm_blend := 0.0
+
+func _hand_cycle() -> float:
+	var phase := 1.0 - _service_time / 1.76
+	return smoothstep(0.08,0.43,phase)-smoothstep(0.56,0.86,phase)
+
 
 func _ready() -> void:
+	process_priority = 2
 	AudioManager.assign_voice(self,0)
 	add_to_group("police")
 	collision_layer = 4
@@ -135,20 +146,23 @@ func set_in_vehicle() -> void:
 
 func deploy_from_vehicle(_start: Vector3, out: Vector3, door: Vector3) -> void:
 	global_position = out
-	preload("res://scripts/police/CopSeat.gd").leave(self)
+	preload("res://scripts/police/CopSeat.gd").leave(self,out)
 	visible = true
 	process_mode = Node.PROCESS_MODE_INHERIT
 	set_meta("door", door)
 	trigger_aggro(2)
+	_weapon_visible = true
+	_play_anim("idle",0.16,1.0,true)
+	_attack_timer = maxf(_attack_timer,0.4)
 
 # рядом — стрельба из-за двери, далеко — бегом к игроку
 func _car_tactics(dist: float, dir: Vector3, delta: float) -> bool:
-	if not is_instance_valid(cover_car) or cover_car.drive_state != 0:
+	if disarmed or not is_instance_valid(cover_car) or cover_car.drive_state != 0:
 		return false
 	if dist > 24.0:
 		var go: Vector3 = _steer(dir)
-		velocity.x = go.x * 5.0
-		velocity.z = go.z * 5.0
+		velocity.x = lerpf(velocity.x,go.x*5.0,1.0-exp(-9.5*delta))
+		velocity.z = lerpf(velocity.z,go.z*5.0,1.0-exp(-9.5*delta))
 		_crouch_target = 0.0
 		_face_direction(go, delta)
 		_play_anim("run", 0.16, 1.1)
@@ -157,11 +171,11 @@ func _car_tactics(dist: float, dir: Vector3, delta: float) -> bool:
 	to_door.y = 0.0
 	if dist < 5.0 or to_door.length() > 9.0:
 		return false
-	_attack_timer -= delta
+	_weapon_visible = not disarmed
 	if to_door.length() > 0.4:
 		var d: Vector3 = _steer(to_door.normalized())
-		velocity.x = d.x * 3.0
-		velocity.z = d.z * 3.0
+		velocity.x = lerpf(velocity.x,d.x*3.0,1.0-exp(-12.0*delta))
+		velocity.z = lerpf(velocity.z,d.z*3.0,1.0-exp(-12.0*delta))
 		_crouch_target = 0.0
 		_face_direction(d, delta)
 		_play_anim("walk", 0.16, 1.4)
@@ -171,7 +185,7 @@ func _car_tactics(dist: float, dir: Vector3, delta: float) -> bool:
 	_face_direction(dir, delta)
 	_crouch_target = 1.0 if _attack_timer > 0.45 else 0.0
 	_play_anim("idle", 0.2, 1.0)
-	if _attack_timer <= 0.0 and _has_los():
+	if _attack_timer <= 0.0 and not disarmed and _lower < 0.28 and _crouch < 0.35 and _has_los():
 		_fire_ak74()
 		_attack_timer = shoot_cooldown + randf_range(0.2, 0.7)
 	return true
@@ -391,6 +405,10 @@ func give_shotgun() -> void:
 			c.visible = false
 	_ak74_pivot.add_child(preload("res://scripts/Shotgun.gd").mesh())
 	set_meta("shotgun", true)
+	_muzzle_light.position = Vector3(0,0.104,0.79)
+	_pump_slide = _ak74_pivot.find_child("PumpSlide",true,false) as Node3D
+
+var _pump_slide: Node3D
 
 func _die(dir: Vector3, kind: String) -> void:
 	var at: Vector3 = head_point()
@@ -491,6 +509,8 @@ func _update_pose(delta: float) -> void:
 	if _skel == null or state == State.DEFEATED:
 		return
 	_skel.clear_bones_global_pose_override()
+	if has_meta("egress"):
+		preload("res://scripts/police/CopSeat.gd").legs(self)
 	_flinch = maxf(0.0, _flinch - delta * 3.5)
 	_crouch = move_toward(_crouch, _crouch_target, delta * 4.5)
 	if absf(_twist) > 0.01:
@@ -539,9 +559,13 @@ func _update_weapon_ik() -> void:
 	var p_r_shoulder: Vector3 = _skel.to_global(_skel.get_bone_global_pose(_r_upper_idx).origin)
 	var fwd: Vector3 = _model_pivot.global_basis.z.normalized().rotated(Vector3.UP, _twist)
 	var char_right: Vector3 = fwd.cross(Vector3.UP).normalized()
+	var lean := (1.0-_lower)*0.085 + _ak74_kick*0.36
+	CopBody.twist_bone(_skel,_head_idx,fwd,lean)
+	var lift := _pitch_visual*(1.0-_lower) + sin(_motion_clock)*0.006
+	var draw := 1.0-smoothstep(0.0,1.0,_arm_blend)
 	# стоя стреляет — руки вперёд на уровне глаз; на бегу — пистолет вниз (низкая готовность)
 	
-	var z_axis: Vector3 = (fwd - Vector3.UP * (0.72*_lower + 0.04*_crouch)).normalized()
+	var z_axis: Vector3 = (fwd - Vector3.UP * (0.72*_lower + 0.04*_crouch + draw*0.45 - lift)).normalized()
 	var x_axis: Vector3 = Vector3.UP.cross(z_axis).normalized()
 	var y_axis: Vector3 = z_axis.cross(x_axis).normalized()
 	var basis := Basis(x_axis, y_axis, z_axis) * Basis(Vector3.RIGHT, -_ak74_kick * 2.5)
@@ -549,7 +573,7 @@ func _update_weapon_ik() -> void:
 	var chest: Vector3 = p_r_shoulder
 	if _l_upper_idx != -1:
 		chest = p_r_shoulder.lerp(_skel.to_global(_skel.get_bone_global_pose(_l_upper_idx).origin), 0.5)
-	var grip: Vector3 = chest + fwd * (0.47 - 0.17*_lower) + Vector3.UP * (-0.28*_lower) + char_right * 0.03
+	var grip: Vector3 = chest + fwd * (0.47 - 0.17*_lower - 0.09*draw) + Vector3.UP * (0.042-0.28*_lower-0.13*draw+lift*0.32) + char_right * 0.03
 	grip += Vector3.UP * _ak74_kick * 0.25 - fwd * _ak74_kick * 0.3
 	_ak74_pivot.global_transform = Transform3D(basis, grip - basis.y * 0.035)  # рукоять в ладони
 
@@ -559,7 +583,10 @@ func _update_weapon_ik() -> void:
 	var right_wrist: Vector3 = grip - basis.z * 0.07 + char_right * 0.025
 	var left_wrist: Vector3 = grip - basis.z * 0.06 - char_right * 0.040 - basis.y * 0.025
 	if has_meta("shotgun"):
-		left_wrist = grip + basis.z*0.31 + basis.x*0.04
+		var pump := smoothstep(0.16,0.36,_shot_age)-smoothstep(0.39,0.62,_shot_age)
+		left_wrist = grip + basis.z*(0.375-0.096*pump) + basis.x*0.04
+		if is_instance_valid(_pump_slide): _pump_slide.position.x = -0.096*pump
+	left_wrist = left_wrist.lerp(chest-char_right*0.17-Vector3.UP*0.46+fwd*0.13,_hand_cycle())
 	_solve_two_bone_ik(_r_upper_idx, _r_fore_idx, _r_hand_idx, right_wrist, p_r_shoulder + Vector3.DOWN * 0.6 + char_right * 0.25)
 	_aim_hand(_r_fore_idx, _r_hand_idx, basis.z)
 	if _l_upper_idx != -1 and _l_fore_idx != -1 and _l_hand_idx != -1:
@@ -610,15 +637,28 @@ func _solve_two_bone_ik(upper_idx: int, fore_idx: int, hand_idx: int, target_wor
 	_skel.set_bone_global_pose_override(hand_idx, Transform3D(Basis(q_fo) * t_ha.basis, new_hand), 1.0, true)
 
 func _physics_process(delta: float) -> void:
+	if state != State.DEFEATED and has_meta("egress"):
+		_weapon_visible = true
+		if preload("res://scripts/police/CopSeat.gd").advance(self,delta):
+			return
+	_motion_clock += delta * (2.45 + 1.6*velocity.length())
+	_shot_age += delta
+	_arm_blend = move_toward(_arm_blend,1.0 if _weapon_visible else 0.0,delta*4.3)
+	if is_instance_valid(target_player) and _weapon_visible:
+		var dir_view := target_player.global_position + Vector3.UP*1.15 - head_point()
+		var pitch := clampf(atan2(dir_view.y,maxf(0.4,Vector2(dir_view.x,dir_view.z).length())),-0.58,0.55)
+		_pitch_visual = lerpf(_pitch_visual,pitch,1.0-exp(-delta*9.0))
 	if _service_time > 0.0:
 		_service_time = maxf(0.0,_service_time-delta)
 		if _service_time <= 0.0 and state != State.DEFEATED:
 			_rounds = 8
 			AudioManager.play_at("insert",head_point(),-3.0)
-	var resting := _service_time > 0.12 or (velocity.length() > 2.65 and _attack_timer > 0.28 and _burst_left <= 0)
+	var resting := not _weapon_visible or _service_time > 0.12 or (velocity.length() > 2.65 and _attack_timer > 0.28 and _burst_left <= 0)
 	_lower = lerpf(_lower,1.0 if resting else 0.0,1.0-exp(-delta*11.0))
-	if _ak74_kick > 0.001:
-		_ak74_kick = lerpf(_ak74_kick, 0.0, 1.0 - exp(-22.0 * delta))
+	var decay := exp(-31.0*delta)
+	var slope := _kick_speed+31.0*_ak74_kick
+	_ak74_kick = (_ak74_kick+slope*delta)*decay
+	_kick_speed = (_kick_speed-31.0*slope*delta)*decay
 	if _muzzle_timer > 0.0:
 		_muzzle_timer -= delta
 		if _muzzle_timer <= 0.0 and _muzzle_light != null:
@@ -924,7 +964,7 @@ func _update_combat(delta: float) -> void:
 		_burst_left = 0
 		return
 	if _burst_left > 0:
-		if _windup <= 0.0 and _burst_cd <= 0.0:
+		if _windup <= 0.0 and _burst_cd <= 0.0 and _lower < 0.27 and _arm_blend>0.75:
 			_fire_ak74()
 			_burst_left -= 1
 			_burst_cd = randf_range(0.13, 0.2)
@@ -945,11 +985,12 @@ func reset_peaceful() -> void:
 	state = State.PATROL
 
 func _fire_ak74() -> void:
-	if _service_time > 0.0 or _rounds <= 0:
+	if disarmed or not _weapon_visible or (has_meta("shotgun") and _shot_age < 0.9) or has_meta("egress") or _service_time > 0.0 or _rounds <= 0:
 		return
 	if target_player == null or target_player.is_dead:
 		return
-	_ak74_kick = 0.055
+	_shot_age = 0.0
+	_kick_speed = 4.45
 	if _muzzle_light != null:
 		_muzzle_light.visible = true
 		_muzzle_timer = 0.06

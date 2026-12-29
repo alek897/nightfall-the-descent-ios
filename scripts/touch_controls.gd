@@ -186,7 +186,7 @@ func _process(delta: float) -> void:
 		_toast_timer -= raw_dt
 	if _fire_flash > 0.0:
 		_fire_flash = maxf(0.0, _fire_flash - raw_dt * 6.0)
-	if player != null and player.is_fire_held and player.equipped_weapon == "ak74" and not player.is_reloading and player.ammo_mag > 0:
+	if player != null and player.is_fire_held and not player.has_shotgun and player.equipped_weapon == "ak74" and not player.is_reloading and player.ammo_mag > 0:
 		_fire_flash = maxf(_fire_flash, 0.55)
 	_ctx_mode = ""
 	_ctx_cop = null
@@ -612,7 +612,9 @@ func _trigger_button(btn_id: String) -> void:
 				if player.equipped_weapon == "fist":
 					_show_toast("В РУКАХ КУЛАК", 1.0)
 				elif player.reload_weapon():
-					_show_toast("ПЕРЕЗАРЯДКА...", 2.2)
+					_show_toast("ПЕРЕЗАРЯДКА...", 1.0)
+				elif player.has_shotgun and player.equipped_weapon == "ak74" and player.ammo_mag < player.ammo_mag_size:
+					_show_toast("НЕТ ПАТРОНОВ" if player.ammo_reserve <= 0 else "ПЕРЕЗАРЯДКА...",0.5)
 				else:
 					_show_toast("МАГАЗИН ПОЛОН", 1.0)
 		"car":

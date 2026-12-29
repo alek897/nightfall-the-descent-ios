@@ -233,6 +233,10 @@ func _pistol(fwd: Vector3, right: Vector3) -> void:
 
 func _rifle(fwd: Vector3, right: Vector3) -> void:
 	var blend: float = p._aim_blend
+	var elapsed: float = p._since_shot
+	var pump := (smoothstep(0.16,0.36,elapsed) - smoothstep(0.39,0.62,elapsed)) if p.has_shotgun else 0.0
+	var recoil := sin(PI * clampf(elapsed / 0.24,0.0,1.0)) * exp(-elapsed*6.0)
+	CopBody.twist_bone(sk,_b("Spine02"),right,0.064*recoil + 0.035*pump)
 	# стойка вполоборота: левое плечо вперёд, голова прижимается к прикладу
 	CopBody.twist_bone(sk, _b("Spine01"), Vector3.UP, -0.45)
 	CopBody.twist_bone(sk, _b("NeckTwist01"), Vector3.UP, 0.40)
@@ -282,6 +286,10 @@ func _rifle(fwd: Vector3, right: Vector3) -> void:
 		if hand.distance_to(ls) <= reach or hz <= 0.0:
 			break
 		hz -= 0.015
+	if p.has_shotgun:
+		hand = xf * Vector3(0.032,-0.059,0.211-0.104*pump)
+		if is_instance_valid(p.pump_slide):
+			p.pump_slide.position.x = -0.104*pump
 	var fingers := -gx * 0.8 + gz * 0.5
 	if rl > 0.0:
 		var well := xf * Vector3(0.0, -0.12, -0.075) + gx * 0.044
@@ -289,9 +297,8 @@ func _rifle(fwd: Vector3, right: Vector3) -> void:
 		var free := well - gy * 0.19 + gz * 0.034
 		var lever := xf * Vector3(-0.04,0.02,-0.08)
 		if p.has_shotgun:
-			var port := xf * Vector3(0,-0.07,0.20)
-			var cycle := sin(rl * PI * 3.0)
-			hand = hand.lerp(port.lerp(belt,cycle*cycle),k)
+			var port := xf * Vector3(0,-0.072,0.036)
+			hand = _path([[0.0,hand],[0.28,belt],[0.54,port-gy*0.07],[0.7,port],[0.83,port+gz*0.04],[1.0,hand]],rl)
 		else:
 			hand = _path([[0.0,hand],[0.19,well],[0.31,free],[0.46,belt],[0.53,belt],[0.61,free],[0.70,well],[0.78,lever if p.reload_empty else hand],[0.83,lever-gz*0.09 if p.reload_empty else hand],[1.0,hand]],rl)
 			_reload_mag(rl, hand, well, xf)

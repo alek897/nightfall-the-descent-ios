@@ -5,6 +5,11 @@ extends OMONRaptorVehicle
 
 func _ready() -> void:
 	super._ready()
+	max_engine_force = 3900
+	max_speed_kmh = 193
+	_wheelbase = 2.95
+	max_steer_low_speed_deg = 37
+	max_brake_force = 115
 	mass = 2100.0
 
 func _load_raptor_model() -> void:

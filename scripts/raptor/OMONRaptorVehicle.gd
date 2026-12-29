@@ -44,8 +44,11 @@ func _ready() -> void:
 	add_to_group("omon_vehicle")
 	# Утяжелённый броне-обвес ОМОНа
 	mass = omon_mass_kg
-	max_engine_force = 3300.0
-	max_brake_force = 80.0
+	max_engine_force = 3810
+	max_speed_kmh = 152
+	_wheelbase = 3.65
+	max_steer_low_speed_deg = 33
+	max_brake_force = 119
 
 	_bind_builtin_lightbar()
 	_setup_siren_lights_and_audio()

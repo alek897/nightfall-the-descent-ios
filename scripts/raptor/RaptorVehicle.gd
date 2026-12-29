@@ -20,8 +20,8 @@ signal speed_changed(speed_kmh: float, rpm: float, gear_label: String)
 @export var target_length_m: float = 6.1
 
 @export_group("Двигатель и КПП (6-ступ. автомат)")
-@export var max_engine_force: float = 3500.0  # на каждое из 4 колёс (полный привод)
-@export var max_brake_force: float = 70.0
+@export var max_engine_force: float = 4070.0  # на каждое из 4 колёс (полный привод)
+@export var max_brake_force: float = 102.0
 @export var max_handbrake_force: float = 90.0
 @export var final_drive_ratio: float = 4.10
 @export var gear_ratios: Array[float] = [4.17, 2.34, 1.52, 1.14, 0.86, 0.69]
@@ -81,16 +81,24 @@ var _reverse_lights: Array[MeshInstance3D] = []
 var _door_fl_rest_rot: Vector3 = Vector3.ZERO
 var _steer_wheel_rest_rot: Vector3 = Vector3.ZERO
 var _current_steer: float = 0.0
+var boost_input := false
+var boost_left := 1.0
+var _boost := 0.0
+var _reverse_hold := 0.0
+var _shift_time := 0.0
+var _wheelbase := 3.7
+var _contacts := 0
 var _drift: float = 0.0
 var _smooth_roll: float = 0.0
 var _smooth_pitch: float = 0.0
 var _prev_speed_ms: float = 0.0
+var effects := preload("res://scripts/raptor/RoadEffects.gd").new()
 var _audio: RaptorAudio = null
 var _driver_node: Node3D = null
 
 var _cam_pivot: Node3D = null
 var _cam: Camera3D = null
-var _exit_point: Node3D = null
+
 
 var health: float = 100.0
 var panes: Dictionary = {}          # имя узла стекла -> {body, meshes, hits, broken}
@@ -110,6 +118,9 @@ var _lids: Dictionary = {}          # "hood"/"trunk" -> {pivot, angle, open}
 var _home: Vector3 = Vector3.ZERO
 var _look_yaw: float = 0.0
 var _look_pitch: float = 0.0
+var rear_view := false
+var _camera_range := 0.0
+var _camera_ball := SphereShape3D.new()
 var _look_idle: float = 10.0
 var cam_preset: int = 1
 const CAM_PRESETS: Array = [[6.4, 1.7], [8.4, 2.3], [10.8, 2.9]]  # дистанция, высота
@@ -117,8 +128,10 @@ const CAM_PRESETS: Array = [[6.4, 1.7], [8.4, 2.3], [10.8, 2.9]]  # дистан
 func _ready() -> void:
 	mass = 2500.0
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
-	center_of_mass = Vector3(0.0, 0.5, 0.05)
-	angular_damp = 0.6
+	center_of_mass = Vector3(0.0, 0.18, 0.04)
+	angular_damp = 0.82
+	linear_damp_mode = DAMP_MODE_REPLACE
+	linear_damp = 0.014
 	# отдельный слой машин (8): бойцы и игрок упираются в кузов, но не могут его толкнуть и подбросить
 	collision_layer = 8
 	collision_mask = 1 | 8
@@ -128,6 +141,7 @@ func _ready() -> void:
 
 	_audio = RaptorAudio.new()
 	add_child(_audio)
+	add_child(effects)
 
 	_build_chassis_collider()
 	_load_raptor_model()
@@ -354,7 +368,9 @@ func set_door(key: String, open: bool) -> void:
 		return
 	var d: Dictionary = _doors[key]
 	var p: Node3D = d["pivot"]
+	if d.has("motion") and d.motion.is_valid(): d.motion.kill()
 	var tw := create_tween()
+	d.motion = tw
 	tw.tween_property(p, "rotation:y", -float(d["side"]) * deg_to_rad(68.0) if open else 0.0, 0.42).set_trans(Tween.TRANS_BACK if open else Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT if open else Tween.EASE_IN)
 	_audio.play_door(open)
 
@@ -438,11 +454,10 @@ func _find_node(root: Node, key: String) -> Node3D:
 	return null
 
 func _build_seat_and_camera() -> void:
-	_exit_point = Node3D.new()
-	_exit_point.position = Vector3(1.9, 0.15, 0.35)
-	add_child(_exit_point)
 	_cam = Camera3D.new()
 	_cam.top_level = true
+	_camera_ball.radius = 0.24
+	_cam.near = 0.09
 	_cam.fov = 62.0
 	_cam.current = false
 	add_child(_cam)
@@ -452,13 +467,43 @@ var _driver_mask: int = 5
 var _flip_time: float = 0.0
 
 func _safe_exit_position() -> Vector3:
-	var from: Vector3 = global_position + Vector3.UP
-	for off in [_exit_point.position, Vector3(-1.9, 0.15, 0.35), Vector3(0.0, 0.15, -3.8)]:
-		var to: Vector3 = to_global(off)
-		var q := PhysicsRayQueryParameters3D.create(from, Vector3(to.x, from.y, to.z), 1)
-		if get_world_3d().direct_space_state.intersect_ray(q).is_empty():
-			return to
-	return global_position + Vector3.UP * 3.0
+	var space := get_world_3d().direct_space_state
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.39
+	capsule.height = 1.88
+	var check := PhysicsShapeQueryParameters3D.new()
+	check.shape = capsule
+	check.collision_mask = 1 | 4 | 8
+	var origin := global_position + Vector3.UP*1.05
+	var back := target_length_m*0.5+0.88
+	for off in [Vector3(1.86,0,0.34),Vector3(-1.86,0,0.34),Vector3(1.87,0,-1.08),Vector3(-1.87,0,-1.08),Vector3(0,0,-back),Vector3(0,0,back)]:
+		var side: Vector3 = origin + Basis(Vector3.UP,global_rotation.y)*off
+		if not space.intersect_ray(PhysicsRayQueryParameters3D.create(origin,side,1|8,[get_rid()])).is_empty():
+			continue
+		var floor_hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(side,side-Vector3.UP*2.65,1,[get_rid()]))
+		if floor_hit.is_empty() or floor_hit.normal.y<0.72:
+			continue
+		var feet: Vector3 = floor_hit.position + Vector3.UP*0.07
+		check.transform = Transform3D(Basis.IDENTITY,feet+Vector3.UP*0.95)
+		if space.intersect_shape(check,1).is_empty():
+			return feet
+	return Vector3.INF
+
+func _reset_controls() -> void:
+	throttle_input = 0.0
+	brake_input = 0.0
+	steer_input = 0.0
+	handbrake_input = false
+	boost_input = false
+	rear_view = false
+	_thr = 0.0
+	_brk = 0.0
+	_boost = 0.0
+	_reverse_hold = 0.0
+	_shift_time = 0.0
+	auto_gear_index = 0
+	if _ui != null:
+		_ui.call("_release_all")
 
 func _physics_process(delta: float) -> void:
 	if _wrecked:
@@ -467,9 +512,7 @@ func _physics_process(delta: float) -> void:
 		# водитель едет вместе с машиной: полиция и розыск видят настоящую позицию
 		_driver_node.global_position = global_position
 		if _driver_node is Player and _driver_node.is_dead:
-			linear_velocity *= 0.2
-			speed_kmh = 0.0
-			try_exit()
+			_eject_driver()
 	_flip_time = _flip_time + delta if global_basis.y.y < 0.3 and linear_velocity.length() < 2.0 else 0.0
 	if _flip_time > 2.0:
 		_flip_time = 0.0
@@ -490,89 +533,130 @@ func _physics_process(delta: float) -> void:
 
 	var fwd: Vector3 = global_basis.z
 	var forward_speed: float = linear_velocity.dot(fwd)
-	var speed_ms: float = linear_velocity.length()
+	var speed_ms: float = Vector2(linear_velocity.x,linear_velocity.z).length()
 	speed_kmh = speed_ms * 3.6
 	_check_crash(delta)
 	_run_over(speed_ms)
 
+	_contacts = 0
+	for wheel in _wheels:
+		if wheel.phys.is_in_contact():
+			_contacts += 1
 	if speed_ms > 1.0:
 		apply_central_force(-linear_velocity * speed_ms * 0.9)
-		apply_central_force(Vector3.DOWN * speed_ms * speed_ms * 3.0)
+		apply_central_force(Vector3.DOWN * speed_ms * speed_ms * (3.2 if _contacts >= 2 else 0.0))
 	# стабилизация: кузов не заваливается в поворотах
-	apply_torque(global_basis.y.cross(Vector3.UP) * mass * 3.0 - fwd * angular_velocity.dot(fwd) * mass * 0.9)
+	if _contacts >= 1:
+		var roll := global_basis.y.cross(Vector3.UP).dot(fwd)
+		apply_torque(fwd * mass * (roll*19.0 - angular_velocity.dot(fwd)*5.4))
 
 	_update_wheels(delta, forward_speed)
 	if _wrecked:
 		engine_force = 0.0
+		return
 
 	var active: bool = drive_state == DriveState.DRIVING
 	_audio.set_running(active)
 	if not active:
 		engine_force = 0.0
 		brake = max_handbrake_force
+		_reverse_hold = 0.0
+		_boost = 0.0
+		_prev_speed_ms = forward_speed
+		if _body_pivot != null:
+			_smooth_roll = move_toward(_smooth_roll,0.0,delta*0.3)
+			_smooth_pitch = move_toward(_smooth_pitch,0.0,delta*0.3)
+			_body_pivot.rotation = Vector3(_smooth_pitch,0,_smooth_roll)
 		steering = move_toward(steering, 0.0, delta * 2.0)
 		_current_steer = steering
 		_thr = 0.0
 		_brk = 0.0
 		rpm = move_toward(rpm, idle_rpm, delta * 900.0)
 		_audio.update_skid(0.0)
+		_update_lights()
 		return
 
-	# педали нажимаются не мгновенно — машина разгоняется и тормозит плавно
-	_thr = move_toward(_thr, throttle_input, delta * (2.8 if throttle_input > _thr else 5.0))
-	_brk = move_toward(_brk, brake_input, delta * (3.0 if brake_input > _brk else 8.0))
-
-	var speed_t: float = clampf(speed_kmh / 110.0, 0.0, 1.0)
-	var max_steer_rad: float = deg_to_rad(lerpf(max_steer_low_speed_deg, max_steer_high_speed_deg, sqrt(speed_t)))
-	var target_steer: float = steer_input * max_steer_rad
-	var rate: float = steer_response if absf(target_steer) > absf(_current_steer) else steer_response * 2.0
-	_current_steer = move_toward(_current_steer, target_steer, delta * rate * (1.0 - speed_t * 0.45))
+	# Колёсная база определяет радиус поворота. На скорости ограничиваем поперечное ускорение.
+	
+	var limit := 10.3 if not handbrake_input else 15.0
+	var slow := deg_to_rad(max_steer_low_speed_deg)
+	var max_angle := atan(_wheelbase*limit / (forward_speed*forward_speed + _wheelbase*limit/tan(slow)))
+	var axis := steer_input * (0.76 + 0.24*absf(steer_input))
+	var target := max_angle * axis
+	var returning := absf(target)<absf(_current_steer) or target*_current_steer<0.0
+	var rate := (14.5 if returning else 7.8) * steer_response/1.6
+	_current_steer = lerpf(_current_steer,target,1.0-exp(-rate*delta))
 	steering = _current_steer
+	if _contacts >= 2 and speed_ms > 2.0:
+		var yaw := clampf(forward_speed*tan(steering)/_wheelbase,-1.2,1.2)
+		var gain := 2.3 if handbrake_input else 5.2
+		apply_torque(global_basis.y * (yaw-angular_velocity.dot(global_basis.y))*mass*gain)
 
-	# курсовая устойчивость (без ручника нос не срывает в занос)
-	if not handbrake_input and speed_ms > 3.0:
-		var want_yaw: float = forward_speed * tan(_current_steer) / 3.4
-		want_yaw = clampf(want_yaw, -1.3, 1.3)
-		apply_torque(global_basis.y * (want_yaw - angular_velocity.dot(global_basis.y)) * mass * (0.6 if _drift > 0.3 else 1.6))
-
-	if current_gear == Gear.D and brake_input > 0.5 and throttle_input < 0.1 and forward_speed < 0.8:
-		current_gear = Gear.R
-	elif current_gear == Gear.R and throttle_input > 0.1 and forward_speed > -0.8:
+	# Задний ход включается только у игрока после остановки и удержания тормоза.
+	var reversing := current_gear == Gear.R
+	if not reversing and _driver_node != null and speed_ms < 0.58 and brake_input > 0.55 and throttle_input < 0.08 and not handbrake_input:
+		_reverse_hold += delta
+		if _reverse_hold >= 0.38:
+			current_gear = Gear.R
+			auto_gear_index = 0
+			_brk = 0.0
+			_reverse_hold = 0.0
+	elif reversing and throttle_input > 0.05 and forward_speed > -0.52:
 		current_gear = Gear.D
-
-	var power: float = 1.0 if health > 55.0 else (0.75 if health > 25.0 else (0.45 if health > 0.0 else 0.2))
+		_thr = 0.0
+		_reverse_hold = 0.0
+	else:
+		_reverse_hold = 0.0
+	reversing = current_gear == Gear.R
+	var gas := brake_input if reversing else throttle_input
+	var stop := throttle_input if reversing else brake_input
+	if stop > 0.05:
+		gas = 0.0
+	_thr = move_toward(_thr,gas,delta*(4.5 if gas>_thr else 9.5))
+	_brk = move_toward(_brk,stop,delta*(6.8 if stop>_brk else 10.0))
+	var power := clampf(0.34+health*0.012,0.34,1.0)
+	_shift_time = maxf(0.0,_shift_time-delta)
+	var rpm_goal := idle_rpm
 	if current_gear == Gear.D:
-		var v: float = clampf(speed_kmh / max_speed_kmh, 0.0, 1.0)
-		var shift := [0.0, 22.0, 42.0, 66.0, 95.0, 128.0, 175.0]
-		var g := 0
-		while g < 5 and speed_kmh > shift[g + 1]:
-			g += 1
+		const POINTS := [0.0,32.0,57.0,86.0,116.0,149.0,194.0]
+		var g := auto_gear_index
+		if _shift_time <= 0.0:
+			if g<5 and speed_kmh>POINTS[g+1]:
+				g+=1
+			elif g>0 and speed_kmh<POINTS[g]-6.0:
+				g-=1
 		if g != auto_gear_index:
-			_thr *= 0.55  # ощутимое переключение передачи
+			_shift_time = 0.19
 			auto_gear_index = g
-		engine_force = _thr * max_engine_force * (1.0 - v * v) * lerpf(1.0, 0.6, v) * power
-		var band: float = clampf((speed_kmh - shift[g]) / (shift[g + 1] - shift[g]), 0.0, 1.0)
-		rpm = lerpf(rpm, lerpf(1100.0 if g == 0 else 2400.0, 5300.0, band) + _thr * 350.0, 1.0 - exp(-8.0 * delta))
-	elif current_gear == Gear.R:
-		engine_force = -_brk * max_engine_force * 0.45 * power if speed_kmh < 28.0 else 0.0
-		rpm = lerpf(rpm, idle_rpm + speed_kmh * 110.0 + _brk * 600.0, 1.0 - exp(-8.0 * delta))
+		var band := clampf((speed_kmh-POINTS[g])/(POINTS[g+1]-POINTS[g]),0.0,1.0)
+		rpm_goal = lerpf(idle_rpm if g==0 else 2350.0,5100.0,band)+_thr*520.0
+		var v := clampf(speed_kmh/max_speed_kmh,0.0,1.0)
+		engine_force = _thr*max_engine_force*power*(1.0-v*v*v)*lerpf(1.0,0.67,v)*(1.0-0.37*sin(_shift_time*PI/0.19))
+	elif reversing:
+		engine_force = -_thr*max_engine_force*0.55*power*(1.0-smoothstep(24.0,31.0,speed_kmh))
+		rpm_goal += speed_kmh*110.0+_thr*625.0
 	else:
 		engine_force = 0.0
-		rpm = lerpf(rpm, idle_rpm + _thr * 2600.0, 1.0 - exp(-6.0 * delta))
-
+	rpm = lerpf(rpm,rpm_goal,1.0-exp(-10.0*delta))
+	brake = _brk*max_brake_force
+	if _thr < 0.04 and _brk < 0.04:
+		brake = 30.0 if speed_ms<0.6 else 3.6
 	if handbrake_input:
-		brake = max_handbrake_force * 0.6
-		engine_force = 0.0
-	elif current_gear == Gear.R:
-		brake = _thr * max_brake_force
-	elif _brk > 0.05:
-		brake = _brk * max_brake_force
-	else:
-		brake = 5.0 if _thr < 0.05 else 0.0  # торможение двигателем
+		engine_force *= 0.18
+		for wheel in _wheels:
+			if not wheel.front:
+				wheel.phys.brake = maxf(brake,max_handbrake_force)
+	var pushing := boost_input and boost_left>0.0 and not reversing and not handbrake_input and stop<0.01 and _contacts>=2 and forward_speed>=0.0
+	_boost = move_toward(_boost,1.0 if pushing else 0.0,delta*6.0)
+	if pushing:
+		boost_left = maxf(0.0,boost_left-delta*0.25)
+		apply_central_force(fwd*mass*7.4*_boost*(1.0-smoothstep(155.0,197.0,speed_kmh)))
+	elif not boost_input:
+		boost_left = minf(1.0,boost_left+delta*0.06)
 
 	if _body_pivot != null:
 		var accel: float = (forward_speed - _prev_speed_ms) / maxf(delta, 0.001)
-		_smooth_roll = lerpf(_smooth_roll, steer_input * speed_t * deg_to_rad(body_roll_deg), 1.0 - exp(-4.0 * delta))
+		_smooth_roll = lerpf(_smooth_roll, clampf(angular_velocity.y*forward_speed/11.0,-1.0,1.0)*deg_to_rad(body_roll_deg*0.65), 1.0 - exp(-4.0 * delta))
 		_smooth_pitch = lerpf(_smooth_pitch, clampf(-accel * 0.004, -deg_to_rad(body_pitch_deg), deg_to_rad(body_pitch_deg)), 1.0 - exp(-4.0 * delta))
 		_body_pivot.rotation = Vector3(_smooth_pitch, 0.0, _smooth_roll)
 	_prev_speed_ms = forward_speed
@@ -586,6 +670,8 @@ func _physics_process(delta: float) -> void:
 		slip = maxf(slip, 0.7)
 	if _brk > 0.8 and forward_speed > 12.0:
 		slip = maxf(slip, 0.45)
+	if _driver_node is Player:
+		effects.update(self,slip)
 	_audio.update_skid(slip)
 	_update_lights()
 	_audio.update_engine(rpm, max_rpm, _thr)
@@ -604,9 +690,9 @@ func _update_wheels(delta: float, forward_speed: float) -> void:
 			y -= 0.07
 		pivot.position.y = lerpf(pivot.position.y, y, 1.0 - exp(-25.0 * delta))
 		pivot.rotation = Vector3(_wheel_spin, _current_steer if w["front"] else 0.0, 0.0)
-		var grip: float = 3.2
+		var grip: float = 1.95
 		if not w["front"]:
-			grip = 1.0 if handbrake_input else lerpf(3.0, 1.9, _drift)
+			grip = 0.76 if handbrake_input else lerpf(2.12, 1.92, _drift)
 		if w["flat"]:
 			grip *= 0.45
 		phys.wheel_friction_slip = lerpf(phys.wheel_friction_slip, grip, 1.0 - exp(-6.0 * delta))
@@ -796,7 +882,7 @@ func cycle_camera() -> int:
 	return cam_preset + 1
 
 func _process(delta: float) -> void:
-	if _cam == null:
+	if _cam == null or _driver_node == null:
 		return
 	# камеру могла забрать обратно камера игрока (например, после киношного замедления)
 	if not _cam.current:
@@ -807,30 +893,40 @@ func _process(delta: float) -> void:
 		_cam.current = true
 	var fwd: Vector3 = global_basis.z
 	if Vector2(fwd.x, fwd.z).length() > 0.25:
-		_cam_yaw = lerp_angle(_cam_yaw, atan2(fwd.x, fwd.z), 1.0 - exp(-3.2 * delta))
+		var goal := atan2(fwd.x,fwd.z)
+		if speed_kmh>15.0 and current_gear==Gear.D:
+			var course := atan2(linear_velocity.x,linear_velocity.z)
+			goal += clampf(angle_difference(goal,course),-0.45,0.45)*0.33
+		_cam_yaw = lerp_angle(_cam_yaw,goal,1.0-exp(-5.6*delta))
 	_look_idle += delta
 	if _look_idle > 2.0 and speed_kmh > 6.0:
 		_look_yaw = lerp_angle(_look_yaw, 0.0, 1.0 - exp(-3.0 * delta))
 		_look_pitch = lerpf(_look_pitch, 0.0, 1.0 - exp(-3.0 * delta))
-	var yaw: float = _cam_yaw + _look_yaw
+	var yaw: float = _cam_yaw + (PI if rear_view else _look_yaw)
 	var back := Vector3(-sin(yaw), 0.0, -cos(yaw))
-	var focus: Vector3 = global_position + Vector3.UP * 1.5
+	var focus: Vector3 = global_position + Vector3.UP * (1.40 + 0.18*smoothstep(15.0,100.0,speed_kmh))
 	var dist: float = float(CAM_PRESETS[cam_preset][0]) + speed_kmh * 0.012
 	var height: float = float(CAM_PRESETS[cam_preset][1])
 	var radius: float = Vector2(dist, height).length()
 	var elev: float = clampf(atan2(height, dist) + _look_pitch, 0.04, 1.2)
-	var want: Vector3 = focus + back * cos(elev) * radius + Vector3.UP * sin(elev) * radius
-	var q := PhysicsRayQueryParameters3D.create(focus, want, 1)
-	var hit := get_world_3d().direct_space_state.intersect_ray(q)
-	if not hit.is_empty():
-		want = (hit["position"] as Vector3).lerp(focus, 0.08)
+	var direction := back*cos(elev) + Vector3.UP*sin(elev)
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = _camera_ball
+	query.collision_mask = 1 | 8
+	query.exclude = [get_rid()]
+	query.transform = Transform3D(Basis.IDENTITY,focus)
+	query.motion = direction*radius
+	var clear := get_world_3d().direct_space_state.cast_motion(query)
+	var allowed := radius*clear[0] if not clear.is_empty() else radius
+	_camera_range = allowed if _camera_range <= 0.0 else minf(allowed,lerpf(_camera_range,allowed,1.0-exp(-5.5*delta)))
+	var want := focus + direction*maxf(0.12,_camera_range)
 	_shake = maxf(0.0, _shake - delta * 2.5)
 	_cam.global_position = want + Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * _shake * 0.18
 	_cam.look_at(focus - back * 2.5 - Vector3.UP * 0.3, Vector3.UP)
-	_cam.fov = lerpf(_cam.fov, 56.0 + clampf(speed_kmh / 165.0, 0.0, 1.0) * 16.0, 1.0 - exp(-3.0 * delta))
+	_cam.fov = lerpf(_cam.fov, 55.0 + smoothstep(0.0,155.0,speed_kmh)*14.0 + 4.0*_boost, 1.0 - exp(-3.0 * delta))
 
 func _update_lights() -> void:
-	var braking: bool = (brake_input > 0.08 and current_gear != Gear.R) or handbrake_input
+	var braking: bool = _brk > 0.08 or handbrake_input
 	for m in _brake_mats:
 		m.emission_energy_multiplier = 3.0 if braking else 0.0
 
@@ -851,9 +947,18 @@ func try_enter(driver: Node3D) -> bool:
 		return false
 	if global_position.distance_to(driver.global_position) > interact_distance + 2.2:
 		return false
+	if driver is Player and (driver.is_dead or driver.vehicle != null):
+		return false
+	if has_method("can_enter") and not call("can_enter",driver):
+		return false
+	if speed_kmh > 5.0:
+		return false
+	_reset_controls()
+	_camera_range = 0.0
 	_driver_node = driver
 	drive_state = DriveState.ENTERING
 	if driver is Player:
+		driver.is_reloading = false
 		driver.vehicle = self
 		driver.is_fire_held = false
 		driver.is_aiming = false
@@ -864,8 +969,10 @@ func try_enter(driver: Node3D) -> bool:
 		driver.camera_rig.is_crouching = false
 	toggle_driver_door(true)
 	await get_tree().create_timer(0.42).timeout
-	if _wrecked:
+	if _wrecked or not is_instance_valid(driver):
 		return false
+	if driver is Player:
+		effects.seat()
 	driver.visible = false
 	driver.set_physics_process(false)
 	_driver_layer = driver.collision_layer
@@ -874,7 +981,7 @@ func try_enter(driver: Node3D) -> bool:
 	driver.collision_mask = 0
 	toggle_driver_door(false)
 	await get_tree().create_timer(0.32).timeout
-	if _wrecked:
+	if _wrecked or not is_instance_valid(driver):
 		return false
 	drive_state = DriveState.DRIVING
 	current_gear = Gear.D
@@ -892,18 +999,27 @@ func try_enter(driver: Node3D) -> bool:
 func try_exit() -> bool:
 	if drive_state != DriveState.DRIVING or _driver_node == null or speed_kmh > max_exit_speed_kmh:
 		return false
+	var spot := _safe_exit_position()
+	if not spot.is_finite():
+		_ui.call("hint","НЕТ МЕСТА ДЛЯ ВЫХОДА")
+		return false
 	drive_state = DriveState.EXITING
 	current_gear = Gear.P
-	throttle_input = 0.0
-	brake_input = 0.0
-	steer_input = 0.0
-	handbrake_input = false
+	_reset_controls()
 	toggle_driver_door(true)
 	await get_tree().create_timer(0.42).timeout
-	if _wrecked:
+	if _wrecked or drive_state != DriveState.EXITING:
 		return false
 	if is_instance_valid(_driver_node):
-		_driver_node.global_position = _safe_exit_position()
+		spot = _safe_exit_position()
+		if not spot.is_finite():
+			toggle_driver_door(false)
+			drive_state = DriveState.DRIVING
+			current_gear = Gear.D
+			_ui.call("hint","ВЫХОД ЗАБЛОКИРОВАН")
+			return false
+		effects.unseat()
+		_driver_node.global_position = spot
 		_driver_node.collision_layer = _driver_layer
 		_driver_node.collision_mask = _driver_mask
 		if _driver_node is Player:
@@ -927,6 +1043,7 @@ func is_wrecked() -> bool:
 	return _wrecked
 
 func _eject_driver() -> void:
+	effects.unseat()
 	var d := _driver_node
 	_driver_node = null
 	var was := drive_state
@@ -936,7 +1053,10 @@ func _eject_driver() -> void:
 	if d.collision_layer == 0:
 		d.collision_layer = _driver_layer
 		d.collision_mask = _driver_mask
-	d.global_position = _safe_exit_position()
+	_reset_controls()
+	current_gear = Gear.P
+	var spot := _safe_exit_position()
+	d.global_position = spot if spot.is_finite() else global_position+Vector3.UP*2.5
 	d.visible = true
 	d.set_physics_process(true)
 	if _cam != null:
@@ -944,7 +1064,8 @@ func _eject_driver() -> void:
 	if d is Player:
 		d.vehicle = null
 		d.camera_rig.camera.current = true
-		d.take_damage(45.0)
+		if not d.is_dead:
+			d.take_damage(45.0)
 	if was != DriveState.ENTERING:
 		driver_exited.emit(d)
 	_show_ui(false)
@@ -994,6 +1115,7 @@ func _break_apart() -> void:
 
 func _explode() -> void:
 	_wrecked = true
+	_audio.set_running(false)
 	remove_from_group("enterable_vehicle")
 	engine_force = 0.0
 	brake = 10.0

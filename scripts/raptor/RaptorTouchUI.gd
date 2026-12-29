@@ -7,6 +7,10 @@ var controller
 
 var _root: Control
 var _fingers: Dictionary = {}   # палец -> id кнопки
+var _steer_axis := {}
+var _held_zone := {}
+var _hint := ""
+var _hint_time := 0.0
 var _look: Dictionary = {}
 var _speed: float = 0.0
 var _rpm: float = 780.0
@@ -39,6 +43,14 @@ func _ready() -> void:
 			_gear = g
 		)
 
+func hint(message: String) -> void:
+	_hint = message
+	_hint_time = 1.65
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_PAUSED]:
+		_release_all()
+
 func _police() -> bool:
 	return vehicle != null and vehicle.has_method("toggle_siren")
 
@@ -70,6 +82,9 @@ func _buttons() -> Dictionary:
 		"gas": [1291, 516, 48, 88, 1, "ГАЗ"],
 		"camera": [725, 605, 80, 60, 0, ""],
 	}
+	if vehicle is RaptorVehicle:
+		b["rear"] = [725,90,76,27,0,""]
+		b["camera"] = [1312,234,36,36,1,"КАМЕРА"]
 	if _police():
 		b["siren"] = [335, 415, 36, 36, -1, "СИРЕНА"]
 	return b
@@ -85,18 +100,25 @@ func _hit(pos: Vector2) -> String:
 
 func _input(event: InputEvent) -> void:
 	if not visible or vehicle == null:
-		_release_all()
+		if not _fingers.is_empty(): _release_all()
+		return
+	if vehicle is RaptorVehicle and (vehicle.drive_state!=RaptorVehicle.DriveState.DRIVING or vehicle.has_meta("menu_block")):
 		return
 	if event is InputEventScreenTouch:
-		if event.pressed:
+		if event.pressed and not event.canceled:
 			var id := _hit(event.position)
 			if id == "":
 				_look[event.index] = event.position
 			else:
 				_fingers[event.index] = id
+				_held_zone[event.index] = id
+				if id in ["left","right"]:
+					_steer_axis[event.index] = 1.0 if id=="left" else -1.0
 				_tap(id)
 		else:
 			_look.erase(event.index)
+			_steer_axis.erase(event.index)
+			_held_zone.erase(event.index)
 			_fingers.erase(event.index)
 		_apply()
 	elif event is InputEventScreenDrag:
@@ -105,16 +127,30 @@ func _input(event: InputEvent) -> void:
 			_look[event.index] = event.position
 		elif _fingers.has(event.index):
 			var id := _hit(event.position)
-			if id in ["left", "right", "gas", "brake"]:
+			var start: String = _held_zone.get(event.index,"")
+			if start in ["left","right"] and vehicle is RaptorVehicle:
+				var offset: Vector2 = (event.position-_pt(232.5,544,-1))/maxf(_s(),0.01)
+				var amount := clampf(-offset.x/72.0,-1.0,1.0) if absf(offset.y)<105.0 else 0.0
+				_steer_axis[event.index] = amount if absf(amount)>0.10 else 0.0
+				_fingers[event.index] = "left" if amount>0.10 else ("right" if amount< -0.10 else "")
+			elif start in ["gas","brake","nos","handbrake"]:
+				_fingers[event.index] = id if id in ["gas","brake","nos","handbrake"] else ""
+			elif start=="rear":
+				_fingers[event.index] = id if id=="rear" else ""
+			elif start in ["left","right"] and id in ["left","right"]:
 				_fingers[event.index] = id
-				_apply()
+			_apply()
 
 func _tap(id: String) -> void:
 	match id:
-		"exit": vehicle.try_exit()
-		"camera": vehicle.cycle_camera()
+		"exit":
+			if vehicle.speed_kmh>vehicle.max_exit_speed_kmh:
+				hint("СНАЧАЛА ОСТАНОВИТЕСЬ")
+			else:
+				vehicle.try_exit()
+		"camera": hint("КАМЕРА  %d / 3"%vehicle.cycle_camera())
 		"siren": vehicle.call("toggle_siren")
-		"horn": AudioManager.play_at("siren_yelp" if _police() else "tyre_burst", vehicle.global_position, -4.0, 0.55)
+		"horn": vehicle.effects.honk()
 		"lights": _toggle_lamps()
 		"hazard": _toggle_hazard()
 
@@ -122,7 +158,12 @@ func _apply() -> void:
 	if controller == null:
 		return
 	var held := _fingers.values()
-	controller.touch_steer = float("left" in held) - float("right" in held)
+	var axis := 0.0
+	for value in _steer_axis.values():
+		axis += float(value)
+	controller.touch_steer = clampf(axis,-1.0,1.0)
+	controller.touch_boost = "nos" in held
+	vehicle.rear_view = "rear" in held
 	controller.touch_throttle = float("gas" in held or "nos" in held)
 	controller.touch_brake = float("brake" in held)
 	controller.touch_handbrake = "handbrake" in held
@@ -130,6 +171,8 @@ func _apply() -> void:
 
 func _release_all() -> void:
 	_look.clear()
+	_steer_axis.clear()
+	_held_zone.clear()
 	if not _fingers.is_empty():
 		_fingers.clear()
 		_apply()
@@ -138,8 +181,8 @@ func _toggle_lamps() -> void:
 	if _lamps.is_empty():
 		for x in [-0.75, 0.75]:
 			var l := SpotLight3D.new()
-			l.position = Vector3(x, 1.1, 2.7)
-			l.rotation.y = PI
+			l.position = Vector3(x,0.87,vehicle.target_length_m*0.46)
+			l.rotation = Vector3(-0.08,PI,0)
 			l.spot_range = 35.0
 			l.spot_angle = 30.0
 			l.light_energy = 6.0
@@ -154,7 +197,7 @@ func _toggle_hazard() -> void:
 	if _blink.is_empty():
 		for p in [Vector3(-1, 1, 2.7), Vector3(1, 1, 2.7), Vector3(-1, 1, -2.7), Vector3(1, 1, -2.7)]:
 			var l := OmniLight3D.new()
-			l.position = p
+			l.position = Vector3(p.x,p.y,signf(p.z)*vehicle.target_length_m*0.45)
 			l.light_color = Color(1.0, 0.55, 0.05)
 			l.omni_range = 3.0
 			l.light_energy = 4.0
@@ -172,11 +215,8 @@ func _process(delta: float) -> void:
 	if not visible or wreck:
 		return
 	_fuel = maxf(0.05, _fuel - delta * _speed * 0.000006)
-	if _nos and _nitro > 0.0 and _speed < 210.0:
-		_nitro = maxf(0.0, _nitro - delta * 0.25)
-		vehicle.apply_central_force(vehicle.global_basis.z * vehicle.mass * 9.0)
-	elif not _nos:
-		_nitro = minf(1.0, _nitro + delta * 0.06)
+	_nitro = vehicle.boost_left
+	_hint_time = maxf(0.0,_hint_time-delta)
 	_root.queue_redraw()
 
 func _text(p: Vector2, txt: String, size: float, col: Color = WHITE) -> void:
@@ -211,12 +251,16 @@ func _paint() -> void:
 	var held := _fingers.values()
 	var b := _buttons()
 	for id in b:
-		if id == "camera":
+		if id == "camera" and not vehicle is RaptorVehicle:
 			continue
 		var v: Array = b[id]
 		var c := _pt(v[0], v[1], v[4])
-		var on: bool = id in held or (id == "hazard" and _hazard) or (id == "siren" and bool(vehicle.get("siren_on")))
+		var on: bool = id in held or (id == "lights" and not _lamps.is_empty() and _lamps[0].visible) or (id == "hazard" and _hazard) or (id == "siren" and bool(vehicle.get("siren_on")))
 		var fill := Color(0.30, 0.24, 0.45, 0.85) if on else FILL
+		if id == "rear":
+			_box(Rect2(c-Vector2(76,22)*s,Vector2(152,44)*s),18,fill,CYAN if on else EDGE)
+			_text(c,"ВЗГЛЯД НАЗАД",14,CYAN if on else WHITE)
+			continue
 		if id == "brake" or id == "gas":
 			var hw: float = v[2] * s
 			var hh: float = v[3] * s
@@ -242,6 +286,10 @@ func _paint() -> void:
 		if v[5] != "":
 			_text(c + Vector2(0, v[3] + 14) * s, v[5], 12)
 		match id:
+			"camera":
+				_box(Rect2(c-Vector2(18,12)*s,Vector2(36,24)*s),5,FILL,WHITE)
+				_root.draw_arc(c,7*s,0,TAU,24,CYAN,2.5*s,true)
+				_line(c,[Vector2(-7,-12),Vector2(-4,-17),Vector2(4,-17),Vector2(7,-12)],WHITE,2)
 			"left", "right":
 				var d: float = -1.0 if id == "left" else 1.0
 				_line(c, [Vector2(-10 * d, -26), Vector2(14 * d, 0)], CYAN, 9)
@@ -268,6 +316,14 @@ func _paint() -> void:
 				_line(c, [Vector2(3, -9), Vector2(3, -16), Vector2(-15, -16), Vector2(-15, 16), Vector2(3, 16), Vector2(3, 9)], WHITE)
 				_line(c, [Vector2(-6, 0), Vector2(17, 0), Vector2(9, -8)], WHITE)
 				_line(c, [Vector2(17, 0), Vector2(9, 8)], WHITE)
+	if vehicle is RaptorVehicle:
+		var center := _pt(232.5,629,-1)
+		_line(center,[Vector2(-76,0),Vector2(76,0)],EDGE,4)
+		_root.draw_circle(center-Vector2(controller.touch_steer*76.0*s,0),6*s,CYAN)
+		if _hint_time>0.0:
+			var msg := _pt(725,480,0)
+			_box(Rect2(msg-Vector2(155,22)*s,Vector2(310,44)*s),15,FILL,EDGE)
+			_text(msg,_hint,16)
 	_paint_cluster()
 
 func _paint_cluster() -> void:
@@ -281,13 +337,14 @@ func _paint_cluster() -> void:
 	var a0 := PI * 0.94
 	var span := PI * 1.12
 	_root.draw_arc(c, 86 * s, a0, a0 + span, 64, Color(1, 1, 1, 0.25), 3 * s, true)
-	_root.draw_arc(c, 86 * s, a0, a0 + span * clampf(_rpm / 8000.0, 0.0, 1.0), 64, CYAN, 5 * s, true)
+	_root.draw_arc(c, 86 * s, a0, a0 + span * clampf(_rpm / (vehicle.max_rpm if vehicle is RaptorVehicle else 8000.0), 0.0, 1.0), 64, CYAN, 5 * s, true)
 	_root.draw_arc(c, 86 * s, a0 + span * 0.8, a0 + span, 24, Color(1.0, 0.3, 0.35), 5 * s, true)
-	for i in 9:
-		var dir := Vector2.from_angle(a0 + span * i / 8.0)
+	var ticks := 6 if vehicle is RaptorVehicle else 8
+	for i in ticks+1:
+		var dir := Vector2.from_angle(a0 + span * i / float(ticks))
 		_root.draw_line(c + dir * 76 * s, c + dir * 83 * s, WHITE, 2 * s, true)
-		_text(c + dir * 65 * s, str(i), 14, Color(1.0, 0.4, 0.45) if i >= 7 else WHITE)
-	_text(_pt(725, 625, 0), str(int(round(_speed))), 42, CYAN)
+		_text(c + dir * 65 * s, str(i), 14, Color(1.0, 0.4, 0.45) if i >= ticks-1 else WHITE)
+	_text(_pt(725, 625, 0), str(int(round(_speed)) if _speed>=1.0 else 0), 42, CYAN)
 	_text(_pt(725, 652, 0), "КМ/Ч", 13)
 	_text(_pt(602, 606, 0), _gear, 28, CYAN)
 	_text(_pt(583, 642, 0), "БЕНЗИН: %d%%" % int(_fuel * 100), 12)
